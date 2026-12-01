@@ -264,8 +264,10 @@ jobs:
           MINIBEE_PLAY_BUILD: "1"
         run: npx tauri android build --aab
 
+      # A manual compile check signs its builds as a release does, so it is
+      # held to the same test.
       - name: Verify signed APK and AAB
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
         run: |
           unsigned="${APK_PATH%.apk}-unsigned.apk"
           if [ -f "$unsigned" ] && [ ! -f "$APK_PATH" ]; then
@@ -310,6 +312,18 @@ jobs:
             ${{ env.APK_PATH }}
             ${{ steps.symbols.outputs.path }}
           if-no-files-found: error
+
+      # What Gradle found fault with in the build. The log only says that
+      # "deprecated Gradle features were used"; this report says which and
+      # where. An artifact of its own, so the installers' one keeps its layout,
+      # and no failure when a clean build writes no report.
+      - name: Upload the Gradle problems report
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: MiniBee-Viewer-Android-Gradle-report
+          path: src-tauri/gen/android/build/reports/problems/problems-report.html
+          if-no-files-found: ignore
 
       - name: Upload APK and AAB to Release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
