@@ -15,8 +15,10 @@
  * isTelevision() hook MainActivity adds to MinibeeAndroid): everywhere else
  * the arrows keep their usual meaning and this module does nothing. The same
  * shell forwards the keys a WebView does not reliably hand to a page - Menu
- * and the media row - through remoteKey(), and asks back() before it decides
- * what the Back button does.
+ * and the media row - through remoteKey(), says when the pad's centre key is
+ * let go (selectReleased(): over a text field the WebView keeps that key to
+ * itself and raises the on-screen keyboard with it), and asks back() before
+ * it decides what the Back button does.
  *
  * The geometry (pickTarget and what it leans on) is plain arithmetic on
  * boxes, kept away from the DOM so the tests can drive it.
@@ -60,9 +62,8 @@ const BeeRemoteNav = (function () {
   const MARK = 'data-remote-focus';
   // Set on a slider while the arrows are its own (see `adjusting`).
   const ADJUST = 'data-remote-adjust';
-  // Set on a text field the focus reached with the pad, holding the
-  // field's own inputmode: it has not asked for the on-screen keyboard yet
-  // (see quiet and wake).
+  // Set on a text field the focus reached with the pad: it has not asked
+  // for the on-screen keyboard yet (see quiet, wake and selectReleased).
   const KEYBOARD = 'data-remote-keyboard';
   // The hint about the keys is shown on the first few starts, then no more.
   const HINT_KEY = 'minibee-remote-hints';
@@ -75,6 +76,12 @@ const BeeRemoteNav = (function () {
   // would either swallow them (a trap in the middle of the top bar) or never
   // move; Select on it hands it the arrows, Select or Back takes them back.
   let adjusting: HTMLElement | null = null;
+  // The text field Select woke: the keyboard is its to ask for again until
+  // the focus goes elsewhere or the field takes an Enter for itself.
+  let awake: HTMLElement | null = null;
+  // Text fields told to want no keyboard for the moment of a focus (see
+  // hush), each with the inputmode that is its own.
+  const hushed = new WeakMap<HTMLElement, string | null>();
 
   // --- geometry ---
 
@@ -435,23 +442,54 @@ const BeeRemoteNav = (function () {
 
   // A text field the pad lands on must not raise the on-screen keyboard:
   // that keyboard takes the pad for itself, and every field passed on the
-  // way somewhere else would have to be backed out of. A focus set from a
-  // key press does raise it, so the field is told it wants none (inputmode
-  // "none", its own value kept in the marker) until Select asks - wake().
+  // way somewhere else would have to be backed out of. So the field is
+  // marked as not having asked for it - Select is what asks (wake and
+  // selectReleased) - and a focus that lands on a marked field is hushed.
   // A keyboard that is plugged in types either way.
   function quiet(el: HTMLElement) {
-    if (el.hasAttribute(KEYBOARD)) return;
-    el.setAttribute(KEYBOARD, el.getAttribute('inputmode') || '');
-    el.setAttribute('inputmode', 'none');
+    if (awake === el) awake = null;
+    if (!el.hasAttribute(KEYBOARD)) el.setAttribute(KEYBOARD, '1');
   }
 
+  // A focus set from a key press raises the keyboard, unless the field says
+  // at that moment that it wants none (inputmode "none"). At that moment
+  // only. Over a text field the pad's centre key is the WebView's own: it
+  // raises the keyboard when the key is let go and tells the page nothing
+  // of the press - and it raises none for a field that still says "none",
+  // with no key press left for this module to take the word back in. So the
+  // field's own inputmode returns as soon as the press that moved the focus
+  // is over.
+  function hush(el: HTMLElement) {
+    if (hushed.has(el)) return;
+    hushed.set(el, el.getAttribute('inputmode'));
+    el.setAttribute('inputmode', 'none');
+    window.setTimeout(function () { unhush(el); }, 0);
+  }
+
+  function unhush(el: HTMLElement) {
+    if (!hushed.has(el)) return;
+    const own = hushed.get(el);
+    hushed.delete(el);
+    if (own === null || own === undefined) el.removeAttribute('inputmode');
+    else el.setAttribute('inputmode', own);
+  }
+
+  // Select on a field the pad landed on, where the page hears the key: the
+  // field asks for its keyboard.
   function wake(el: HTMLElement) {
-    const own = el.getAttribute(KEYBOARD);
     el.removeAttribute(KEYBOARD);
-    if (own) el.setAttribute('inputmode', own);
-    else el.removeAttribute('inputmode');
+    unhush(el);
     // Focusing it again, inside the key press, is what brings the keyboard up.
     el.blur();
+    el.focus({ preventScroll: true });
+    awake = el;
+  }
+
+  // This module's own focus on a stop: a text field that has not asked for
+  // the keyboard is hushed first (the focusin listener does the same, but
+  // an element that already has the focus fires none).
+  function focusOn(el: HTMLElement) {
+    if (el.hasAttribute(KEYBOARD) && isTyping(el)) hush(el);
     el.focus({ preventScroll: true });
   }
 
@@ -466,7 +504,7 @@ const BeeRemoteNav = (function () {
       el.setAttribute(MARK, 'click');
     }
     if (isTyping(el)) quiet(el);
-    el.focus({ preventScroll: true });
+    focusOn(el);
     if (document.activeElement !== el) return false;
     const seen = showing(stop, null);
     const whole = seen && seen.right - seen.left >= stop.box.right - stop.box.left - 1 &&
@@ -499,7 +537,7 @@ const BeeRemoteNav = (function () {
     if (returnTo && returnTo.isConnected && isShown(returnTo) && layer.contains(returnTo)) {
       const back = returnTo;
       returnTo = null;
-      back.focus({ preventScroll: true });
+      focusOn(back);
       if (document.activeElement === back) {
         remember(back);
         return true;
@@ -733,7 +771,9 @@ const BeeRemoteNav = (function () {
   // is registered for the capture phase): the first press on a field the pad
   // landed on asks for the on-screen keyboard and goes no further - a
   // composer would otherwise take it for "send". After that Enter is the
-  // field's own (see settleField).
+  // field's own (see settleField). This is for a centre key the page hears,
+  // one that arrives as a plain Enter; the pad's own the WebView keeps to
+  // itself over a text field, and selectReleased stands in for this.
   function onSelectInField(e: KeyboardEvent) {
     if (!enabled || !isSelect(e) || e.isComposing) return;
     if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -757,6 +797,36 @@ const BeeRemoteNav = (function () {
     window.setTimeout(function () {
       if (document.activeElement === el) quiet(el);
     }, 0);
+  }
+
+  // The pad's centre key has been let go, as the Android shell saw it
+  // (MainActivity's dispatchKeyEvent). Over a text field the WebView keeps
+  // that key to itself - it raises the keyboard on the release and the page
+  // hears neither half of the press - so this is the page's only word that
+  // Select was pressed there. A field the pad landed on has asked for its
+  // keyboard now: its next Enter, the keyboard's own Done, is the field's.
+  // The answer has the shell raise the keyboard from its side as well, for
+  // a WebView that left it down.
+  function selectReleased() {
+    if (!enabled) return '';
+    const el = document.activeElement as HTMLElement | null;
+    if (!el || el === document.body || !isTyping(el)) return '';
+    if (!el.hasAttribute(KEYBOARD) && awake !== el) return '';
+    el.removeAttribute(KEYBOARD);
+    unhush(el);
+    awake = el;
+    return 'keyboard';
+  }
+
+  // Typing reached a field that had not asked for the keyboard: the WebView
+  // raised it without a word to the page, or a keyboard is plugged in. The
+  // field is awake either way, and its next Enter is its own.
+  function onTyped(e: Event) {
+    const el = e.target as HTMLElement | null;
+    if (!enabled || !el || !el.hasAttribute || !el.hasAttribute(KEYBOARD) || !isTyping(el)) return;
+    el.removeAttribute(KEYBOARD);
+    unhush(el);
+    awake = el;
   }
 
   function onKeyDown(e: KeyboardEvent) {
@@ -784,6 +854,10 @@ const BeeRemoteNav = (function () {
   function onFocusIn(e: FocusEvent) {
     const el = e.target as HTMLElement | null;
     if (adjusting && el !== adjusting) setAdjusting(null);
+    if (awake && el !== awake) awake = null;
+    // Whatever put the focus on a field that has not asked for the keyboard
+    // - the pad, or the page itself - the keyboard stays down.
+    if (el && el !== document.body && el.hasAttribute && el.hasAttribute(KEYBOARD) && isTyping(el)) hush(el);
     if (el && el !== document.body && el.getBoundingClientRect) remember(el);
   }
 
@@ -875,6 +949,7 @@ const BeeRemoteNav = (function () {
     document.documentElement.classList.add('remote-nav');
     document.addEventListener('keydown', onSelectInField, true);
     document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('input', onTyped, true);
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
     // Logging in and out swaps the whole screen: start again at its top.
@@ -918,6 +993,7 @@ const BeeRemoteNav = (function () {
     enable: enable,
     isEnabled: isEnabled,
     remoteKey: remoteKey,
+    selectReleased: selectReleased,
     back: back,
     pickTarget: pickTarget,
     nearestBox: nearestBox,

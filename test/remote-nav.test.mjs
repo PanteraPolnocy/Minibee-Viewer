@@ -16,12 +16,23 @@ const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src')
 
 function load(shell) {
   const listeners = {};
+  // The listeners registered for the capture phase, which hear a key before
+  // the field it was pressed in.
+  const capturing = {};
   const classes = new Set();
-  const win = { MinibeeAndroid: shell, setTimeout: () => 0, innerWidth: 960, innerHeight: 540 };
+  // Timers are kept, not run: a test lets the ones of a given delay fire.
+  const timers = [];
+  const win = {
+    MinibeeAndroid: shell,
+    setTimeout: (fn, ms) => { timers.push({ fn, ms: ms || 0 }); return timers.length; },
+    innerWidth: 960,
+    innerHeight: 540
+  };
   const doc = {
     documentElement: { classList: { add: (c) => classes.add(c) } },
-    addEventListener: (type, fn) => { listeners[type] = fn; },
-    body: {}
+    addEventListener: (type, fn, capture) => { (capture ? capturing : listeners)[type] = fn; },
+    body: {},
+    activeElement: null
   };
   const BeeRemoteNav = loadBeeModule('js/ui/remote-nav.ts', 'BeeRemoteNav', {
     window: win,
@@ -30,7 +41,12 @@ function load(shell) {
     BeeUtils: { showToast: () => {}, storageGet: (_key, fallback) => fallback, storageSet: () => {} },
     BeeNavigation: { switchTab: () => {} }
   });
-  return { BeeRemoteNav, listeners, classes };
+  const runTimers = (ms) => {
+    const due = timers.filter((timer) => timer.ms === ms);
+    due.forEach((timer) => timers.splice(timers.indexOf(timer), 1));
+    due.forEach((timer) => timer.fn());
+  };
+  return { BeeRemoteNav, listeners, capturing, classes, doc, runTimers };
 }
 
 const { BeeRemoteNav } = load(undefined);
@@ -194,6 +210,153 @@ test('the pad is off unless the shell reports a television', () => {
   const broken = load({ updateState: () => {}, isTelevision: () => { throw new Error('gone'); } });
   broken.BeeRemoteNav.init();
   assert.equal(broken.BeeRemoteNav.isEnabled(), false);
+});
+
+// --- the on-screen keyboard ---
+//
+// Over a text field the pad's centre key never reaches the page: the WebView
+// keeps both halves of the press and raises the keyboard when the key is let
+// go - unless the field says, at that moment, that it wants none. So what is
+// held here is that a field the pad passed over can still have a keyboard,
+// and that the page learns of the press from the shell.
+
+const QUIET = 'data-remote-keyboard';
+
+function television() {
+  const env = load({ updateState: () => {}, isTelevision: () => true });
+  env.BeeRemoteNav.init();
+  return env;
+}
+
+// A text field as the module sees one: its attributes, and a focus that
+// tells the page's listeners the way a browser does.
+function textField(env, attrs = {}) {
+  const held = new Map(Object.entries(attrs));
+  const el = {
+    tagName: 'INPUT',
+    type: 'text',
+    readOnly: false,
+    isContentEditable: false,
+    blurs: 0,
+    getAttribute: (name) => (held.has(name) ? held.get(name) : null),
+    setAttribute: (name, value) => { held.set(name, String(value)); },
+    removeAttribute: (name) => { held.delete(name); },
+    hasAttribute: (name) => held.has(name),
+    getBoundingClientRect: () => ({ left: 100, top: 100, right: 300, bottom: 130 }),
+    focus() {
+      env.doc.activeElement = el;
+      env.listeners.focusin({ target: el });
+    },
+    blur() { el.blurs++; }
+  };
+  return el;
+}
+
+function keyPress(key) {
+  return {
+    key,
+    keyCode: key === 'Enter' ? 13 : 0,
+    isComposing: false,
+    shiftKey: false,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    defaultPrevented: false,
+    preventDefault() { this.defaultPrevented = true; },
+    stopPropagation() {}
+  };
+}
+
+test('a text field the pad passes over is hushed for the moment of the focus only', () => {
+  const env = television();
+  const plain = textField(env, { [QUIET]: '1' });
+  plain.focus();
+  assert.equal(plain.getAttribute('inputmode'), 'none', 'the focus itself raises no keyboard');
+  env.runTimers(0);
+  assert.equal(plain.hasAttribute('inputmode'), false,
+    'and the field can have one again: a field left saying "none" gets no keyboard from Select either');
+
+  const digits = textField(env, { [QUIET]: '1', inputmode: 'numeric' });
+  digits.focus();
+  digits.focus();
+  assert.equal(digits.getAttribute('inputmode'), 'none');
+  env.runTimers(0);
+  assert.equal(digits.getAttribute('inputmode'), 'numeric', 'its own inputmode comes back, not the borrowed one');
+
+  const own = textField(env);
+  own.focus();
+  assert.equal(own.hasAttribute('inputmode'), false, 'a field the page focused itself is left alone');
+});
+
+test('Select let go over a text field, as the shell reports it, asks for the keyboard', () => {
+  const env = television();
+  const field = textField(env, { [QUIET]: '1' });
+  field.focus();
+  env.runTimers(0);
+  assert.equal(env.BeeRemoteNav.selectReleased(), 'keyboard');
+  assert.equal(field.hasAttribute(QUIET), false, 'the field has asked now');
+  assert.equal(field.blurs, 0, 'and was not blurred, which would put down the keyboard the WebView raised');
+  assert.equal(env.BeeRemoteNav.selectReleased(), 'keyboard', 'Select again, after Back closed the keyboard, asks again');
+
+  // The keyboard's own Done arrives as an Enter the page does hear.
+  const done = keyPress('Enter');
+  env.capturing.keydown(done);
+  assert.equal(done.defaultPrevented, false, 'Done is the field\'s, not taken for a first Select');
+  env.listeners.keydown(done);
+  env.runTimers(0);
+  assert.equal(field.hasAttribute(QUIET), true, 'once the field has taken it, the next Select asks afresh');
+  assert.equal(env.BeeRemoteNav.selectReleased(), 'keyboard');
+
+  env.doc.activeElement = { tagName: 'BUTTON', isContentEditable: false, hasAttribute: () => false };
+  assert.equal(env.BeeRemoteNav.selectReleased(), '', 'nothing to ask for on a button');
+
+  const own = textField(env);
+  own.focus();
+  assert.equal(env.BeeRemoteNav.selectReleased(), '', 'a field the page focused itself is the WebView\'s business alone');
+
+  const phone = load({ updateState: () => {}, isTelevision: () => false });
+  phone.BeeRemoteNav.init();
+  phone.doc.activeElement = textField(phone, { [QUIET]: '1' });
+  assert.equal(phone.BeeRemoteNav.selectReleased(), '', 'and off a television nothing answers');
+});
+
+test('where the page does hear Select on a text field, the first press asks for the keyboard and goes no further', () => {
+  const env = television();
+  const field = textField(env, { [QUIET]: '1' });
+  field.focus();
+  env.runTimers(0);
+
+  const first = keyPress('Enter');
+  env.capturing.keydown(first);
+  assert.equal(first.defaultPrevented, true, 'a composer would have taken it for "send"');
+  assert.equal(field.hasAttribute(QUIET), false);
+  assert.equal(field.blurs, 1, 'focused again inside the press, which is what raises the keyboard there');
+  assert.equal(field.hasAttribute('inputmode'), false);
+  assert.equal(env.BeeRemoteNav.selectReleased(), 'keyboard', 'the shell, told of the same press, agrees');
+
+  const second = keyPress('Enter');
+  env.capturing.keydown(second);
+  assert.equal(second.defaultPrevented, false, 'after that Enter is the field\'s own');
+});
+
+test('typing that reaches a field which never asked for the keyboard wakes it', () => {
+  const env = television();
+  const field = textField(env, { [QUIET]: '1' });
+  field.focus();
+  env.runTimers(0);
+  env.capturing.input({ target: field });
+  assert.equal(field.hasAttribute(QUIET), false);
+  const enter = keyPress('Enter');
+  env.capturing.keydown(enter);
+  assert.equal(enter.defaultPrevented, false, 'its Enter sends; it is not taken for a first Select');
+});
+
+test('the shell reports the centre key by the name the page answers to', () => {
+  const shell = fs.readFileSync(path.join(SRC, '..', 'src-tauri', 'gen', 'android', 'app', 'src', 'main',
+    'java', 'com', 'pantera', 'minibee_viewer', 'MainActivity.kt'), 'utf8');
+  assert.match(shell, /KEYCODE_DPAD_CENTER/);
+  assert.match(shell, /BeeRemoteNav\.selectReleased\(\)/);
+  assert.equal(typeof BeeRemoteNav.selectReleased, 'function');
 });
 
 // Every selector the stylesheet gives a pointer cursor is something a

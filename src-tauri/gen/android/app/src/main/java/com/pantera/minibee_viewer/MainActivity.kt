@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.system.Os
 import android.view.KeyEvent
+import android.view.inputmethod.InputMethodManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -93,8 +94,9 @@ class MainActivity : TauriActivity() {
   // music, rewind and fast-forward for the tab before and after). Only on a
   // television - a phone's keys are left alone - and only on release, so a
   // held key is one press. The five-way pad itself reaches the page as
-  // ordinary arrow and Enter keys and needs no help; while the on-screen
-  // keyboard is up the keys go to it, not here.
+  // ordinary arrow and Enter keys, with one exception: over a text field the
+  // WebView keeps the centre key to itself (see selectReleased). While the
+  // on-screen keyboard is up the keys go to it, not here.
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     if (television) {
       val key = when (event.keyCode) {
@@ -114,8 +116,42 @@ class MainActivity : TauriActivity() {
         }
         return true
       }
+      if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER &&
+        event.action == KeyEvent.ACTION_UP && !event.isCanceled
+      ) {
+        val handled = super.dispatchKeyEvent(event)
+        selectReleased()
+        return handled
+      }
     }
     return super.dispatchKeyEvent(event)
+  }
+
+  // The pad's centre key over a text field is the WebView's own: it raises
+  // the on-screen keyboard when the key is let go and tells the page nothing
+  // of the press. So the page is told here, once the WebView has had the
+  // release, and answers whether a text field it holds has just asked for
+  // its keyboard - which is then asked for from this side as well, for a
+  // WebView that left it down. Anywhere else the page answers nothing and
+  // the press is what it always was.
+  private fun selectReleased() {
+    val webView = webViewRef ?: return
+    try {
+      webView.evaluateJavascript(
+        "(window.BeeRemoteNav && BeeRemoteNav.selectReleased && BeeRemoteNav.selectReleased()) || ''"
+      ) { result ->
+        if (result?.trim()?.trim('"') == "keyboard") showKeyboard(webView)
+      }
+    } catch (_: Exception) {
+    }
+  }
+
+  private fun showKeyboard(webView: WebView) {
+    try {
+      val input = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+      input?.showSoftInput(webView, 0)
+    } catch (_: Exception) {
+    }
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
