@@ -266,7 +266,7 @@ const BeeSLBridge = (function () {
     let resp = null;
     for (let attempt = 0; attempt < 12; attempt++) {
       resp = await invoke('bridge_login', { payload: {
-        loginUrl: credentials.loginUrl || '', username: credentials.username, password: credentials.password,
+        username: credentials.username, password: credentials.password,
         grid: credentials.grid || 'agni', start: credentials.start || 'last',
         token: session.token, mfaHash: session.mfaHash, mfaSealed: session.storedMfa,
         agreeToTos: session.agreeToTos, readCritical: session.readCritical

@@ -295,9 +295,10 @@ pub async fn exchange(
 
     // Guard the initial target (resolves DNS and rejects private hosts) and keep
     // the address the guard validated; the redirect hops are guarded and repinned
-    // further down. `guard_initial` is false only for the user-chosen login
-    // endpoint, which may legitimately be a loopback/LAN OpenSim grid - that host
-    // is the user's own choice, not attacker-supplied.
+    // further down. Every caller asks for the guard today. `guard_initial` may
+    // only ever be false for an endpoint the user names themselves, such as a
+    // grid on their own network - never for one a server or the interface
+    // supplies.
     let guard_pin = if guard_initial {
         guard_url_pin(&cur_url).await?
     } else {

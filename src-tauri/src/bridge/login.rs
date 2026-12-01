@@ -327,7 +327,6 @@ pub fn normalize_login(login: &Map<String, Value>) -> Value {
     let mut out = json!({
         "agent": { "id": trim_quotes(&map_str(login, "agent_id")), "first": first, "last": last, "displayName": display_name },
         "sessionId": trim_quotes(&map_str(login, "session_id")),
-        "secureSessionId": trim_quotes(&map_str(login, "secure_session_id")),
         "circuitCode": map_i64(login, "circuit_code"),
         "simIp": sim_ip,
         "simPort": map_i64(login, "sim_port"),
@@ -450,11 +449,13 @@ pub fn parse_login_response(xml: &str) -> Result<Map<String, Value>, String> {
 }
 
 /// The login response fields the UI gets to see. `mfa_hash` is deliberately not
-/// among them: the UI only ever receives it sealed (see `login`).
+/// among them: the UI only ever receives it sealed (see `login`). Nor is
+/// `secure_session_id`: it authorises L$ purchases, and only the core's own
+/// currency calls use it.
 fn trim_login_for_client(login: &Map<String, Value>) -> Value {
     const KEYS: &[&str] = &[
         "login", "reason", "status", "message", "message_id", "agent_id", "first_name",
-        "last_name", "session_id", "secure_session_id", "circuit_code", "sim_ip", "sim_port",
+        "last_name", "session_id", "circuit_code", "sim_ip", "sim_port",
         "seed_capability", "buddy-list", "region_x", "region_y", "sim_name", "look_at",
         "home_info", "home", "start_location", "agent_access",
         // Inventory skeleton: we need it to resolve folders (e.g. Landmarks). Nothing secret.
@@ -1037,11 +1038,9 @@ fn parse_username(raw: &str) -> (String, String) {
 fn assemble_login_body(state: &AppState, cred: &Value) -> Value {
     let cs = |k: &str| cred.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
     let cb = |k: &str| cred.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
-    let grid = cs("grid");
-    let url = {
-        let u = cs("loginUrl");
-        if u.is_empty() { grid_login_url(&grid).to_string() } else { u }
-    };
+    // The endpoint follows from the grid alone: nothing the caller sends can
+    // aim a login, and the credentials it carries, anywhere else.
+    let url = grid_login_url(&cs("grid"));
     let (first, last) = parse_username(&cs("username"));
     let channel = state.version.get("channel").and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_else(|| crate::bridge::state::viewer_channel("Minibee-Viewer"));
@@ -1167,12 +1166,11 @@ async fn login_with(
         .to_string();
     let xml = build_login_xml(&body);
 
-    // The login URL is grid-supplied, so route it through the same guarded path as
-    // seed caps: proxy::exchange re-guards every redirect hop and, with the pinned
-    // IP below, connects to the exact address the guard validated - which closes the
+    // The login server goes through the same guarded path as seed caps:
+    // proxy::exchange checks the address the name resolves to, connects to
+    // exactly that address, and re-guards every redirect hop - which closes the
     // redirect-to-internal and DNS-rebinding SSRF windows that a plain
     // redirect-following client would leave open.
-    let pin = proxy::resolve_public_pin(&url).await;
     let ex = proxy::exchange(
         &state.ua,
         "POST",
@@ -1180,11 +1178,9 @@ async fn login_with(
         &xml,
         "text/xml",
         &[],
-        pin,
+        None,
         Duration::from_secs(90),
-        // The login endpoint is the grid's own login server; the redirect hops
-        // are still guarded.
-        false,
+        true,
     )
     .await
     .map_err(|e| ui_err("err.loginHttpError", json!({ "error": crate::uitext::plain(&e) })))?;

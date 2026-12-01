@@ -66,10 +66,10 @@ fn base_members(state: &AppState, ctx: &CurrencyContext, amount: i64) -> String 
 
 async fn call(state: &AppState, url: &str, method: &str, members: &str) -> Result<Map<String, Value>, String> {
     let xml = xmlrpc_call(method, members);
-    // Same trust class as the login endpoint: the helper is the grid's own, so
-    // no private-host guard, but the pin still stops DNS rebinding.
-    let pin = proxy::resolve_public_pin(url).await;
-    let ex = proxy::exchange(&state.ua, "POST", url, &xml, "text/xml", &[], pin, Duration::from_secs(60), false)
+    // Same path as the login endpoint: the helper is one of the grid's two
+    // fixed hosts, and the guard still checks the address the name resolves to
+    // and connects to exactly that one.
+    let ex = proxy::exchange(&state.ua, "POST", url, &xml, "text/xml", &[], None, Duration::from_secs(60), true)
         .await
         .map_err(|e| {
             ui_err("err.currencyServiceError", json!({ "error": crate::uitext::plain(&e) }))
