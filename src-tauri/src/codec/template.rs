@@ -81,6 +81,9 @@ pub struct MessageDef {
     /// The full wire id (e.g. Low 80 becomes 0xFFFF0050).
     pub id: u32,
     pub zerocoded: bool,
+    /// Marked `UDPBlackListed` in the template: the message only ever travels
+    /// over the event queue, and a copy that arrives by UDP is not acted on.
+    pub udp_blacklisted: bool,
     pub blocks: Vec<BlockDef>,
 }
 
@@ -228,6 +231,7 @@ pub fn build_registry() -> Registry {
             }
         };
         let zerocoded = header.iter().any(|w| w == "Zerocoded");
+        let udp_blacklisted = header.iter().any(|w| w == "UDPBlackListed");
         let id = match frequency {
             Frequency::High => number,
             Frequency::Medium => 0xFF00 | (number & 0xFF),
@@ -327,6 +331,7 @@ pub fn build_registry() -> Registry {
             frequency,
             id,
             zerocoded,
+            udp_blacklisted,
             blocks,
         });
         by_name.insert(def.name.clone(), def.clone());
@@ -379,6 +384,19 @@ mod tests {
 
         // Looking it back up by id round-trips to the same message.
         assert_eq!(reg.by_id(0xFFFF_0050).unwrap().name, "ChatFromViewer");
+    }
+
+    /// The messages the template reserves for the event queue are marked, and
+    /// only those: a copy of one arriving by UDP is dropped on this mark.
+    #[test]
+    fn marks_the_messages_udp_may_not_carry() {
+        let reg = build_registry();
+        for name in ["TeleportFinish", "CrossedRegion", "EnableSimulator", "OpenCircuit"] {
+            assert!(reg.by_name(name).expect(name).udp_blacklisted, "{name}");
+        }
+        for name in ["ChatFromSimulator", "TeleportStart", "TeleportLocal", "RegionHandshake", "PacketAck"] {
+            assert!(!reg.by_name(name).expect(name).udp_blacklisted, "{name}");
+        }
     }
 
     /// Every message the frontend circuit handles (MSG_META in sl-packet.js) has

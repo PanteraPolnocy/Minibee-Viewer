@@ -3683,6 +3683,9 @@ pub async fn sl_start_session(app: AppHandle, state: State<'_, Arc<AppState>>, p
         s.close();
     }
 
+    // Copied out first: a lock taken inside the call below would be held
+    // across its await.
+    let udp_banned = state.udp_blacklist.lock().unwrap().clone();
     let (id, session, local_port) = circuit::open(
         app.clone(),
         state.registry.clone(),
@@ -3697,6 +3700,7 @@ pub async fn sl_start_session(app: AppHandle, state: State<'_, Arc<AppState>>, p
             caps: caps_map.clone(),
             closed_chats,
             im_memory,
+            udp_banned,
         }),
     )
     .await?;

@@ -149,6 +149,9 @@ pub struct AppState {
     /// What the currency helper needs about this session, captured at login so
     /// money requests never take identity or endpoint from the frontend.
     pub currency: Mutex<Option<crate::bridge::currency::CurrencyContext>>,
+    /// Message names the grid listed at login (`udp_blacklist`) as never valid
+    /// over UDP; each circuit takes a copy when it opens.
+    pub udp_blacklist: Mutex<std::collections::HashSet<String>>,
 }
 
 /// Parse `major.minor.patch` from a three-part semver string.
@@ -328,6 +331,7 @@ impl AppState {
             neighbour_voice: Mutex::new(std::collections::HashMap::new()),
             lsl_syntax: Mutex::new(None),
             currency: Mutex::new(None),
+            udp_blacklist: Mutex::new(std::collections::HashSet::new()),
         })
     }
 

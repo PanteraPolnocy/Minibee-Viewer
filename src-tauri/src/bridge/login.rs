@@ -396,6 +396,17 @@ pub fn trash_folder_id(login: &Map<String, Value>) -> String {
     skeleton_folder_id(login, 14)
 }
 
+/// The login reply's `udp_blacklist`: the names, comma-separated, of messages
+/// the grid only ever sends over the event queue. A circuit acts on none of
+/// them when one arrives by UDP. Empty when the reply names none.
+pub fn udp_blacklist_names(login: &Map<String, Value>) -> std::collections::HashSet<String> {
+    map_str(login, "udp_blacklist")
+        .split(',')
+        .map(|name| trim_quotes(name))
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
 /// The agent's inventory root folder id from the login reply. Empty when absent.
 pub fn inventory_root_id(login: &Map<String, Value>) -> String {
     login
@@ -947,6 +958,19 @@ mod tests {
         assert!(out.get("mfa_hash").is_none(), "the UI only ever gets the hash sealed");
     }
 
+    #[test]
+    fn udp_blacklist_is_read_from_the_login_reply() {
+        let mut m = Map::new();
+        assert!(udp_blacklist_names(&m).is_empty(), "a reply that names none");
+        m.insert(
+            "udp_blacklist".into(),
+            json!("EnableSimulator,TeleportFinish, CrossedRegion ,,OpenCircuit"),
+        );
+        let names = udp_blacklist_names(&m);
+        assert_eq!(names.len(), 4, "blank entries name nothing");
+        assert!(names.contains("TeleportFinish") && names.contains("CrossedRegion"));
+    }
+
     #[tokio::test]
     async fn stored_mfa_opens_with_the_password_and_is_never_forwarded() {
         let sealed = crate::bridge::mfa::seal("hunter2", "device-token").unwrap();
@@ -1219,6 +1243,7 @@ async fn login_with(
             helper_uri: crate::bridge::currency::helper_uri_for(grid, &map_str(&parsed, "helper_uri")),
             linden_grid: true, // Second Life only - Agni or Aditi
         });
+        *state.udp_blacklist.lock().unwrap() = udp_blacklist_names(&parsed);
     }
 
     let seed_caps = if login_ok {

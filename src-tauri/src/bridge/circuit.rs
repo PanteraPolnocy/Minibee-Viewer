@@ -39,6 +39,9 @@ pub struct EngineInit {
     /// What the session this one resumes knew of its conversations (see
     /// `Session::take_im_memory`); empty for a fresh login.
     pub im_memory: ImMemory,
+    /// Message names the grid listed at login as never valid over UDP (see
+    /// `refused_over_udp`).
+    pub udp_banned: HashSet<String>,
 }
 
 /// What the core remembers of a login's conversations beyond one circuit:
@@ -98,6 +101,9 @@ pub struct Session {
     /// Region names being looked up on the sim's map (see
     /// `lookup_region_name`).
     region_lookups: crate::bridge::map::RegionLookups,
+    /// Message names the grid listed at login (`udp_blacklist`) as never valid
+    /// over UDP, on top of the ones the template itself marks.
+    udp_banned: HashSet<String>,
 }
 
 impl Session {
@@ -954,6 +960,16 @@ impl Session {
                 return;
             }
         };
+        // A message the protocol reserves for the event queue is not acted on
+        // when it arrives by UDP, where whoever sits on the path can forge it:
+        // the template marks those, and the grid names more at login. Nothing
+        // of such a packet is used - not its acks, not its sequence number.
+        if let Some(name) = decoded.get("name").and_then(|v| v.as_str()) {
+            if refused_over_udp(&reg, &self.udp_banned, name) {
+                crate::dlog!("recv: dropped {} - never valid over UDP", name);
+                return;
+            }
+        }
         // Log inbound message names, skipping the constant keepalive/ack chatter, so
         // a diagnostic run shows exactly which sim replies are landing.
         if let Some(name) = decoded.get("name").and_then(|v| v.as_str()) {
@@ -1434,6 +1450,26 @@ mod tests {
     }
 
     #[test]
+    fn messages_reserved_for_the_event_queue_are_refused_over_udp() {
+        let reg = crate::codec::template::build_registry();
+        let none = HashSet::new();
+        // A region change names the simulator and the capabilities to move
+        // to; over UDP it is only ever a forgery.
+        for name in ["TeleportFinish", "CrossedRegion", "EnableSimulator"] {
+            assert!(refused_over_udp(&reg, &none, name), "{name}");
+        }
+        assert!(!refused_over_udp(&reg, &none, "ChatFromSimulator"));
+        assert!(!refused_over_udp(&reg, &none, "TeleportStart"));
+        assert!(!refused_over_udp(&reg, &none, "NoSuchMessage"));
+        // What the grid listed at login is refused as well as what the
+        // template marks.
+        let listed: HashSet<String> = ["ChatFromSimulator".to_string()].into_iter().collect();
+        assert!(refused_over_udp(&reg, &listed, "ChatFromSimulator"));
+        assert!(refused_over_udp(&reg, &listed, "TeleportFinish"));
+        assert!(!refused_over_udp(&reg, &listed, "ImprovedInstantMessage"));
+    }
+
+    #[test]
     fn retarget_moves_the_pin_with_the_region() {
         // Before the crossing the old region is the pin; after `retarget` the
         // new one is, and the old region's traffic is what gets dropped.
@@ -1547,6 +1583,7 @@ pub async fn open(
     let local_port = socket.local_addr().map(|a| a.port()).unwrap_or(0);
     let udp = Arc::new(socket);
 
+    let udp_banned = engine.as_ref().map(|e| e.udp_banned.clone()).unwrap_or_default();
     let engine_state = engine.map(|e| SessionState {
         agent_id: e.agent_id,
         session_uuid: e.session_uuid,
@@ -1583,6 +1620,7 @@ pub async fn open(
         finish_anim_at: AtomicU64::new(0),
         probing: AtomicBool::new(false),
         region_lookups: Default::default(),
+        udp_banned,
     });
     let session_id = now_id();
 
@@ -1709,6 +1747,14 @@ fn spawn_watchdog(app: AppHandle, session: Arc<Session>) -> JoinHandle<()> {
 /// against the current target is exactly right on both sides of a crossing.
 fn inbound_allowed(from: SocketAddr, target: SocketAddr) -> bool {
     from == target
+}
+
+/// Whether a message is one the circuit must not act on when it arrives by
+/// UDP: the template marks it `UDPBlackListed`, or the grid listed it at
+/// login. Those travel over the event queue only - a region change among
+/// them, which names the simulator and the capabilities to move to.
+fn refused_over_udp(reg: &Registry, banned: &HashSet<String>, name: &str) -> bool {
+    banned.contains(name) || reg.by_name(name).is_some_and(|def| def.udp_blacklisted)
 }
 
 fn spawn_reader(app: AppHandle, session: Arc<Session>, session_id: String) -> JoinHandle<()> {
