@@ -213,13 +213,16 @@ fn is_zero_id(b: &[u8; 16]) -> bool {
     b.iter().all(|x| *x == 0)
 }
 
-/// Read a little-endian f32 vector at `off`, if the slice is long enough.
+/// Read a little-endian f32 vector at `off`, if the slice is long enough and
+/// holds numbers: a NaN or an infinity is no position, and one that reached
+/// a distance would have no place in the order the lists are sorted by.
 fn vec3_at(b: &[u8], off: usize) -> Option<[f32; 3]> {
     if b.len() < off + 12 {
         return None;
     }
     let f = |i: usize| f32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
-    Some([f(off), f(off + 4), f(off + 8)])
+    let v = [f(off), f(off + 4), f(off + 8)];
+    v.iter().all(|x| x.is_finite()).then_some(v)
 }
 
 fn u32_at(b: &[u8], off: usize) -> Option<u32> {
@@ -1016,8 +1019,14 @@ impl ObjectTable {
         };
         for (row, _) in &in_range {
             add(row.local_id);
+            // Bounded like every other walk up the parents: a stale link can
+            // close a cycle (see `summed_parent_chain_pos`), and this one ran
+            // round it for ever, holding the engine with it.
             let mut pid = row.parent_id;
-            while pid != 0 {
+            for _ in 0..PARENT_CHAIN_CAP {
+                if pid == 0 {
+                    break;
+                }
                 let Some(parent) = self.rows.get(&pid) else {
                     break;
                 };
@@ -1037,11 +1046,7 @@ impl ObjectTable {
             }
             add(root);
         }
-        out.sort_by(|a, b| {
-            distance_sq(from, a.1)
-                .partial_cmp(&distance_sq(from, b.1))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        out.sort_by(|a, b| distance_sq(from, a.1).total_cmp(&distance_sq(from, b.1)));
         out
     }
 
@@ -1106,11 +1111,7 @@ impl ObjectTable {
             .copied()
             .filter(|id| self.is_list_root(*id))
             .collect();
-        root_ids.sort_by(|a, b| {
-            distance_sq(from, by_id[a])
-                .partial_cmp(&distance_sq(from, by_id[b]))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        root_ids.sort_by(|a, b| distance_sq(from, by_id[a]).total_cmp(&distance_sq(from, by_id[b])));
 
         let mut children_by_root: HashMap<u32, Vec<u32>> = HashMap::new();
         for &id in by_id.keys() {
@@ -1152,11 +1153,7 @@ impl ObjectTable {
 
             let mut child_entries: Vec<Value> = Vec::new();
             let mut child_ids = children_by_root.remove(&root_id).unwrap_or_default();
-            child_ids.sort_by(|a, b| {
-                distance_sq(from, by_id[a])
-                    .partial_cmp(&distance_sq(from, by_id[b]))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
+            child_ids.sort_by(|a, b| distance_sq(from, by_id[a]).total_cmp(&distance_sq(from, by_id[b])));
             for child_id in child_ids {
                 let Some(child_row) = self.rows.get(&child_id) else {
                     continue;
@@ -1204,11 +1201,7 @@ impl ObjectTable {
             })
             .filter(|(_, pos)| distance_sq(from, *pos) <= range_sq)
             .collect();
-        out.sort_by(|a, b| {
-            distance_sq(from, a.1)
-                .partial_cmp(&distance_sq(from, b.1))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        out.sort_by(|a, b| distance_sq(from, a.1).total_cmp(&distance_sq(from, b.1)));
         out
     }
 
@@ -2245,6 +2238,50 @@ mod tests {
         t.upsert(ObjectRow { local_id: 11, parent_id: 10, pos: [1.0, 2.0, 3.0], ..Default::default() });
         assert_eq!(t.sit_anchor_pos(11), Some([11.0, 22.0, 33.0]));
         assert_eq!(t.anchor_region_pos(11), Some([11.0, 22.0, 33.0]));
+    }
+
+    // The nearby list walked up the parents with no cap of its own. A cycle
+    // that still had a place to be listed at - a worn attachment, put where
+    // its wearer is - sent it round for ever, with the engine locked.
+    #[test]
+    fn parent_cycle_cannot_hang_the_nearby_list() {
+        let mut t = ObjectTable::default();
+        let wearer = "cc000000-0000-0000-0000-000000000003";
+        let here = [100.0, 100.0, 25.0];
+        t.note_coarse_agent(wearer, here);
+        t.upsert(ObjectRow {
+            local_id: 1,
+            parent_id: 2,
+            attachment_state: 5,
+            owner_id: id_bytes(wearer),
+            pos: [0.1, 0.0, 0.0],
+            ..Default::default()
+        });
+        t.upsert(ObjectRow { local_id: 2, parent_id: 1, ..Default::default() });
+        let listed = t.nearby_for_list(here, 64.0);
+        assert!(listed.iter().any(|(row, _)| row.local_id == 1), "the attachment is still listed");
+        // A prim that is its own parent is the shortest cycle there is.
+        t.upsert(ObjectRow {
+            local_id: 3,
+            parent_id: 3,
+            attachment_state: 5,
+            owner_id: id_bytes(wearer),
+            ..Default::default()
+        });
+        assert!(t.nearby_for_list(here, 64.0).iter().any(|(row, _)| row.local_id == 3));
+    }
+
+    // A NaN or an infinity is no position: it is refused where the bytes are
+    // read, so none reaches a distance, and the lists sort by a total order.
+    #[test]
+    fn non_finite_vectors_are_not_positions() {
+        let mut data = vec![0u8; 60];
+        data[0..4].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert_eq!(position_from_object_data(&data), None);
+        data[0..4].copy_from_slice(&f32::INFINITY.to_le_bytes());
+        assert_eq!(position_from_object_data(&data), None);
+        data[0..4].copy_from_slice(&1.5f32.to_le_bytes());
+        assert_eq!(position_from_object_data(&data), Some([1.5, 0.0, 0.0]));
     }
 
     #[test]
