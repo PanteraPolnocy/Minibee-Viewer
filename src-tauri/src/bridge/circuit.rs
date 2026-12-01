@@ -1,4 +1,4 @@
-//! The SL UDP circuit: one socket per session, a datagram relay, and an HTTP listener for inbound trusted messages.
+//! The SL UDP circuit: one socket per session and a datagram relay.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
@@ -9,12 +9,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use once_cell::sync::Lazy;
-use regex::Regex;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, UdpSocket};
-use tokio::sync::Semaphore;
+use tokio::net::UdpSocket;
 use tokio::task::JoinHandle;
 
 use crate::bridge::session::{self, Action, SessionState};
@@ -129,11 +126,11 @@ impl Session {
         self.target.lock().unwrap().ip().to_string()
     }
 
-    /// Tear the circuit down: every background task (reader, TCP listener,
-    /// resender, agent-update, net meter, watchdog) and the EventQueue poll are
-    /// aborted, the poll is told `done`, and further sends become no-ops. The UDP
-    /// socket and the TCP listener are owned by those tasks' futures, so they
-    /// close as the aborts land. Safe to call more than once.
+    /// Tear the circuit down: every background task (reader, resender,
+    /// agent-update, net meter, watchdog) and the EventQueue poll are aborted,
+    /// the poll is told `done`, and further sends become no-ops. The UDP socket
+    /// is owned by those tasks' futures, so it closes as the aborts land. Safe
+    /// to call more than once.
     pub fn close(&self) {
         self.closed.store(true, Ordering::SeqCst);
         for t in self.tasks.lock().unwrap().drain(..) {
@@ -1616,18 +1613,17 @@ pub async fn open(
     });
     let session_id = now_id();
 
+    // Nothing listens for connections from outside: everything a simulator
+    // has to say arrives on this circuit's own socket or over the event queue.
     let reader = spawn_reader(app.clone(), session.clone(), session_id.clone());
-    let watchdog_app = app.clone();
-    let http = spawn_http_listener(app, session.clone(), session_id.clone(), local_port);
     {
         let mut tasks = session.tasks.lock().unwrap();
         tasks.push(reader);
-        tasks.push(http);
         if engine_mode {
             tasks.push(spawn_resender(session.clone()));
-            tasks.push(spawn_watchdog(watchdog_app.clone(), session.clone()));
+            tasks.push(spawn_watchdog(app.clone(), session.clone()));
             tasks.push(spawn_agent_update(session.clone()));
-            tasks.push(spawn_net_meter(watchdog_app, session.clone()));
+            tasks.push(spawn_net_meter(app, session.clone()));
         }
     }
 
@@ -1836,155 +1832,4 @@ fn agent_eye(st: &SessionState) -> [f32; 3] {
     st.last_pos
         .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
         .unwrap_or([128.0, 128.0, 25.0])
-}
-
-static HTTP_MSG_PATH: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?i)/(?:trusted-message|message)/([^/?]+)").unwrap());
-
-fn spawn_http_listener(
-    app: AppHandle,
-    session: Arc<Session>,
-    session_id: String,
-    port: u16,
-) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        // The sim connects back to the viewer's UDP-listen port over TCP, so this
-        // socket has to accept from the network - but we then validate that every
-        // connection really originates from the current sim.
-        let listener = match TcpListener::bind(("0.0.0.0", port)).await {
-            Ok(l) => l,
-            Err(_) => return, // no inbound trusted-message delivery, but not fatal
-        };
-        // Cap how many inbound handlers can run at once, so a flood of
-        // connections can't exhaust tasks or memory.
-        let sem = Arc::new(Semaphore::new(8));
-        loop {
-            let (mut stream, peer) = match listener.accept().await {
-                Ok(v) => v,
-                Err(_) => continue,
-            };
-            // Only the current sim (the circuit's target IP) is allowed to post
-            // trusted messages. IP only, unlike the UDP reader: a TCP client
-            // connects from an ephemeral source port, never from the sim port.
-            let trusted_ip = session.target.lock().unwrap().ip();
-            if peer.ip() != trusted_ip {
-                let _ = stream
-                    .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-                    .await;
-                let _ = stream.flush().await;
-                continue;
-            }
-            let permit = match sem.clone().try_acquire_owned() {
-                Ok(p) => p,
-                Err(_) => {
-                    // Too many already in flight; shed load rather than queue without bound.
-                    let _ = stream
-                        .write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-                        .await;
-                    let _ = stream.flush().await;
-                    continue;
-                }
-            };
-            let app = app.clone();
-            let session_id = session_id.clone();
-            tokio::spawn(async move {
-                let _permit = permit; // held until this handler finishes, then released
-                let mut data = Vec::new();
-                let mut chunk = [0u8; 8192];
-                // An overall read budget, so a slow-loris or stuck sender can't pin a
-                // handler open forever.
-                let read_all = async {
-                    loop {
-                        match stream.read(&mut chunk).await {
-                            Ok(0) => break,
-                            Ok(n) => {
-                                data.extend_from_slice(&chunk[..n]);
-                                if let Some(total) = request_complete_len(&data) {
-                                    if data.len() >= total {
-                                        break;
-                                    }
-                                }
-                                if data.len() > 1_048_576 {
-                                    break;
-                                }
-                            }
-                            Err(_) => break,
-                        }
-                    }
-                };
-                if tokio::time::timeout(Duration::from_secs(15), read_all).await.is_err() {
-                    return; // timed out, so abandon the connection
-                }
-                if let Some((name, body, content_type)) = parse_trusted_message(&data) {
-                    let _ = app.emit(
-                        "minibee-viewer://http-message",
-                        json!({
-                            "sessionId": session_id,
-                            "name": name,
-                            "body": body,
-                            "contentType": content_type,
-                        }),
-                    );
-                }
-                let response = concat!(
-                    "HTTP/1.1 200 OK\r\n",
-                    "Content-Type: application/llsd+xml\r\n",
-                    "Content-Length: 25\r\n",
-                    "Connection: close\r\n\r\n",
-                    "<llsd><map></map></llsd>\n"
-                );
-                let _ = stream.write_all(response.as_bytes()).await;
-                let _ = stream.flush().await;
-            });
-        }
-    })
-}
-
-/// The full request length (headers plus body) once we know the Content-Length.
-fn request_complete_len(data: &[u8]) -> Option<usize> {
-    let text = String::from_utf8_lossy(data);
-    let hdr_end = text.find("\r\n\r\n")?;
-    let body_start = hdr_end + 4;
-    let head = &text[..hdr_end];
-    let mut content_length = 0usize;
-    for line in head.lines() {
-        if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-            content_length = rest.trim().parse().unwrap_or(0);
-        }
-    }
-    Some(body_start + content_length)
-}
-
-/// Byte offset of the blank-line (CRLFCRLF) separator between headers and body.
-fn header_end(data: &[u8]) -> Option<usize> {
-    data.windows(4).position(|w| w == b"\r\n\r\n")
-}
-
-fn parse_trusted_message(data: &[u8]) -> Option<(String, String, String)> {
-    // Parse the (ASCII) header region and split the body at the RAW byte boundary,
-    // so a non-UTF8 body can't shift the header parse or get silently mangled by
-    // decoding the whole request in one go. We still surface the body as text
-    // (this path carries LLSD-XML); only the body bytes are lossy-decoded.
-    let hdr_end = header_end(data)?;
-    let head = String::from_utf8_lossy(&data[..hdr_end]);
-    let body = String::from_utf8_lossy(&data[hdr_end + 4..]).to_string();
-    let request_line = head.lines().next()?;
-    if !request_line.to_ascii_uppercase().starts_with("POST ") {
-        return None;
-    }
-    let path = request_line.split_whitespace().nth(1).unwrap_or("");
-    let name = HTTP_MSG_PATH
-        .captures(path)
-        .and_then(|c| c.get(1))
-        .map(|m| m.as_str().to_string())?;
-    if body.is_empty() {
-        return None;
-    }
-    let mut content_type = "application/llsd+xml".to_string();
-    for line in head.lines() {
-        if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-type:") {
-            content_type = rest.trim().to_string();
-        }
-    }
-    Some((name, body, content_type))
 }

@@ -3559,7 +3559,7 @@ pub async fn sl_start_session(app: AppHandle, state: State<'_, Arc<AppState>>, p
 
     // Whatever circuit ran before - the session a relogin or auto-reconnect is
     // replacing - is finished with. Close it before opening the new one, so
-    // its socket, listener and tasks go away instead of piling up, and its
+    // its socket and tasks go away instead of piling up, and its
     // watchdog cannot report "connection lost" into the new session ~100 s on.
     let old = detach_all_sessions(&state);
     if !old.is_empty() {
