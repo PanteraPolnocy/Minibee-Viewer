@@ -91,6 +91,21 @@ fn str_of(m: &Map<String, Value>, k: &str) -> String {
 
 /// Everything a currency command needs up front, or the reply that ends it early.
 fn gate(state: &AppState, amount: i64) -> Result<Result<(CurrencyContext, String), Value>, String> {
+    gate_in_edition(crate::bridge::platform::play_store_build(), state, amount)
+}
+
+/// `gate` for a named edition. The Google Play edition ships without the Buy
+/// L$ flow: the interface hides every way in, and the core refuses the quote
+/// and the purchase themselves, so nothing that reaches these commands some
+/// other way can make one either.
+fn gate_in_edition(
+    play: bool,
+    state: &AppState,
+    amount: i64,
+) -> Result<Result<(CurrencyContext, String), Value>, String> {
+    if play {
+        return Err(ui_err("currency.unavailableMessage", json!({})));
+    }
     if amount <= 0 {
         return Err(ui_err("err.amountNotPositive", json!({})));
     }
@@ -282,6 +297,21 @@ mod tests {
         // Without a session the gate stops there too.
         let no_session = gate(&state, 100).unwrap_err();
         assert_eq!(crate::uitext::plain(&no_session), "No active session");
+    }
+
+    #[test]
+    fn the_play_edition_refuses_before_anything_else() {
+        let (payload, ua) = crate::bridge::state::version_payload("Minibee-Viewer Test", 1, 2, 3, 456);
+        let state = AppState::new(payload, ua);
+        // Whatever the amount, and with or without a session.
+        for amount in [0, 100] {
+            let refused = gate_in_edition(true, &state, amount).unwrap_err();
+            assert_eq!(crate::uitext::UiText::decode(&refused).unwrap().key, "currency.unavailableMessage");
+            assert!(crate::uitext::plain(&refused).starts_with("Buying Linden Dollars is not available"));
+        }
+        // Every other edition goes on to its ordinary checks.
+        let other = gate_in_edition(false, &state, 0).unwrap_err();
+        assert_eq!(crate::uitext::plain(&other), "Amount must be a positive number");
     }
 
     #[test]
