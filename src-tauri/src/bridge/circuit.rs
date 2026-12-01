@@ -121,22 +121,6 @@ impl Session {
         n
     }
 
-    /// Encode a message by its template name and send it. We assign the sequence
-    /// number locally; reliability (resending) is left to the frontend.
-    pub async fn send_message(
-        &self,
-        reg: &Registry,
-        name: &str,
-        blocks: &Value,
-        reliable: bool,
-    ) -> Option<(u32, usize)> {
-        let seq = self.next_seq();
-        let flags = if reliable { codec::FLAG_RELIABLE } else { 0 };
-        let bytes = codec::encode(reg, name, blocks, seq, flags)?;
-        let sent = self.send_bytes(&bytes).await;
-        Some((seq, sent))
-    }
-
     pub fn retarget(&self, addr: SocketAddr) {
         *self.target.lock().unwrap() = addr;
     }

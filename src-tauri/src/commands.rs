@@ -10,9 +10,8 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::bridge::session::Maturity;
 use crate::bridge::state::{viewer_identity_for_product, AppState};
-use crate::bridge::util::{normalize_seed_url, normalize_sim_ip, trim_quotes};
+use crate::bridge::util::normalize_sim_ip;
 use crate::bridge::{circuit, login, map, proxy};
-use crate::codec;
 use crate::uitext::{ui_err, UiText};
 use crate::urlmatch;
 
@@ -485,113 +484,6 @@ pub async fn bridge_login(state: State<'_, Arc<AppState>>, payload: Value) -> Cm
 #[tauri::command]
 pub async fn bridge_relogin(state: State<'_, Arc<AppState>>) -> Cmd {
     login::relogin(state.inner().clone()).await
-}
-
-fn is_eventqueue_poll(payload: &str) -> bool {
-    payload.contains("<key>done</key>")
-}
-
-#[tauri::command]
-pub async fn bridge_proxy(state: State<'_, Arc<AppState>>, params: Value) -> Cmd {
-    let method = {
-        let m = gs(&params, "method");
-        if m.is_empty() { "POST".to_string() } else { m.to_ascii_uppercase() }
-    };
-    let raw_url = gs(&params, "url");
-    if raw_url.is_empty() {
-        return Err(ui_err("err.urlRequired", json!({})));
-    }
-    let url = normalize_seed_url(&raw_url);
-    if let Some(reason) = proxy::egress_block_reason(&url) {
-        return Err(ui_err("err.proxyTargetRefused", json!({ "reason": reason })));
-    }
-    let is_post = method == "POST";
-    let payload = if is_post { gs(&params, "body") } else { String::new() };
-    let content_type = {
-        let c = gs(&params, "contentType");
-        if c.is_empty() { "application/llsd+xml".to_string() } else { c }
-    };
-    let session_id = gs(&params, "sessionId");
-    let pre_circuit = params.get("preCircuit").and_then(|v| v.as_bool()).unwrap_or(false);
-    let explicit_port = params.get("udpListenPort").and_then(|v| v.as_u64()).unwrap_or(0) as u16;
-    let sim_ip_param = gs(&params, "simIp");
-    let pin_sim_ip = params.get("pinSimIp").map(|v| v != &Value::Bool(false)).unwrap_or(true);
-    let agent_session_id = trim_quotes(&gs(&params, "agentSessionId"));
-    let parse_llsd = params.get("parseLlsd").and_then(|v| v.as_bool()).unwrap_or(false);
-    let timeout_sec = params
-        .get("timeoutSec")
-        .and_then(|v| v.as_u64())
-        .map(|n| n.clamp(10, 95))
-        .unwrap_or(45);
-
-    // Pull the UDP listen port and sim IP from the circuit session when we have one.
-    let session = if session_id.is_empty() { None } else { state.session(&session_id) };
-    let udp_listen_port = if pre_circuit {
-        0
-    } else if explicit_port > 0 {
-        explicit_port
-    } else {
-        session.as_ref().map(|s| s.local_port).unwrap_or(0)
-    };
-    let sim_ip = if !sim_ip_param.is_empty() {
-        normalize_sim_ip(&json!(sim_ip_param))
-    } else {
-        session.as_ref().map(|s| s.sim_ip()).unwrap_or_default()
-    };
-
-    let mut headers: Vec<(String, String)> = Vec::new();
-    if !agent_session_id.is_empty() {
-        headers.push(("X-SecondLife-Session-ID".into(), agent_session_id.clone()));
-    }
-    if udp_listen_port > 0 {
-        headers.push(("X-SecondLife-UDP-Listen-Port".into(), udp_listen_port.to_string()));
-    }
-
-    let (pin, pinned_ip) = proxy::simhost_pin(&url, if pin_sim_ip { &sim_ip } else { "" }).await;
-
-    // EventQueueGet long-polls are single-flight per (url, agent session).
-    // `lane` must outlive `_lane_guard` (the guard borrows lane), so declare it first.
-    let lane;
-    let _lane_guard;
-    if is_eventqueue_poll(&payload) {
-        let key = format!("{}|{}", normalize_seed_url(&url), agent_session_id);
-        lane = state.eq_lane(&key).await;
-        _lane_guard = lane.lock().await;
-    }
-
-    let exchange = proxy::exchange(
-        &state.ua,
-        &method,
-        &url,
-        &payload,
-        &content_type,
-        &headers,
-        pin,
-        Duration::from_secs(timeout_sec),
-        true,
-    )
-    .await?;
-
-    let mut out = json!({
-        "status": exchange.status,
-        "contentType": exchange.content_type,
-        "body": exchange.body,
-        "effectiveUrl": exchange.effective_url,
-        "redirectCount": exchange.redirect_count,
-        "requestBytes": if is_post { payload.len() } else { 0 },
-        "responseBytes": exchange.body.len(),
-        "udpListenPort": udp_listen_port,
-        "simPinnedIp": pinned_ip,
-    });
-    // Optionally parse the LLSD response body in Rust so the caller (EventQueue,
-    // caps) gets structured data without needing a second parse on the JS side.
-    if parse_llsd {
-        let parsed = codec::llsd::parse(&exchange.body, &exchange.content_type).unwrap_or(Value::Null);
-        if let Value::Object(ref mut m) = out {
-            m.insert("parsed".into(), parsed);
-        }
-    }
-    Ok(out)
 }
 
 #[tauri::command]
@@ -3629,28 +3521,6 @@ pub async fn sl_update_parcel(state: State<'_, Arc<AppState>>, parcel: Value) ->
 
 // --- Circuit commands -------------------------------------------------------
 
-/// A session id no circuit in the shared state answers to.
-fn unknown_circuit_session() -> String {
-    ui_err("err.unknownCircuitSession", json!({}))
-}
-
-#[tauri::command]
-pub async fn sl_open_circuit(
-    app: AppHandle,
-    state: State<'_, Arc<AppState>>,
-    sim_ip: String,
-    sim_port: u16,
-) -> Cmd {
-    let ip = normalize_sim_ip(&json!(sim_ip));
-    let (id, session, local_port) = circuit::open(app, state.registry.clone(), &ip, sim_port, None).await?;
-    state.sessions.lock().unwrap().insert(id.clone(), session);
-    Ok(json!({
-        "sessionId": id,
-        "localPort": local_port,
-        "sim": format!("{}:{}", ip, sim_port),
-    }))
-}
-
 /// Open a circuit running the native session engine and bring it up
 /// (UseCircuitCode + CompleteAgentMovement). Inbound packets are decoded and
 /// routed to UI events entirely in Rust. `connected` (optional) is echoed to the
@@ -3782,78 +3652,5 @@ pub async fn sl_start_session(app: AppHandle, state: State<'_, Arc<AppState>>, p
     });
 
     Ok(json!({ "sessionId": id, "localPort": local_port, "sim": format!("{}:{}", sim_ip, sim_port) }))
-}
-
-#[tauri::command]
-pub async fn sl_close_circuit(state: State<'_, Arc<AppState>>, session_id: String) -> Cmd {
-    if let Some(s) = state.sessions.lock().unwrap().remove(&session_id) {
-        s.close();
-    }
-    Ok(json!({ "ok": true }))
-}
-
-#[tauri::command]
-pub async fn sl_retarget(
-    state: State<'_, Arc<AppState>>,
-    session_id: String,
-    sim_ip: String,
-    sim_port: u16,
-) -> Cmd {
-    let ip = normalize_sim_ip(&json!(sim_ip));
-    let session = state.session(&session_id).ok_or_else(unknown_circuit_session)?;
-    let addr = format!("{}:{}", ip, sim_port)
-        .parse()
-        .map_err(|_| ui_err("err.invalidSimAddress", json!({})))?;
-    session.retarget(addr);
-    Ok(json!({
-        "ok": true,
-        "target": format!("{}:{}", ip, sim_port),
-        "localPort": session.local_port,
-    }))
-}
-
-#[tauri::command]
-pub async fn sl_send(
-    state: State<'_, Arc<AppState>>,
-    session_id: String,
-    name: String,
-    blocks: Value,
-    reliable: Option<bool>,
-) -> Cmd {
-    let session = state.session(&session_id).ok_or_else(unknown_circuit_session)?;
-    let (seq, sent) = session
-        .send_message(&state.registry, &name, &blocks, reliable.unwrap_or(false))
-        .await
-        .ok_or_else(|| ui_err("err.unencodableMessage", json!({ "name": name })))?;
-    Ok(json!({ "seq": seq, "bytesSent": sent }))
-}
-
-/// Send an already-framed, base64-encoded packet (straight from the frontend codec).
-#[tauri::command]
-pub async fn sl_send_raw(
-    state: State<'_, Arc<AppState>>,
-    session_id: String,
-    packet: String,
-    sim_ip: Option<String>,
-    sim_port: Option<u16>,
-) -> Cmd {
-    let session = state.session(&session_id).ok_or_else(unknown_circuit_session)?;
-    let bytes = B64
-        .decode(packet.as_bytes())
-        .map_err(|_| ui_err("err.invalidBase64Packet", json!({})))?;
-    if bytes.is_empty() {
-        return Err(ui_err("err.emptyPacket", json!({})));
-    }
-    // Optional per-send target override, for a teleport handoff to another sim.
-    let sent = if let (Some(ip), Some(port)) = (sim_ip, sim_port) {
-        let ip = normalize_sim_ip(&json!(ip));
-        match format!("{}:{}", ip, port).parse::<std::net::SocketAddr>() {
-            Ok(addr) => session.udp.send_to(&bytes, addr).await.unwrap_or(0),
-            Err(_) => session.send_bytes(&bytes).await,
-        }
-    } else {
-        session.send_bytes(&bytes).await
-    };
-    Ok(json!({ "sent": sent > 0, "bytesSent": sent }))
 }
 

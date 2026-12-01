@@ -6,21 +6,6 @@
 // outside TypeScript's view: the Tauri IPC object injected by the runtime, and
 // the few modules the UI reaches through `window.` to stay optional.
 
-/**
- * The circuit/session fields a cap request carries alongside the URL, so the
- * core can pin the right simulator. Every field is optional: the shape is
- * assembled from whichever of the caller's options and the bridge's own
- * remembered context happen to be set.
- */
-interface ProxyContext {
-  sessionId?: string;
-  udpListenPort?: number;
-  simIp?: string;
-  pinSimIp?: boolean;
-  agentSessionId?: string;
-  preCircuit?: boolean;
-}
-
 /** The IPC surface Tauri injects when `withGlobalTauri` is on. */
 interface TauriGlobal {
   core?: {

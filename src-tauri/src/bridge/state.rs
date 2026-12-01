@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex};
 
 use md5::{Digest, Md5};
 use serde_json::{json, Value};
-use tokio::sync::Mutex as AsyncMutex;
 
 use crate::bridge::circuit::Session;
 use crate::codec::template::{build_registry, Registry};
@@ -99,8 +98,6 @@ pub struct AppState {
     pub sessions: Mutex<HashMap<String, Arc<Session>>>,
     /// The engine circuit UI commands act on; there is only ever one active login.
     pub active_session: Mutex<Option<String>>,
-    /// Single-flight lanes for EventQueueGet, keyed by (url, agentSessionId).
-    pub eq_lanes: AsyncMutex<HashMap<String, Arc<AsyncMutex<()>>>>,
     pub ua: String,
     pub version: Value,
     /// Obfuscated login payload for auto-reconnect. We fill it in on every
@@ -314,7 +311,6 @@ impl AppState {
             registry: Arc::new(build_registry()),
             sessions: Mutex::new(HashMap::new()),
             active_session: Mutex::new(None),
-            eq_lanes: AsyncMutex::new(HashMap::new()),
             ua,
             version,
             creds: SecretStore::new(),
@@ -333,15 +329,6 @@ impl AppState {
             currency: Mutex::new(None),
             udp_blacklist: Mutex::new(std::collections::HashSet::new()),
         })
-    }
-
-    /// Get the single-flight lane for an EventQueue poll, creating it if needed.
-    pub async fn eq_lane(&self, key: &str) -> Arc<AsyncMutex<()>> {
-        let mut lanes = self.eq_lanes.lock().await;
-        lanes
-            .entry(key.to_string())
-            .or_insert_with(|| Arc::new(AsyncMutex::new(())))
-            .clone()
     }
 
     pub fn session(&self, id: &str) -> Option<Arc<Session>> {

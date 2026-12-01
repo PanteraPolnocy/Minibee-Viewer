@@ -51,7 +51,7 @@ pub(crate) fn pooled_client(
     Ok(client)
 }
 
-/// SSRF guard for caller-supplied `bridge_proxy` URLs. Rejects loopback and private targets.
+/// SSRF guard for a URL the core did not choose itself. Rejects loopback and private targets.
 pub fn egress_block_reason(url: &str) -> Option<String> {
     let parsed = Url::parse(url).ok()?;
     match parsed.scheme() {
