@@ -1,11 +1,126 @@
-# Text is stored with LF line ends in the repository, whatever Git settings a
-# contributor happens to have; a working copy still gets the line ends its own
-# Git gives it. Git decides by itself what is text - images and the like are
-# left alone.
-* text=auto
+# Line endings and file types.
+#
+# Every text file is stored with LF and checked out with LF on every system,
+# whatever core.autocrlf says (Git for Windows sets it to true for the whole
+# machine). A file is then the same bytes wherever it is read: on the machine
+# it was written on, on the Linux, macOS and Windows machines the releases are
+# built on, and whether Git or a tool wrote it last. Git tells text from binary
+# by content; the lists below make the types this tree holds, and the common
+# ones it may come to hold, explicit.
+* text=auto eol=lf
 
-# The Gradle launcher is a shell script: with CRLF a Unix machine cannot run
-# it. Its Windows twin is a command script, which wants CRLF wherever it is
-# checked out.
-gradlew text eol=lf
-*.bat text eol=crlf
+# Text: source, configuration and documentation.
+*.rs            text diff=rust
+*.kt            text diff=kotlin
+*.kts           text diff=kotlin
+*.ts            text
+*.mts           text
+*.cts           text
+*.tsx           text
+*.js            text
+*.mjs           text
+*.cjs           text
+*.jsx           text
+*.json          text
+*.jsonc         text
+*.lock          text
+*.css           text diff=css
+*.html          text diff=html
+*.htm           text diff=html
+*.svg           text
+*.xml           text
+*.yml           text
+*.yaml          text
+*.toml          text
+*.ini           text
+*.conf          text
+*.properties    text
+*.gradle        text
+*.pro           text
+*.msg           text
+*.csv           text
+*.md            text diff=markdown
+*.txt           text
+*.ps1           text
+*.sh            text eol=lf diff=bash
+gradlew         text eol=lf diff=bash
+.editorconfig   text
+.gitattributes  text
+.gitignore      text
+LICENSE         text
+
+# The Apple project, as its tooling writes it.
+*.plist         text
+*.pbxproj       text
+*.storyboard    text
+*.xcscheme      text
+*.xcsettings    text
+*.xcworkspacedata text
+*.entitlements  text
+*.h             text diff=cpp
+*.mm            text diff=objc
+Podfile         text diff=ruby
+
+# Windows-only scripts keep CRLF, which cmd.exe needs.
+*.bat           text eol=crlf
+*.cmd           text eol=crlf
+
+# Binary: never converted, never diffed as text, never merged line by line.
+# Images
+*.png           binary
+*.jpg           binary
+*.jpeg          binary
+*.gif           binary
+*.webp          binary
+*.avif          binary
+*.ico           binary
+*.icns          binary
+*.bmp           binary
+*.tif           binary
+*.tiff          binary
+*.heic          binary
+*.psd           binary
+# Fonts
+*.woff          binary
+*.woff2         binary
+*.ttf           binary
+*.otf           binary
+*.eot           binary
+# Audio and video
+*.mp3           binary
+*.wav           binary
+*.ogg           binary
+*.m4a           binary
+*.mp4           binary
+*.webm          binary
+*.mov           binary
+*.ogv           binary
+# Documents
+*.pdf           binary
+*.doc           binary
+*.docx          binary
+*.xls           binary
+*.xlsx          binary
+*.ppt           binary
+*.pptx          binary
+*.odt           binary
+*.ods           binary
+# Archives and packages
+*.zip           binary
+*.gz            binary
+*.tgz           binary
+*.bz2           binary
+*.xz            binary
+*.7z            binary
+*.rar           binary
+*.tar           binary
+*.jar           binary
+*.apk           binary
+*.aab           binary
+# Signing keys
+*.jks           binary
+*.keystore      binary
+# Other binary formats
+*.wasm          binary
+*.sqlite        binary
+*.db            binary

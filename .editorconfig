@@ -1,0 +1,35 @@
+; Editor settings shared by every editor and IDE (https://editorconfig.org).
+; They match .gitattributes: UTF-8, LF line endings and a final newline everywhere.
+; This file is where the search for settings stops: those of a folder this tree
+; happens to sit in do not reach it.
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+; The frontend and its data are written two spaces deep.
+[*.{ts,mts,cts,js,mjs,cjs,json,jsonc,css,html}]
+indent_size = 2
+
+[*.{yml,yaml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.{bat,cmd}]
+end_of_line = crlf
+
+; Written by a generator, or copied in whole from elsewhere: an editor leaves
+; these exactly as it found them. (src-tauri/gen/android has a file of its own.)
+[{src-tauri/gen/apple/**,src-tauri/icons/**,src-tauri/resources/message_template.msg,types/bee-ipc.d.ts}]
+indent_style = unset
+indent_size = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
