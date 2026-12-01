@@ -357,6 +357,14 @@ pub async fn exchange(
             if let Some(loc) = location {
                 let orig_host = Url::parse(&cur_url).ok().and_then(|u| u.host_str().map(|h| h.to_string()));
                 let next_abs = resolve_location(&cur_url, &loc);
+                // What went out under TLS - a login body, a session header - is
+                // never repeated in the clear, whichever host asks for it.
+                if leaves_tls(&cur_url, &next_abs) {
+                    return Err(ui_err(
+                        "err.proxyHttpError",
+                        json!({ "error": "redirect from https to a plain connection refused" }),
+                    ));
+                }
                 let next_host = Url::parse(&next_abs).ok().and_then(|u| u.host_str().map(|h| h.to_string()));
                 if let (Some(o), Some(n)) = (&orig_host, &next_host) {
                     // Keep simhost traffic on simhosts: a sim must never redirect its
@@ -403,6 +411,14 @@ pub async fn exchange(
             redirect_count: redirects,
         });
     }
+}
+
+/// Whether following a redirect from `from` to `to` would take a request that
+/// went out under TLS onto anything else. A target that cannot be read as a
+/// URL counts as leaving too.
+fn leaves_tls(from: &str, to: &str) -> bool {
+    let https = |url: &str| Url::parse(url).is_ok_and(|u| u.scheme() == "https");
+    https(from) && !https(to)
 }
 
 fn resolve_location(base: &str, location: &str) -> String {
@@ -485,6 +501,20 @@ mod tests {
         assert!(chunk_fits(0, 100, 100));
         assert!(!chunk_fits(1, 100, 100));
         assert!(!chunk_fits(usize::MAX, usize::MAX, MAX_RESPONSE_BYTES));
+    }
+
+    #[test]
+    fn a_redirect_may_not_leave_tls() {
+        let login = "https://login.agni.lindenlab.com/cgi-bin/login.cgi";
+        assert!(leaves_tls(login, "http://login.agni.lindenlab.com/cgi-bin/login.cgi"));
+        assert!(leaves_tls(login, "http://elsewhere.example/"));
+        assert!(leaves_tls(login, "ftp://login.agni.lindenlab.com/x"));
+        assert!(leaves_tls(login, "not a url"));
+        assert!(!leaves_tls(login, "https://elsewhere.example/next"));
+        assert!(!leaves_tls(login, "HTTPS://login.agni.lindenlab.com/again"));
+        // A request that was plain to begin with has nothing to lose.
+        assert!(!leaves_tls("http://sim.example:9000/cap", "http://sim.example:9000/cap/2"));
+        assert!(!leaves_tls("http://sim.example:9000/cap", "https://sim.example/cap"));
     }
 
     #[test]
