@@ -81,7 +81,12 @@ jobs:
     runs-on: ${{ matrix.platform }}
 
     steps:
+      # The job's token may write to the repository, and the steps below run
+      # the dependencies' own install and build scripts. Nothing here pushes
+      # with git, so the token is not left behind in the checkout for them.
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -157,7 +162,10 @@ jobs:
       APK_PATH: src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
       AAB_PATH: src-tauri/gen/android/app/build/outputs/bundle/universalRelease/app-universal-release.aab
     steps:
+      # As in the desktop build: no git push here, so no token in the checkout.
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -423,7 +431,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The notes are patched through the API with the token in the step's
+      # own environment; the checkout needs none.
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:

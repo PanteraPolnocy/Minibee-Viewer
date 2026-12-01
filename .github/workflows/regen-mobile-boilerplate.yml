@@ -13,7 +13,7 @@ on:
         default: both
         options: [both, android, ios]
       branch:
-        description: Branch to force-push to (recreated every run)
+        description: Branch to force-push to (recreated every run; must start with chore/)
         type: string
         required: false
         default: chore/regen-mobile-boilerplate
@@ -27,6 +27,21 @@ jobs:
       pull-requests: write
 
     steps:
+      # The branch is recreated and force-pushed at the end, so it may only be
+      # a throwaway one: a mistyped name must never be a branch people work on.
+      # Checked first, before the long part of the run.
+      - name: Check the target branch
+        env:
+          BRANCH: ${{ inputs.branch || 'chore/regen-mobile-boilerplate' }}
+        run: |
+          case "$BRANCH" in
+            chore/?*) ;;
+            *)
+              echo "::error::The branch must start with chore/ - it is force-pushed."
+              exit 1
+              ;;
+          esac
+
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -59,8 +74,10 @@ jobs:
           sdkmanager --install "ndk;27.0.12077973"
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
 
+      # Exactly what the lockfile names, as in the release builds: a lockfile
+      # out of step with package.json fails here instead of being worked round.
       - name: Install npm dependencies
-        run: npm ci || npm install
+        run: npm ci
 
       # Keep a copy of the current tree so we can show what the regeneration
       # clobbered, rather than silently losing the hand-written parts.
@@ -90,7 +107,8 @@ jobs:
           # (launcher activity, policy, its tests and layout), the manifest
           # (permissions, service types, TV features, the gate as launcher),
           # the notification and age gate strings, the backup exclusion, the
-          # build and shrinking setup, and the ignored signing files.
+          # build and shrinking setup, the Gradle version and the checksum its
+          # download is held to, and the ignored signing files.
           android="src-tauri/gen/android"
           kotlin="$android/app/src/main/java/com/pantera/minibee_viewer"
           files=(
@@ -107,6 +125,7 @@ jobs:
             "$android/app/proguard-rules.pro"
             "$android/build.gradle.kts"
             "$android/gradle.properties"
+            "$android/gradle/wrapper/gradle-wrapper.properties"
             "$android/buildSrc/build.gradle.kts"
             "$android/buildSrc/src/main/java/com/pantera/minibee_viewer/kotlin/BuildTask.kt"
             "$android/buildSrc/src/main/java/com/pantera/minibee_viewer/kotlin/RustPlugin.kt"

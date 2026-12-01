@@ -85,7 +85,10 @@ updates:
       - dependency-name: "gradle-wrapper"
         update-types: ["version-update:semver-major"]
       - dependency-name: "com.android.tools.build:gradle"
+      # Only the major versions are held back: a plugin ignored outright is
+      # never raised at all, not even for a release that fixes an advisory.
       - dependency-name: "org.jetbrains.kotlin:kotlin-gradle-plugin"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "chore(deps-android)"
     labels:
