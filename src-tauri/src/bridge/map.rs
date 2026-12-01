@@ -442,6 +442,22 @@ mod tests {
         assert_eq!(parse_region_coords_cap_js("var coords = {'x' : 1100, 'y' : 1050 };"), Some((1100, 1050)));
     }
 
+    #[test]
+    fn every_web_lookup_is_asked_over_tls() {
+        let by_position = region_name_lookup_urls(1000, 1001);
+        let by_name = region_coords_lookup_urls("Da Boom");
+        for url in by_position.iter().chain(by_name.iter()) {
+            assert!(url.starts_with("https://"), "{url}");
+        }
+        // The question travels in the address itself, name escaped.
+        assert!(by_position[1].ends_with("?var=region&grid_x=1000&grid_y=1001"), "{}", by_position[1]);
+        assert!(by_name[1].ends_with("?var=coords&sim_name=Da%20Boom"), "{}", by_name[1]);
+        // What the service answers a position with, and an empty one.
+        assert_eq!(parse_region_cap_js("var region='Da Boom';").as_deref(), Some("Da Boom"));
+        assert_eq!(parse_region_cap_js("var region = {'error' : true };"), None);
+        assert!(says_no_such_region("var region = {'error' : true };"));
+    }
+
     #[tokio::test]
     async fn a_lookup_waits_for_the_maps_answer_and_for_nothing_else() {
         let lookups = RegionLookups::default();
@@ -563,13 +579,13 @@ pub async fn fetch_map_tile(
     // like any other egress. And because a hostile grid could 3xx us onto an internal
     // host, or DNS-rebind between the check and the connect, we follow redirects by
     // hand: on each hop we re-run the SSRF guard AND pin the validated IP, so the GET
-    // connects to exactly the address we checked (mirrors proxy::exchange).
+    // connects to exactly the address we checked (mirrors proxy::exchange). The pin
+    // is the guard's own answer - a second lookup could come back different.
     let mut current = url;
     let mut resp;
     let mut hops = 0u32;
     loop {
-        crate::bridge::proxy::guard_url(&current).await?;
-        let pin = crate::bridge::proxy::resolve_public_pin(&current).await;
+        let pin = crate::bridge::proxy::guard_url_pin(&current).await?;
         let client = crate::bridge::proxy::pooled_client(&state.ua, &pin)?;
         resp = client
             .get(&current)
@@ -615,17 +631,32 @@ pub async fn fetch_map_tile(
     Ok(json!({ "contentType": content_type, "b64": B64.encode(&bytes) }))
 }
 
+/// The web lookups for the region at a grid position, in the order they are
+/// tried. Both are asked over TLS: an answer read off a plain connection could
+/// be anyone's, and it decides where a teleport by name ends up.
+fn region_name_lookup_urls(grid_x: i64, grid_y: i64) -> [String; 2] {
+    [
+        format!("https://cap.secondlife.com/cap/0/b713fe80-283b-4585-af4d-a3b7d9a32492?var=region&grid_x={grid_x}&grid_y={grid_y}"),
+        format!("https://maps.secondlife.com/get-region-name-by-coords?var=region&grid_x={grid_x}&grid_y={grid_y}"),
+    ]
+}
+
+/// The web lookups for where a region is by name, in the order they are tried.
+fn region_coords_lookup_urls(name: &str) -> [String; 2] {
+    let name = urlencoding::encode(name);
+    [
+        format!("https://cap.secondlife.com/cap/0/d661249b-2b5a-4436-966a-3d3b8d7a574f?var=coords&sim_name={name}"),
+        format!("https://maps.secondlife.com/get-region-coords-by-name?var=coords&sim_name={name}"),
+    ]
+}
+
 /// The name of the region at a grid position, as the web lookups tell it:
 /// `Ok(Some(name))`; `Ok(None)` when a service answered and named nothing;
 /// `Err` when none of them gave an answer that could be read - which is not
 /// the same as there being no region.
 async fn fetch_region_name_at(state: &AppState, grid_x: i64, grid_y: i64) -> Result<Option<String>, ()> {
-    let urls = [
-        format!("https://cap.secondlife.com/cap/0/b713fe80-283b-4585-af4d-a3b7d9a32492?var=region&grid_x={grid_x}&grid_y={grid_y}"),
-        format!("http://slurl.com/get-region-name-by-coords?var=region&grid_x={grid_x}&grid_y={grid_y}"),
-    ];
     let mut answered = false;
-    for url in urls {
+    for url in region_name_lookup_urls(grid_x, grid_y) {
         let resp = state
             .http
             .get(&url)
@@ -733,12 +764,8 @@ pub async fn region_by_name(state: &Arc<AppState>, name: &str) -> Value {
 /// region; a service that cannot be reached, or answers with something that
 /// is not an answer, leaves the question open.
 async fn web_region_by_name(state: &AppState, name: &str) -> WebLookup {
-    let urls = [
-        format!("https://cap.secondlife.com/cap/0/d661249b-2b5a-4436-966a-3d3b8d7a574f?var=coords&sim_name={}", urlencoding::encode(name)),
-        format!("http://slurl.com/get-region-coords-by-name?var=coords&sim_name={}", urlencoding::encode(name)),
-    ];
     let mut denied = false;
-    for url in urls {
+    for url in region_coords_lookup_urls(name) {
         let resp = state
             .http
             .get(&url)
