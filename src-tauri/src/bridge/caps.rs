@@ -699,13 +699,20 @@ pub async fn sl_chat_session_moderate(
     chat_session_post(state.inner(), "mute update", &session_id, &[], Some((&agent_id, what, muted))).await
 }
 
+/// Whether an object id may be written into a request body: a UUID, and not
+/// the nil one. The bodies are assembled as text, so anything else could carry
+/// markup of its own into them.
+fn object_id_fits_request(id: &str) -> bool {
+    crate::bridge::inventory::is_uuid(id) && !crate::bridge::inventory::is_zero_uuid(id)
+}
+
 /// RemoteParcelRequest: turn a region location into a parcel id, then fire off a
 /// ParcelInfoRequest so a `parcel-info` event follows (the about-land flow).
 #[tauri::command]
 /// Extra detail for one object, gathered only when the user opens the detail view.
 pub async fn sl_object_extra(state: State<'_, Arc<AppState>>, object_id: String) -> Cmd {
     let session = state.active().ok_or_else(no_active_session)?;
-    if object_id.is_empty() {
+    if !object_id_fits_request(&object_id) {
         return Err(ui_err("err.noObject", json!({})));
     }
     let mut out = json!({ "ok": true, "id": object_id });
@@ -1057,6 +1064,21 @@ pub fn emit_caps_status(app: &AppHandle, caps: Option<&std::collections::HashMap
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_object_id_is_a_uuid_or_refused() {
+        assert!(object_id_fits_request("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"));
+        assert!(object_id_fits_request("AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"));
+        for bad in [
+            "",
+            "not-an-id",
+            "00000000-0000-0000-0000-000000000000",
+            "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee</uuid><uuid>x",
+            "</uuid><key>verb</key><string>x</string>",
+        ] {
+            assert!(!object_id_fits_request(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn chat_session_body_accept() {
