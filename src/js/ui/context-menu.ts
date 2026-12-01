@@ -240,8 +240,12 @@ const BeeContextMenu = (function () {
     if (link) {
       addItem(t('menu.copyLinkAddress'), true, function () { copyText(link); });
       addItem(t('menu.openLinkInBrowser'), true, function () {
-        if (typeof BeeSlurl !== 'undefined' && BeeSlurl.openExternalUrl) BeeSlurl.openExternalUrl(link);
-        else window.open(link, '_blank', 'noopener,noreferrer');
+        // The rule a click on the link follows: the core reads the address,
+        // and one it does not know opens only once the user has seen it and
+        // agreed - a label in chat can stand for any address at all.
+        if (typeof BeeSlurl !== 'undefined' && BeeSlurl.openExternalUrlPrompted) {
+          BeeSlurl.openExternalUrlPrompted(link);
+        }
       });
     }
 

@@ -24,12 +24,13 @@ const BeeNews = (function () {
   const loaded = {};   // subtab -> true once its content is in place
   const items = {};    // feed key -> parsed items, so switching tabs is instant
 
+  // A feed item's link is whatever its publisher wrote, so it opens by the
+  // rule every other link follows: straight away for an address the core
+  // knows, after a question for any other.
   function openExternal(url) {
-    if (typeof BeeSlurl !== 'undefined' && BeeSlurl.openExternalUrl) {
-      BeeSlurl.openExternalUrl(url);
-      return;
+    if (typeof BeeSlurl !== 'undefined' && BeeSlurl.openExternalUrlPrompted) {
+      BeeSlurl.openExternalUrlPrompted(url);
     }
-    window.open(url, '_blank', 'noopener,noreferrer');
   }
 
   // Feed dates arrive as whatever the publisher used (RFC 822, ISO 8601, ...), so

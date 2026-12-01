@@ -825,13 +825,16 @@ const BeeInteract = (function () {
         openProfile(link.dataset.profileId, link.dataset.profileKind);
       });
     });
-    // Media URLs open in the browser rather than inside the viewer.
+    // Media URLs open in the browser rather than inside the viewer, by the
+    // rule every other link follows: whoever owns the object chose the
+    // address, so an unknown one is asked about first.
     host.querySelectorAll<HTMLElement>('[data-media-url]').forEach(function (link) {
       link.addEventListener('click', function (e) {
         e.preventDefault();
         const url = link.dataset.mediaUrl;
-        if (typeof BeeSlurl !== 'undefined' && BeeSlurl.openExternalUrl) BeeSlurl.openExternalUrl(url);
-        else window.open(url, '_blank', 'noopener,noreferrer');
+        if (typeof BeeSlurl !== 'undefined' && BeeSlurl.openExternalUrlPrompted) {
+          BeeSlurl.openExternalUrlPrompted(url);
+        }
       });
     });
     if (p.groupId && !BeeProfiles.isZero(p.groupId)) queueGroupResolve(p.groupId);
