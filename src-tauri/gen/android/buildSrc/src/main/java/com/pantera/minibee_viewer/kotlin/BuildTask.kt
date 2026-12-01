@@ -3,6 +3,7 @@ import javax.inject.Inject
 import org.apache.tools.ant.taskdefs.condition.Os
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
+import org.gradle.api.file.ProjectLayout
 import org.gradle.api.logging.LogLevel
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.TaskAction
@@ -11,6 +12,10 @@ import org.gradle.process.ExecOperations
 abstract class BuildTask : DefaultTask() {
     @get:Inject
     abstract val execOperations: ExecOperations
+    // Where the project lives, asked of the layout service: a task may not
+    // reach for `project` while it runs (an error from Gradle 10 on).
+    @get:Inject
+    abstract val projectLayout: ProjectLayout
     @Input
     var rootDirRel: String? = null
     @Input
@@ -53,9 +58,9 @@ abstract class BuildTask : DefaultTask() {
         val target = target ?: throw GradleException("target cannot be null")
         val release = release ?: throw GradleException("release cannot be null")
         val cliArgs = mutableListOf("run", "--", "tauri", "android", "android-studio-script")
-        if (project.logger.isEnabled(LogLevel.DEBUG)) {
+        if (logger.isEnabled(LogLevel.DEBUG)) {
             cliArgs.add("-vv")
-        } else if (project.logger.isEnabled(LogLevel.INFO)) {
+        } else if (logger.isEnabled(LogLevel.INFO)) {
             cliArgs.add("-v")
         }
         if (release) {
@@ -63,8 +68,9 @@ abstract class BuildTask : DefaultTask() {
         }
         cliArgs.addAll(listOf("--target", target))
 
+        val tauriRoot = File(projectLayout.projectDirectory.asFile, rootDirRel)
         execOperations.exec {
-            workingDir(File(project.projectDir, rootDirRel))
+            workingDir(tauriRoot)
             commandLine(executable, *cliArgs.toTypedArray())
         }.assertNormalExitValue()
     }
