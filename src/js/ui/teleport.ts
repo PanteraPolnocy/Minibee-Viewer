@@ -12,6 +12,13 @@ const BeeTeleportUI = (function () {
   // resolver slot, the second would overwrite the first (leaking its promise)
   // and throw on showModal(), so we queue them and show one at a time.
   const promptQueue = [];
+  // Somebody else chooses the moment a prompt comes up, and the user may be
+  // in the middle of typing or clicking something. So a prompt starts on
+  // Decline, and for this long after it appeared it cannot be accepted: a key
+  // or a click that was meant for whatever was on screen before answers
+  // nothing. Accepting a request shows the requester where the user is.
+  const ARM_MS = 600;
+  let shownAt = 0;
 
   function dialogEl() {
     return document.getElementById('teleport-prompt') as HTMLDialogElement | null;
@@ -77,6 +84,10 @@ const BeeTeleportUI = (function () {
     } else {
       dialog.setAttribute('open', '');
     }
+    // A request would otherwise start in its reply field, where Enter accepts.
+    const declineBtn = document.getElementById('teleport-decline');
+    if (declineBtn) declineBtn.focus();
+    shownAt = Date.now();
   }
 
   function closePrompt() {
@@ -237,6 +248,7 @@ const BeeTeleportUI = (function () {
 
     form.addEventListener('submit', function (e) {
       e.preventDefault();
+      if (Date.now() - shownAt < ARM_MS) return;
       finish('accept');
     });
     decline.addEventListener('click', function () {

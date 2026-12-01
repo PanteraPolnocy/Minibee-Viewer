@@ -350,11 +350,22 @@ const BeeUtils = (function () {
     return run;
   }
 
+  // How long a question somebody else raised stays deaf to its accepting
+  // button (see `fromOutside` below).
+  const ARM_MS = 600;
+
   // The dialog itself; resolves { ok, value, choice } with the input's text
   // and the list's pick captured at the moment of the answer (the element is
   // reused right after).
+  //
+  // `fromOutside` marks a question somebody else raised - a call ringing in -
+  // which lands on a user who is in the middle of something else. It starts
+  // on the declining button, and for a moment does not hear the accepting
+  // one, so a key or a click that was already on its way to whatever was on
+  // screen before accepts nothing.
   function confirmCore(options) {
     const o = options || {};
+    const fromOutside = !!o.fromOutside;
     return new Promise<{ ok: boolean; value: string; choice: string }>(function (resolve) {
       const dialog = document.getElementById('confirm-dialog') as HTMLDialogElement | null;
       if (!dialog || typeof dialog.showModal !== 'function') {
@@ -418,7 +429,8 @@ const BeeUtils = (function () {
         dismissDialog(dialog);
         resolve({ ok: result, value: value, choice: choice });
       }
-      function onOk() { done(true); }
+      const armedAt = Date.now() + (fromOutside ? ARM_MS : 0);
+      function onOk() { if (Date.now() >= armedAt) done(true); }
       function onCancel() { done(false); }
       function onDialogCancel(e) { e.preventDefault(); done(false); }
       function onInputKey(e) {
@@ -438,6 +450,7 @@ const BeeUtils = (function () {
       }
       if (withInput && inputEl) { inputEl.focus(); inputEl.select(); }
       else if (withChoices && selectEl) selectEl.focus();
+      else if (fromOutside && cancelBtn && !cancelBtn.hidden) cancelBtn.focus();
       else if (okBtn) okBtn.focus();
     });
   }

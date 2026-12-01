@@ -1061,7 +1061,9 @@ const BeeIm = (function () {
         ? t('im.callInviteIn', { name: who, session: name })
         : t('im.callInvite', { name: who }),
       confirmLabel: t('im.joinCall'),
-      cancelLabel: t('common.decline')
+      cancelLabel: t('common.decline'),
+      // The caller chose the moment, not the user: Enter must not join.
+      fromOutside: true
     });
     const p2p = Number(invite.invitationType) === 2;
     if (!ok) {
