@@ -135,7 +135,7 @@ class AgeGateActivity : AppCompatActivity() {
     signals.getApplicableAgeFeatures(ApplicableAgeFeaturesRequest.builder().build())
       .addOnSuccessListener { result ->
         if (!current(token, stamp)) return@addOnSuccessListener
-        val mandatory = result.features()?.contains(ApplicableAgeFeature.MANDATORY_SHARING) == true
+        val mandatory = result.features().contains(ApplicableAgeFeature.MANDATORY_SHARING)
         if (mandatory) {
           requestPlayAccess(token, 0)
         } else {
