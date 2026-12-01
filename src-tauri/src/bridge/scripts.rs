@@ -547,8 +547,28 @@ pub(crate) fn app_data_dir(app: &tauri::AppHandle) -> Option<std::path::PathBuf>
     use tauri::Manager;
     let dir = app.path().app_data_dir().ok()?;
     std::fs::create_dir_all(&dir).ok()?;
+    keep_private(&dir);
     Some(dir)
 }
+
+/// Close the data directory to the machine's other accounts. The settings in
+/// it hold the remembered sign-in record (sealed, but something a password
+/// can be tried against at leisure), and the chat logs hold what was said. A
+/// new directory is otherwise made readable by everyone. Done once per run:
+/// this is asked for with every log line.
+#[cfg(unix)]
+fn keep_private(dir: &std::path::Path) {
+    static CLOSED: std::sync::Once = std::sync::Once::new();
+    CLOSED.call_once(|| {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    });
+}
+
+/// Elsewhere the directory sits in the user's own profile, which the system
+/// already keeps from other accounts.
+#[cfg(not(unix))]
+fn keep_private(_dir: &std::path::Path) {}
 
 fn syntax_cache_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
     Some(app_data_dir(app)?.join("lsl-syntax.json"))
