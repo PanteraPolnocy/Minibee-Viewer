@@ -10,7 +10,7 @@ use reqwest::redirect::Policy;
 use reqwest::{Method, Url};
 use serde_json::json;
 
-use crate::bridge::util::normalize_seed_url;
+use crate::bridge::util::{log_host, normalize_seed_url};
 use crate::uitext::ui_err;
 
 /// Clients pooled by (user agent, DNS pin), most recently used last. Reusing a
@@ -335,10 +335,13 @@ pub async fn exchange(
             req = req.header("Content-Type", content_type).body(payload.to_string());
         }
 
-        let resp = req
-            .send()
-            .await
-            .map_err(|e| ui_err("err.proxyHttpError", json!({ "error": e.to_string() })))?;
+        // The error's own words spell out the whole address. For a capability
+        // that is its key, and these words reach the screen and the log - so
+        // they name the host and no more.
+        let resp = req.send().await.map_err(|e| {
+            let error = format!("{} ({})", e.without_url(), log_host(&cur_url));
+            ui_err("err.proxyHttpError", json!({ "error": error }))
+        })?;
         let status = resp.status();
         let effective_url = resp.url().to_string();
         let ctype = resp

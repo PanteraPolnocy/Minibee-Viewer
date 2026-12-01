@@ -76,11 +76,16 @@ pub async fn cap_post_url(state: &Arc<AppState>, session: &Arc<Session>, url: &s
     {
         Ok(ex) if (200..300).contains(&ex.status) => codec::llsd::parse(&ex.body, &ex.content_type).ok(),
         Ok(ex) => {
-            crate::dlog!("inventory: {url} HTTP {} body={:.200}", ex.status, ex.body);
+            crate::dlog!(
+                "inventory: {} HTTP {} body={:.200}",
+                crate::bridge::util::log_host(url),
+                ex.status,
+                ex.body
+            );
             None
         }
         Err(e) => {
-            crate::dlog!("inventory: {url} failed: {e}");
+            crate::dlog!("inventory: {} failed: {e}", crate::bridge::util::log_host(url));
             None
         }
     }

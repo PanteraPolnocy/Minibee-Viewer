@@ -578,15 +578,15 @@ pub(crate) async fn interest_list_360(state: &Arc<AppState>, session: &Arc<crate
         }
         Ok(ex) => {
             crate::dlog!(
-                "InterestList POST refused: HTTP {} body={:.200} url={}",
+                "InterestList POST refused: HTTP {} body={:.200} host={}",
                 ex.status,
                 ex.body,
-                url
+                crate::bridge::util::log_host(&url)
             );
             false
         }
         Err(e) => {
-            crate::dlog!("InterestList POST failed: {e} url={url}");
+            crate::dlog!("InterestList POST failed: {e} host={}", crate::bridge::util::log_host(&url));
             false
         }
     }

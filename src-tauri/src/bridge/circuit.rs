@@ -1035,7 +1035,15 @@ impl Session {
 
     /// Route a single EventQueue event (LLSD body) and carry out its actions.
     pub async fn handle_eq_event(self: &Arc<Self>, app: &AppHandle, name: &str, body: &Value) {
-        crate::dlog!("eq event {} body={:.2500}", name, body.to_string());
+        // What arrived, how big, and which fields it has - not what they hold:
+        // a body can carry a region's capability addresses and other people's
+        // words, and this log is one that gets sent in with a bug report.
+        crate::dlog!(
+            "eq event {} ({} bytes) fields={:?}",
+            name,
+            body.to_string().len(),
+            body.as_object().map(|m| m.keys().collect::<Vec<_>>()).unwrap_or_default()
+        );
         let reg = self.registry.clone();
         let actions = {
             let mut guard = self.engine.lock().unwrap();

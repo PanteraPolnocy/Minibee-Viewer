@@ -198,6 +198,15 @@ pub fn normalize_seed_url(url: &str) -> String {
     url
 }
 
+/// An address as it may be written to the diagnostic log or shown in an
+/// error: the host it leads to (with its port), and nothing after it. The
+/// path of a capability address is what grants the capability, and both the
+/// log and a screenshot of an error are things that get sent to other people.
+pub fn log_host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    rest.split(['/', '?', '#']).next().unwrap_or("")
+}
+
 static LLSD_CAP_MAP: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?i)<key>([^<]+)</key>\s*<(?:uri|string)>([^<]+)</(?:uri|string)>").unwrap()
 });
@@ -314,6 +323,19 @@ mod tests {
     #[test]
     fn normalize_seed_url_adds_scheme() {
         assert_eq!(normalize_seed_url("example.com/x"), "https://example.com/x");
+    }
+
+    #[test]
+    fn log_host_keeps_where_and_drops_the_key() {
+        assert_eq!(
+            log_host("https://simhost-0123abcd.agni.secondlife.io:12043/cap/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+            "simhost-0123abcd.agni.secondlife.io:12043"
+        );
+        assert_eq!(log_host("https://example.org/a/b?c=d#e"), "example.org");
+        assert_eq!(log_host("https://example.org?key=secret"), "example.org");
+        assert_eq!(log_host("example.org/x"), "example.org");
+        assert_eq!(log_host("https://example.org"), "example.org");
+        assert_eq!(log_host(""), "");
     }
 
     #[test]

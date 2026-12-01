@@ -111,7 +111,7 @@ pub fn send_done(poll: EqPoll) {
         return;
     };
     rt.spawn(async move {
-        crate::dlog!("eventqueue: signing off (done) on {}", poll.cap_url);
+        crate::dlog!("eventqueue: signing off (done) on {}", crate::bridge::util::log_host(&poll.cap_url));
         let (pin, _) = proxy::simhost_pin(&poll.cap_url, "").await;
         let _ = proxy::exchange(
             &poll.ua,
@@ -188,7 +188,7 @@ fn spawn(
             // region still surfaces via the repeated-error path below (session-lost)
             // or the UDP watchdog.
             if ex.status == 404 {
-                crate::dlog!("eventqueue: 404 (cap gone) on {}", cap_url);
+                crate::dlog!("eventqueue: 404 (cap gone) on {}", crate::bridge::util::log_host(&cap_url));
                 // The queue is gone; there is nobody left to say `done` to.
                 shared.alive.store(false, Ordering::SeqCst);
                 if session.recover_eq(&app).await {
