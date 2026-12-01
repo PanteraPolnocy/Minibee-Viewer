@@ -388,7 +388,8 @@ const BeeSLBridge = (function () {
 
   // Auto-reconnect: the Rust core replays the cached login (bridge_relogin),
   // then we run the same session-start path as a fresh login. The password is
-  // never held on the JS side - only the core keeps it, obfuscated.
+  // never held on the JS side - only the core keeps it, obfuscated - and the
+  // login form empties its field once the grid has accepted it.
   async function reconnect() {
     if (!started) { await bindEvents(); started = true; }
     const resp = await invoke('bridge_relogin');

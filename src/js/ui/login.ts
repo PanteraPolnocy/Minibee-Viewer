@@ -237,6 +237,11 @@ const BeeLogin = (function () {
         remember: remember,
         onChallenge: showChallenge
       });
+      // The password has done its work: the core keeps what a reconnect
+      // needs, and the field must not still hold it for whoever sits at the
+      // login screen after a logout. A refused login keeps it for the retry.
+      const field = document.getElementById('login-password') as HTMLInputElement;
+      if (field) field.value = '';
       showScreen(true);
     } catch (err) {
       // The grid's own refusal (a wrong password, a banned account) shows as
