@@ -53,17 +53,32 @@ pub fn sanitize_log_name(name: &str) -> String {
     if out.is_empty() {
         out = "unnamed".to_string();
     }
-    // Windows still treats CON/PRN/AUX/NUL/COM1-9/LPT1-9 as devices even with
-    // an extension appended.
-    let upper = out.to_ascii_uppercase();
-    let reserved = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (upper.len() == 4
-            && (upper.starts_with("COM") || upper.starts_with("LPT"))
-            && upper.as_bytes()[3].is_ascii_digit());
-    if reserved {
+    if is_device_name(&out) {
         out.insert(0, '_');
     }
     out
+}
+
+/// Whether Windows would open a device instead of a file of this name. It
+/// treats CON, PRN, AUX, NUL, COM0-9 and LPT0-9 as devices, and an extension
+/// does not change that: what counts is the part before the first dot, with
+/// the spaces at its end dropped. The name is walked character by character -
+/// it is arbitrary text, and a byte offset can land inside one of its
+/// characters.
+fn is_device_name(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    let stem = upper.split('.').next().unwrap_or("").trim_end();
+    if matches!(stem, "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") {
+        return true;
+    }
+    let mut chars = stem.chars();
+    let port: String = chars.by_ref().take(3).collect();
+    // Exactly one digit after the port's name; the superscript digits count.
+    let numbered = matches!(
+        (chars.next(), chars.next()),
+        (Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None)
+    );
+    (port == "COM" || port == "LPT") && numbered
 }
 
 /// A canonical lowercase hyphenated UUID rebuilt character by character, or
@@ -564,6 +579,26 @@ mod tests {
         // Multi-byte names get cut on a char boundary.
         let cut = sanitize_log_name(&"ż".repeat(80));
         assert!(cut.len() <= 100 && cut.chars().all(|c| c == 'ż'));
+    }
+
+    #[test]
+    fn device_names_are_caught_with_an_extension_too() {
+        assert_eq!(sanitize_log_name("NUL.x"), "_NUL.x");
+        assert_eq!(sanitize_log_name("com1.x"), "_com1.x");
+        assert_eq!(sanitize_log_name("CON .x"), "_CON .x");
+        assert_eq!(sanitize_log_name("con.artist"), "_con.artist");
+        assert_eq!(sanitize_log_name("CONIN$"), "_CONIN$");
+        assert_eq!(sanitize_log_name("conout$.log"), "_conout$.log");
+        assert_eq!(sanitize_log_name("COM\u{b9}"), "_COM\u{b9}");
+        assert_eq!(sanitize_log_name("LPT0"), "_LPT0");
+        // Longer words that only begin like a device are ordinary names.
+        assert_eq!(sanitize_log_name("Console.log"), "Console.log");
+        assert_eq!(sanitize_log_name("COM10"), "COM10");
+        assert_eq!(sanitize_log_name("Common Room"), "Common Room");
+        assert_eq!(sanitize_log_name("nullable.name"), "nullable.name");
+        // Multi-byte names are judged without cutting into a character.
+        assert_eq!(sanitize_log_name("żż"), "żż");
+        assert_eq!(sanitize_log_name("CO\u{17c}1"), "CO\u{17c}1");
     }
 
     #[test]
