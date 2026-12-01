@@ -258,9 +258,9 @@ const BeeTransport = (function () {
   function requestParcelObjectOwners(localId) { return landCall('requestParcelObjectOwners', [localId]); }
   function parcelReturnObjects(localId, returnType, ownerIds) { return landCall('parcelReturnObjects', [localId, returnType, ownerIds]); }
   function parcelSetAutoreturn(localId, minutes) { return landCall('parcelSetAutoreturn', [localId, minutes]); }
-  function parcelBuy(localId) { return landCall('parcelBuy', [localId]); }
+  function parcelBuy(localId, price, area) { return landCall('parcelBuy', [localId, price, area]); }
   function parcelRelease(localId) { return landCall('parcelRelease', [localId]); }
-  function parcelBuyPass(localId) { return landCall('parcelBuyPass', [localId]); }
+  function parcelBuyPass(localId, price, hours) { return landCall('parcelBuyPass', [localId, price, hours]); }
   function parcelDeedToGroup(localId, groupId) { return landCall('parcelDeedToGroup', [localId, groupId]); }
   function parcelEnvironment(localId) { return landCall('parcelEnvironment', [localId]); }
   function experienceNames(ids) { return landCall('experienceNames', [ids]); }

@@ -631,9 +631,13 @@ const BeeSLBridge = (function () {
   function parcelSetAutoreturn(localId, minutes) {
     return invoke('sl_parcel_set_autoreturn', { localId: localId, minutes: minutes });
   }
-  function parcelBuy(localId) { return invoke('sl_parcel_buy', { localId: localId }); }
+  function parcelBuy(localId, price, area) {
+    return invoke('sl_parcel_buy', { localId: localId, price: price, area: area });
+  }
   function parcelRelease(localId) { return invoke('sl_parcel_release', { localId: localId }); }
-  function parcelBuyPass(localId) { return invoke('sl_parcel_buy_pass', { localId: localId }); }
+  function parcelBuyPass(localId, price, hours) {
+    return invoke('sl_parcel_buy_pass', { localId: localId, price: price, hours: hours });
+  }
   function parcelDeedToGroup(localId, groupId) {
     return invoke('sl_parcel_deed_to_group', { localId: localId, groupId: groupId });
   }

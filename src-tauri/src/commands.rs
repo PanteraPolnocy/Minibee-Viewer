@@ -2705,13 +2705,27 @@ pub async fn sl_parcel_set_autoreturn(state: State<'_, Arc<AppState>>, local_id:
     Ok(json!({ "ok": true }))
 }
 
+/// Buy the parcel on the terms the buyer agreed to: `price` and `area` are
+/// the ones the question showed.
 #[tauri::command]
-pub async fn sl_parcel_buy(state: State<'_, Arc<AppState>>, local_id: i64) -> Cmd {
+pub async fn sl_parcel_buy(
+    state: State<'_, Arc<AppState>>,
+    local_id: i64,
+    price: i64,
+    area: i64,
+) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
     let snap = s
         .parcel_snapshot()
         .ok_or_else(no_parcel_data)?;
     if snap.local_id != local_id || local_id <= 0 {
+        return Err(land_data_stale());
+    }
+    // The seller can change the price while the question is up, and the
+    // snapshot follows the parcel. Terms that have moved on since stop here,
+    // and the purchase names the agreed ones, which the grid holds against
+    // its own in turn - what was agreed is what is paid, or nothing is.
+    if snap.sale_price != price || snap.area != area {
         return Err(land_data_stale());
     }
     let has_auth_buyer = !snap.auth_buyer_id.is_empty() && snap.auth_buyer_id != ZERO_UUID;
@@ -2734,12 +2748,12 @@ pub async fn sl_parcel_buy(state: State<'_, Arc<AppState>>, local_id: i64) -> Cm
                 "GroupID": ZERO_UUID, "IsGroupOwned": false,
                 "RemoveContribution": false, "LocalID": snap.local_id, "Final": true,
             }],
-            "ParcelData": [{ "Price": snap.sale_price, "Area": snap.area }],
+            "ParcelData": [{ "Price": price, "Area": area }],
         }),
         true,
     )
     .await;
-    Ok(json!({ "ok": true, "price": snap.sale_price, "area": snap.area }))
+    Ok(json!({ "ok": true, "price": price, "area": area }))
 }
 
 /// Abandon (release) the parcel.
@@ -2785,13 +2799,24 @@ pub async fn sl_parcel_deed_to_group(state: State<'_, Arc<AppState>>, local_id: 
 }
 
 /// Buy a temporary access pass to the parcel (price/hours are the sim's).
+/// `price` and `hours` are the ones the question showed.
 #[tauri::command]
-pub async fn sl_parcel_buy_pass(state: State<'_, Arc<AppState>>, local_id: i64) -> Cmd {
+pub async fn sl_parcel_buy_pass(
+    state: State<'_, Arc<AppState>>,
+    local_id: i64,
+    price: i64,
+    hours: f64,
+) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
     let snap = s
         .parcel_snapshot()
         .ok_or_else(no_parcel_data)?;
     if snap.local_id != local_id || local_id <= 0 {
+        return Err(land_data_stale());
+    }
+    // The message itself names no price, so the terms the buyer agreed to
+    // are held against the parcel's own before it goes (see sl_parcel_buy).
+    if snap.pass_price != price || (snap.pass_hours - hours).abs() > 1e-6 {
         return Err(land_data_stale());
     }
     if !snap.sell_passes {

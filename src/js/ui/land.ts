@@ -1032,7 +1032,9 @@ const BeeLand = (function () {
 
   // Money buttons: the Rust core re-checks everything against its own gated
   // parcel snapshot, so a stale click can never buy the wrong thing - these
-  // handlers only confirm intent and report the outcome.
+  // handlers confirm intent, hand over the terms the question showed (the
+  // core buys on those or not at all: a seller can change them while the
+  // question is up) and report the outcome.
   function bindMoneyActions() {
     const parcelNow = function () { return BeeState.get().parcel || {}; };
     const bind = function (id, fn) {
@@ -1042,17 +1044,18 @@ const BeeLand = (function () {
     bind('land-buy', async function () {
       const p = parcelNow();
       const price = Number(p.salePrice) || 0;
+      const area = Number(p.area) || 0;
       const ok = await BeeUtils.confirm({
         title: t('land.buyTitle'),
         message: t('land.buyMessage', {
           name: p.name || t('land.thisParcel'),
-          area: p.area || 0,
+          area: area,
           price: BeeI18n.formatNumber(price)
         }),
         confirmLabel: t('land.buy')
       });
       if (!ok) return;
-      BeeTransport.parcelBuy(p.localId).then(function () {
+      BeeTransport.parcelBuy(p.localId, price, area).then(function () {
         BeeUtils.showToast(t('land.purchaseSent'), 'success');
         BeeTransport.refreshParcel({ force: true });
       }).catch(function (err) {
@@ -1061,17 +1064,19 @@ const BeeLand = (function () {
     });
     bind('land-buy-pass', async function () {
       const p = parcelNow();
+      const passPrice = Number(p.passPrice) || 0;
+      const passHours = Number(p.passHours) || 0;
       const ok = await BeeUtils.confirm({
         title: t('land.buyPassTitle'),
         message: t('land.buyPassMessage', {
-          price: BeeI18n.formatNumber(Number(p.passPrice) || 0),
+          price: BeeI18n.formatNumber(passPrice),
           name: p.name || t('land.thisParcel'),
-          count: p.passHours || 0
+          count: passHours
         }),
         confirmLabel: t('land.buyPass')
       });
       if (!ok) return;
-      BeeTransport.parcelBuyPass(p.localId).then(function () {
+      BeeTransport.parcelBuyPass(p.localId, passPrice, passHours).then(function () {
         BeeUtils.showToast(t('land.passPurchaseSent'), 'success');
       }).catch(function (err) {
         BeeUtils.showToast(BeeUtils.errText(err) || t('land.passPurchaseFailed'), 'error');
