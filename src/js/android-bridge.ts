@@ -129,10 +129,11 @@ const BeeAndroidBridge = (function () {
     }
   }
 
-  // The popups that are not dialogs. The text menu and the top bar's two
-  // close on Escape, which is what Back stands for here; a row's own menu
-  // (people, radar, objects) is simply hidden, as a click beside it does.
-  const ESCAPE_MENUS = ['edit-context-menu', 'bee-menu', 'location-menu'];
+  // The popups that are not dialogs. The text menu, the top bar's two and a
+  // conversation's list of actions close on Escape, which is what Back
+  // stands for here; a row's own menu (people, radar, objects) is simply
+  // hidden, as a click beside it does.
+  const ESCAPE_MENUS = ['edit-context-menu', 'bee-menu', 'location-menu', 'im-actions-menu'];
 
   // The Back button. Closes the innermost open thing and reports 'handled';
   // with nothing to close, 'background' while a session is live (the shell
@@ -140,10 +141,11 @@ const BeeAndroidBridge = (function () {
   // and 'exit' otherwise (the shell finishes the activity). Only reaches what
   // the UI itself exposes: dialogs go through BeeUtils.dismissDialog, menus
   // through the Escape they listen for, the narrow-screen IM thread and the
-  // script/notecard editors through their own visible back buttons, so the
-  // modules keep their state in step. A television gets two more steps at
-  // the end: the focus returns to the tabs, and the last press asks about
-  // logging out instead of going to the background.
+  // script/notecard editors through their own visible back buttons, a member
+  // list lying over its conversation through BeeIm, so the modules keep
+  // their state in step. A television gets two more steps at the end: the
+  // focus returns to the tabs, and the last press asks about logging out
+  // instead of going to the background.
   function back() {
     try {
       const rowMenu = document.getElementById('context-menu');
@@ -184,6 +186,9 @@ const BeeAndroidBridge = (function () {
         }
       }
       if (BeeState.get().activeImSession) {
+        // A member list lying over the conversation goes before the
+        // conversation does.
+        if (typeof BeeIm !== 'undefined' && BeeIm.dismissRoster && BeeIm.dismissRoster()) return 'handled';
         const imBack = document.getElementById('im-back');
         if (isShown(imBack)) {
           imBack.click();

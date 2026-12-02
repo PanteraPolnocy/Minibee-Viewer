@@ -137,6 +137,7 @@ test('a Play-uploaded stable release recommends Google Play for Android', () => 
     const android = rows.filter(([platform]) => platform === 'Android');
     assert.deepEqual(android.map(([, pkg]) => pkg), [
       '**Google Play (Play edition - no L$ buying)** *(recommended)*',
+      'Amazon Appstore (same build as Google Play - no L$ buying)',
       'APK (full app, sideload)',
       'App Bundle (.aab, Google Play edition - no L$ buying)',
     ]);
@@ -154,6 +155,7 @@ test('a release that never reached Play recommends the APK instead', () => {
     assert.deepEqual(android.map(([, pkg]) => pkg), [
       '**APK (full app, sideload)** *(recommended)*',
       'Google Play (Play edition - no L$ buying)',
+      'Amazon Appstore (same build as Google Play - no L$ buying)',
       'App Bundle (.aab, Google Play edition - no L$ buying)',
     ]);
     assert.match(block, /this release is not on Google Play: sideload the APK/);
@@ -168,6 +170,27 @@ test('without the CI variable Google Play stays the default recommendation', () 
     const android = tableRows(buildDownloadBlock(release())).filter(([p]) => p === 'Android');
     assert.equal(android[0][1], '**Google Play (Play edition - no L$ buying)** *(recommended)*');
   });
+});
+
+// The Amazon Appstore carries the same bundle as Google Play. Its row stays
+// right under the Google Play one whichever Android row leads, is never the
+// recommendation, and links to the store listing; a store has no file of its
+// own on the release to size or hash.
+test('the Amazon Appstore row sits under Google Play and links to its listing', () => {
+  for (const value of ['1', '0']) {
+    withPlayRecommended(value, () => {
+      const block = buildDownloadBlock(release());
+      const android = tableRows(block).filter(([p]) => p === 'Android').map(([, pkg]) => pkg);
+      const play = android.findIndex((pkg) => pkg.includes('Google Play (Play edition'));
+      assert.equal(android[play + 1], 'Amazon Appstore (same build as Google Play - no L$ buying)');
+      const line = block.split('\n').find((l) => l.includes('| Amazon Appstore ('));
+      assert.equal(
+        line,
+        '| Android | Amazon Appstore (same build as Google Play - no L$ buying) | ' +
+          '[Install from Amazon Appstore](https://www.amazon.com/PanteraPolnocy-MiniBee-Viewer/dp/B0HLXW1L8K) | - | - |',
+      );
+    });
+  }
 });
 
 // Desktop rows are untouched by the Android switch: the installer, disk image

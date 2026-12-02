@@ -13,7 +13,31 @@ const BeeIm = (function () {
   const VOICE_MUTE_GLYPH = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3 3 4.27l6.01 6.01V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"/></svg>';
   const MUTE_BELL_GLYPH ='<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M20 18.69L7.84 6.14 5.27 3.49 4 4.76l2.8 2.8v.01c-.52.99-.8 2.16-.8 3.42v5l-2 2v1h13.73l2 2L21 19.72l-1-1.03zM12 22c1.11 0 2-.89 2-2h-4c0 1.11.89 2 2 2zm6-7.32V11c0-3.08-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68c-.15.03-.29.08-.42.12L18 14.68z"/></svg>';
 
-  let rosterVisible = true;
+  // The narrow layout, at the stylesheet's own breakpoint: the member list
+  // lies over the messages instead of standing beside them, and the header's
+  // row of actions gives way to one chip with the same actions as a list.
+  const NARROW = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 640px)') : null;
+
+  function isNarrow() {
+    return !!(NARROW && NARROW.matches);
+  }
+
+  // The member list of a group chat or a conference. Beside the messages it
+  // costs them a column and stays the way the user left it. Over them it
+  // hides most of the conversation, so there it is closed until asked for,
+  // and closed again with the next conversation (see syncImLayout).
+  let rosterBeside = true;
+  let rosterOver = false;
+  let rosterSession = null;
+
+  function rosterShown() {
+    return isNarrow() ? rosterOver : rosterBeside;
+  }
+
+  function toggleRoster() {
+    if (isNarrow()) rosterOver = !rosterOver;
+    else rosterBeside = !rosterBeside;
+  }
 
   // Participants and members arrive with only a UUID; their names resolve
   // asynchronously (via the names-updated event). Prefer the resolved cache,
@@ -688,6 +712,99 @@ const BeeIm = (function () {
     meTyping.sessionId = null;
   }
 
+  // The header's actions as a list, behind the one chip a narrow screen shows
+  // instead of the row. Every entry stands for a button of that row and
+  // presses it, so the two cannot drift apart: what the row hides is left
+  // out, what it greys out is greyed out here, and a button added to the row
+  // turns up in the list by itself. Only the wording is the list's own - a
+  // chip may say why it is greyed out, an entry has to name what it does.
+  function actionLabel(btn: HTMLButtonElement, session) {
+    const on = btn.classList.contains('im-action-btn--active');
+    switch (btn.id) {
+      case 'im-call': return on ? t('im.hangUp') : t('im.startVoiceCall');
+      case 'im-members': return rosterShown() ? t('im.hideMembers') : t('im.showMembers');
+      case 'im-invite': return t('im.inviteToConference');
+      case 'im-mute-session': return on ? t('im.unmuteNotifications') : t('im.muteNotifications');
+      case 'im-profile': return session.type === 'group' ? t('im.groupProfile') : t('common.profile');
+      case 'im-pay': return t('currency.pay');
+      case 'im-friend': return t('im.offerFriendship');
+      case 'im-tp-offer': return t('im.offerTeleport');
+      case 'im-tp-request': return t('im.requestTeleport');
+      case 'im-block': return on ? t('im.unblockResident') : t('im.blockResident');
+      case 'im-close': return isSessionChat(session) ? t('im.leaveSession') : t('im.closeConversation');
+      default: return btn.title || btn.getAttribute('aria-label') || '';
+    }
+  }
+
+  function closeActionsMenu() {
+    const menu = document.getElementById('im-actions-menu');
+    const toggle = document.getElementById('im-actions-toggle');
+    if (menu && !menu.hidden) {
+      menu.hidden = true;
+      menu.innerHTML = '';
+    }
+    if (toggle) toggle.setAttribute('aria-expanded', 'false');
+  }
+
+  function openActionsMenu() {
+    const menu = document.getElementById('im-actions-menu');
+    const toggle = document.getElementById('im-actions-toggle');
+    const sessionId = BeeState.get().activeImSession;
+    const session = sessionId ? BeeState.get().imSessions[sessionId] : null;
+    if (!menu || !toggle || !session) return;
+    // A lost session leaves only "close" alive in the row (the stylesheet
+    // takes the pointer from the rest), and the list says the same.
+    const lost = !!BeeState.get().sessionLost;
+    const row = Array.prototype.slice.call(
+      document.querySelectorAll<HTMLButtonElement>('.im-thread__actions .im-action-btn')) as HTMLButtonElement[];
+    // The row's own order, but for "close": in a list that one comes last.
+    const ordered = row.filter(function (btn) { return btn.id !== 'im-close'; })
+      .concat(row.filter(function (btn) { return btn.id === 'im-close'; }));
+    menu.innerHTML = '';
+    ordered.forEach(function (btn) {
+      if (btn.hidden) return;
+      const label = actionLabel(btn, session);
+      if (!label) return;
+      // A chip greyed out without a word of why has nothing to act on in
+      // this conversation (blocking, in a group chat): no entry for it.
+      if (btn.disabled && btn.title === label) return;
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.setAttribute('role', 'menuitem');
+      const icon = btn.querySelector('svg');
+      if (icon) item.appendChild(icon.cloneNode(true));
+      const text = document.createElement('span');
+      text.textContent = label;
+      item.appendChild(text);
+      if (btn.classList.contains('im-action-btn--active')) item.dataset.active = '1';
+      if (btn.disabled || (lost && btn.id !== 'im-close')) {
+        item.disabled = true;
+        // The chip's own title is the reason ("Resident is offline").
+        if (btn.title && btn.title !== label) item.title = btn.title;
+      } else {
+        item.addEventListener('click', function () {
+          closeActionsMenu();
+          btn.click();
+        });
+      }
+      menu.appendChild(item);
+    });
+    if (!menu.childElementCount) return;
+    menu.hidden = false;
+    toggle.setAttribute('aria-expanded', 'true');
+  }
+
+  // Puts away a member list that lies over the messages, and says whether
+  // there was one: a phone's Back button asks before it leaves the
+  // conversation (android-bridge.ts).
+  function dismissRoster() {
+    const roster = document.getElementById('im-roster');
+    if (!rosterOver || !isNarrow() || !roster || !roster.getClientRects().length) return false;
+    rosterOver = false;
+    syncImLayout();
+    return true;
+  }
+
   function syncImLayout() {
     const sessionId = BeeState.get().activeImSession;
     const layout = document.querySelector('.im-layout');
@@ -719,7 +836,16 @@ const BeeIm = (function () {
     const membersBtn = document.getElementById('im-members') as HTMLButtonElement | null;
     const inviteBtn = document.getElementById('im-invite') as HTMLButtonElement | null;
     const muteSessionBtn = document.getElementById('im-mute-session') as HTMLButtonElement | null;
+    const actionsToggle = document.getElementById('im-actions-toggle') as HTMLButtonElement | null;
     const isConference = sessionChat && session && session.type === 'conference';
+
+    // Another conversation (or none): a member list lying over the messages
+    // belonged to the one before, and so did an open list of actions.
+    if ((sessionId || null) !== rosterSession) {
+      rosterSession = sessionId || null;
+      rosterOver = false;
+      closeActionsMenu();
+    }
 
     if (layout) layout.classList.toggle('im-layout--active', hasSession);
     if (empty) empty.hidden = hasSession;
@@ -787,7 +913,10 @@ const BeeIm = (function () {
           : t('im.startVoiceCall');
       callBtn.setAttribute('aria-label', callBtn.title);
     }
-    if (membersBtn) membersBtn.hidden = !sessionChat;
+    if (membersBtn) {
+      membersBtn.hidden = !sessionChat;
+      membersBtn.title = rosterShown() ? t('im.hideMembers') : t('im.showMembers');
+    }
     if (inviteBtn) {
       inviteBtn.hidden = !isConference;
       inviteBtn.disabled = !isConference;
@@ -799,12 +928,13 @@ const BeeIm = (function () {
       muteSessionBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
       muteSessionBtn.title = muted ? t('im.unmuteNotifications') : t('im.muteNotifications');
     }
-    if (roster) roster.hidden = !(sessionChat && rosterVisible);
+    if (roster) roster.hidden = !(sessionChat && rosterShown());
     if (closeBtn) {
       closeBtn.disabled = !hasSession;
       closeBtn.title = sessionChat ? t('im.leaveSession') : t('im.closeConversation');
       closeBtn.setAttribute('aria-label', closeBtn.title);
     }
+    if (actionsToggle) actionsToggle.disabled = !hasSession;
 
     if (!hasSession) {
       const nameEl = document.getElementById('im-thread-name') as HTMLButtonElement | null;
@@ -1188,21 +1318,46 @@ const BeeIm = (function () {
         if (sessionId) closeSession(sessionId);
       });
     }
+    // The member list's switch; syncImLayout titles it with the way it goes.
     const membersBtn = document.getElementById('im-members') as HTMLButtonElement | null;
-    // The markup's own title stands until the first toggle; from then on the
-    // button says which way it goes, repainted on a language switch below.
-    let membersTitleSet = false;
-    const syncMembersTitle = function () {
-      if (!membersBtn || !membersTitleSet) return;
-      membersBtn.title = rosterVisible ? t('im.hideMembers') : t('im.showMembers');
-    };
     if (membersBtn) {
       membersBtn.addEventListener('click', function () {
-        rosterVisible = !rosterVisible;
-        membersTitleSet = true;
-        syncMembersTitle();
+        toggleRoster();
         syncImLayout();
       });
+    }
+    // Where the list lies over the messages, a tap on what is left of them
+    // puts it away again.
+    const messageList = document.getElementById('im-messages');
+    if (messageList) messageList.addEventListener('click', function () { dismissRoster(); });
+    // The narrow screen's chip, with the row of actions as a list under it.
+    const actionsToggle = document.getElementById('im-actions-toggle');
+    const actionsMenu = document.getElementById('im-actions-menu');
+    if (actionsToggle && actionsMenu) {
+      actionsToggle.addEventListener('click', function () {
+        if (actionsMenu.hidden) openActionsMenu();
+        else closeActionsMenu();
+      });
+      // A click anywhere else puts the list away, and so does Escape - which
+      // is also what a phone's Back button sends for it (android-bridge.ts).
+      document.addEventListener('click', function (e) {
+        if (actionsMenu.hidden) return;
+        const target = e.target as Node;
+        if (!actionsMenu.contains(target) && !actionsToggle.contains(target)) closeActionsMenu();
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') closeActionsMenu();
+      });
+    }
+    // Turning the phone, or dragging the window across the breakpoint, swaps
+    // the chip for the row and one member list for the other.
+    if (NARROW) {
+      const onWidthChange = function () {
+        closeActionsMenu();
+        syncImLayout();
+      };
+      if (typeof NARROW.addEventListener === 'function') NARROW.addEventListener('change', onWidthChange);
+      else if (typeof NARROW.addListener === 'function') NARROW.addListener(onWidthChange);
     }
     const inviteBtn = document.getElementById('im-invite') as HTMLButtonElement | null;
     if (inviteBtn) {
@@ -1533,8 +1688,8 @@ const BeeIm = (function () {
     // and the open thread's header read in the new words; the history
     // divider is relabelled in place so the scrollback stays where it is.
     BeeI18n.onChange(function () {
+      closeActionsMenu();
       syncImLayout();
-      syncMembersTitle();
       renderSessions();
       const active = BeeState.get().activeImSession;
       const session = active ? BeeState.get().imSessions[active] : null;
@@ -1554,6 +1709,7 @@ const BeeIm = (function () {
     openGroupChat: openGroupChat,
     openConferenceDialog: openConferenceDialog,
     activate: activate,
-    closeSession: closeSession
+    closeSession: closeSession,
+    dismissRoster: dismissRoster
   };
 })();

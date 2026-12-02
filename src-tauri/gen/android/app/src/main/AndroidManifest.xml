@@ -72,8 +72,15 @@
             </intent-filter>
         </activity>
 
+        <!-- adjustResize: the window is edge-to-edge, so Android no longer
+             resizes it for the on-screen keyboard. This asks for the
+             keyboard's height to be reported instead, on every Android
+             version, and MainActivity lifts the page by it (see
+             liftAboveKeyboard). Without it the system may pan the window,
+             or report no height at all before Android 11. -->
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTask"
             android:label="@string/main_activity_title"
             android:name=".MainActivity"

@@ -43,7 +43,7 @@ Short version: great for exploring and testing, not the thing to bet your accoun
 
 ## Download
 
-Just want to run it? Grab a prebuilt installer from the **[Releases](https://github.com/PanteraPolnocy/Minibee-Viewer/releases/latest)** page (runners build Windows, Linux, Mac and Android versions). On Android, Minibee is also on **[Google Play](https://play.google.com/store/apps/details?id=com.pantera.minibee_viewer)** - the Play edition, which differs from the sideload APK only in having no in-app L$ purchase (see [For developers](#for-developers)). Want to build it yourself? Jump to [For developers](#for-developers). Images to look at sit in the [Screenshots](/screenshots) directory.
+Just want to run it? Grab a prebuilt installer from the **[Releases](https://github.com/PanteraPolnocy/Minibee-Viewer/releases/latest)** page (runners build Windows, Linux, Mac and Android versions). On Android, Minibee is also on **[Google Play](https://play.google.com/store/apps/details?id=com.pantera.minibee_viewer)** and the **[Amazon Appstore](https://www.amazon.com/PanteraPolnocy-MiniBee-Viewer/dp/B0HLXW1L8K)** - both carry the Play edition, which differs from the sideload APK only in having no in-app L$ purchase (see [For developers](#for-developers)). Want to build it yourself? Jump to [For developers](#for-developers). Images to look at sit in the [Screenshots](/screenshots) directory.
 
 New to Minibee? The **[plain-language user guide (HELP.md)](HELP.md)** explains what everything does and where to find it - no technical jargon. It's also built into the app under **Bee -> Help**.
 

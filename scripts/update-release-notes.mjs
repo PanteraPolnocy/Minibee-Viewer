@@ -29,6 +29,7 @@ const FOOTER_BEGIN = '<!-- minibee-footer:begin -->';
 
 const PLATFORM_ORDER = ['Windows', 'macOS', 'Linux', 'Android'];
 const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=com.pantera.minibee_viewer';
+const AMAZON_APPSTORE_URL = 'https://www.amazon.com/PanteraPolnocy-MiniBee-Viewer/dp/B0HLXW1L8K';
 const WINGET_INSTALL = 'winget install Minibee.Viewer';
 const VIRUSTOTAL_FILE_GUI = 'https://www.virustotal.com/gui/file/';
 
@@ -65,9 +66,21 @@ function buildExtraDistributionRows() {
       platform: 'Android',
       label: 'Google Play (Play edition - no L$ buying)',
       recommended: googlePlayRowRecommended(),
-      sort: -1,
+      sort: -2,
       url: GOOGLE_PLAY_URL,
       downloadLabel: 'Install on Google Play',
+    },
+    // The same bundle as Google Play, so it keeps to the line right under
+    // that row, whether Play leads the Android rows or the APK does. Never
+    // the recommendation: nothing in the release workflow uploads there, so
+    // a new release may not be on it yet.
+    {
+      platform: 'Android',
+      label: 'Amazon Appstore (same build as Google Play - no L$ buying)',
+      recommended: false,
+      sort: -1,
+      url: AMAZON_APPSTORE_URL,
+      downloadLabel: 'Install from Amazon Appstore',
     },
   ];
 }
