@@ -9,3 +9,4 @@
 - [ ] `npm test`, `npm run test:rust` and `npm run typecheck` pass (whichever apply to what I touched)
 - [ ] The code / commit is not harmful to the residents or simulator
 - [ ] I promise to stand up and take a five minute break from watching the screen right after sending this
+- [ ] If people will see or operate this change: I noted how I tried it (keyboard, television remote, screen reader, or pointer) and on which platform, or I said which of those I could not try. See ACCESSIBILITY.md

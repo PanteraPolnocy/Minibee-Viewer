@@ -61,6 +61,8 @@ Minibee Viewer is a **third-party client** for [Second Life](https://secondlife.
 
 **Privacy:** [PRIVACY.md](PRIVACY.md) (also **Bee -> Privacy**).
 
+**Accessibility:** [ACCESSIBILITY.md](ACCESSIBILITY.md). What the project is aiming at, what is already known to be hard, and how to report a barrier.
+
 **Support:** community help through [GitHub Issues](https://github.com/PanteraPolnocy/Minibee-Viewer/issues) and [Discussions](https://github.com/PanteraPolnocy/Minibee-Viewer/discussions). No paid or guaranteed response-time support. Linden Lab does not support third-party viewers.
 
 **Terms:** Linden Lab's Terms of Service (and any login-time prompts for updated terms or critical messages) are presented when you log in. You must accept them to connect.

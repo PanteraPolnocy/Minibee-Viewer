@@ -183,3 +183,5 @@ Yellow banner about region features? Try relogging.
 - Deep logging (optional): `--enablelogfiles` - no in-app log viewer; off by default.
 
 **Support:** [Issues](https://github.com/PanteraPolnocy/Minibee-Viewer/issues) · [Discussions](https://github.com/PanteraPolnocy/Minibee-Viewer/discussions)
+
+**Hard to use?** A keyboard, a screen reader, or the way you see or hear: [ACCESSIBILITY.md](ACCESSIBILITY.md).

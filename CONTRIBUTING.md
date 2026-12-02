@@ -98,6 +98,7 @@ resources under `src-tauri/gen/android/app/src/main/res/values-<code>/`.
 3. Run `npm run typecheck` if you touched the frontend.
 4. Keep the diff focused - one logical change per PR when you can.
 5. Fill in the PR template; say whether you tried it on the live grid if that applies.
+6. If people will see or operate the change, read [ACCESSIBILITY.md](ACCESSIBILITY.md). In the pull request, say how you tried it (keyboard, television remote, a screen reader, or pointer) and on which platform.
 
 I may ask for tweaks or suggest splitting a large PR. No merge guarantee, but good-faith contributions are appreciated.
 
