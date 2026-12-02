@@ -1753,6 +1753,9 @@ button.bee-menu__value--action:disabled {
   flex: 1;
   display: flex;
   min-height: 0;
+  /* Holds what lies over the messages: the member list on a narrow screen
+     and the list of actions (.im-actions-menu). */
+  position: relative;
 }
 
 .im-thread__body[hidden] { display: none; }
@@ -1887,8 +1890,6 @@ button.bee-menu__value--action:disabled {
 .im-roster__mute--active { color: var(--danger, #f85149); }
 
 @media (max-width: 640px) {
-  .im-thread__body { position: relative; }
-
   .im-roster {
     position: absolute;
     top: 0;
@@ -2050,6 +2051,10 @@ button.bee-menu__value--action:disabled {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  /* Takes the room the actions leave: sized by its own content it comes out
+     a few pixels short of the name inside it, which then loses its last
+     letters to an ellipsis with half the row still free. */
+  flex: 1 1 auto;
   min-width: 0;
   padding-left: 4px;
 }
@@ -2095,7 +2100,7 @@ button.bee-menu__value--action:disabled {
 }
 
 .im-thread__actions {
-  margin-left: auto;
+  margin-inline-start: auto;
   display: flex;
   gap: 4px;
   flex-shrink: 0;
@@ -2157,6 +2162,22 @@ button.bee-menu__value--action:disabled {
   color: var(--accent);
   background: var(--bg-input);
   border-color: var(--accent);
+}
+
+/* A narrow screen has room for one chip, not for the row: the row gives way
+   to that chip and comes back as a list under it (.im-actions-menu, which
+   BeeIm fills from the row's own buttons). */
+.im-thread__actions .im-actions-toggle { display: none; }
+
+.im-thread__actions .im-actions-toggle[aria-expanded="true"] {
+  color: var(--accent);
+  background: var(--bg-input);
+  border-color: var(--accent);
+}
+
+@media (max-width: 640px) {
+  .im-thread__actions .im-action-btn { display: none; }
+  .im-thread__actions .im-actions-toggle { display: grid; }
 }
 
 .im-thread__empty {
@@ -4755,6 +4776,33 @@ button.bee-menu__value--action:disabled {
 .context-menu button:disabled:hover { background: transparent; }
 .context-menu button[data-danger] { color: var(--danger); }
 
+/* A conversation's actions as a list, behind the one chip a narrow screen
+   shows for them. It hangs from the top of the thread's body, under that
+   chip, and stays inside the body: where that is short (the keyboard up, a
+   phone on its side) the list scrolls instead of running off the screen. */
+.im-actions-menu {
+  position: absolute;
+  top: 4px;
+  inset-inline-end: 8px;
+  z-index: 6;
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - 12px);
+  overflow-y: auto;
+}
+
+.im-actions-menu button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.im-actions-menu svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.im-actions-menu button[data-active] svg { color: var(--accent); }
+
 /* Wider layouts */
 
 @media (min-width: 481px) {
@@ -4777,11 +4825,6 @@ button.bee-menu__value--action:disabled {
   .im-layout:not(.im-layout--active) .im-thread {
     display: none;
   }
-  /* A phone's header: the actions take their row below the name instead of
-     squeezing it, and the wrap gap stays even. */
-  .im-thread__header { flex-wrap: wrap; row-gap: 6px; }
-  .im-thread__title { flex: 1 1 140px; }
-  .im-thread__actions { max-width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
