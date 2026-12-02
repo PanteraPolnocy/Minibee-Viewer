@@ -150,6 +150,39 @@ jobs:
             src-tauri/target/release/bundle/**
           if-no-files-found: error
 
+  # Desktop clients refuse an update whose signature does not name the version
+  # latest.json announces (requireSignedVersion in tauri.conf.json): that is
+  # what keeps an old, genuinely signed build from being offered as a new one.
+  # A Tauri CLI that stopped writing the version would leave every user on an
+  # update error instead, so the manifest the matrix has just put together is
+  # read back and checked, and such a release shows up as a failed run.
+  check-updater-signatures:
+    name: Check updater signatures (signed version)
+    needs: [plan, build]
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Download this release's latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir updater-check
+
+      - name: Every signature names the release's version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: node scripts/check-updater-signatures.mjs updater-check/latest.json --expect "$TAG"
+
   build-android:
     needs: plan
     if: needs.plan.outputs.run_android == 'true'
