@@ -82,7 +82,7 @@ No Second Life account data is sent with the update check. Android has no automa
 
 ## Android
 
-Same login and on-device storage behaviour as desktop. Distributed on [Google Play](https://play.google.com/store/apps/details?id=com.pantera.minibee_viewer) and the Amazon Appstore from the same Android App Bundle, and as an APK on GitHub Releases. The store build has no in-app L$ purchase (Play policy on that binary); everything else is the same app.
+Same login and on-device storage behaviour as desktop. Distributed on [Google Play](https://play.google.com/store/apps/details?id=com.pantera.minibee_viewer) and the [Amazon Appstore](https://www.amazon.com/PanteraPolnocy-MiniBee-Viewer/dp/B0HLXW1L8K) from the same Android App Bundle, and as an APK on GitHub Releases. The store build has no in-app L$ purchase (Play policy on that binary); everything else is the same app.
 
 Where Play or Amazon requires an age check, that store build asks the store for an age band and opens only when the band is 18 or over. The band stays in memory for that decision. It is not written to disk, not sent to Linden Lab, and not used for anything else. The GitHub APK does not ask.
 
