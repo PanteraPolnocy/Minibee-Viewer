@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.system.Os
 import android.view.KeyEvent
+import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
@@ -278,14 +279,24 @@ class MainActivity : TauriActivity() {
     // Android's WebView never fills CSS env(safe-area-inset-*). Hand the real
     // window insets to the page's --safe-* variables so the top bar clears
     // the clock and the bottom nav clears the gesture strip.
-    ViewCompat.setOnApplyWindowInsetsListener(webView) { _, insets ->
+    //
+    // Edge-to-edge also means nothing makes the window smaller for the
+    // on-screen keyboard any more: left alone, the keyboard lies over the
+    // bottom of the page, the field being typed into included. So the page
+    // is lifted by the keyboard's height (see liftAboveKeyboard), and what
+    // the keyboard covers - the bar at the bottom is under it - no longer
+    // counts towards the bottom clearance.
+    ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
       val bars = insets.getInsets(
         WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
       )
+      val keyboard = keyboardHeight(insets)
+      liftAboveKeyboard(view, keyboard)
+      val bottom = (bars.bottom - keyboard).coerceAtLeast(0)
       val d = resources.displayMetrics.density
       safeAreaJs = "var s=document.documentElement.style;" +
         "s.setProperty('--safe-top','${bars.top / d}px');" +
-        "s.setProperty('--safe-bottom','${bars.bottom / d}px');" +
+        "s.setProperty('--safe-bottom','${bottom / d}px');" +
         "s.setProperty('--safe-left','${bars.left / d}px');" +
         "s.setProperty('--safe-right','${bars.right / d}px');"
       applySafeArea(webView)
@@ -296,6 +307,25 @@ class MainActivity : TauriActivity() {
     for (delay in longArrayOf(500, 1500, 4000)) {
       webView.postDelayed({ applySafeArea(webView) }, delay)
     }
+  }
+
+  // How much of the bottom of the window the on-screen keyboard covers, in
+  // pixels: 0 while it is down, and for one that floats over the page or is
+  // plugged in.
+  private fun keyboardHeight(insets: WindowInsetsCompat): Int {
+    if (!insets.isVisible(WindowInsetsCompat.Type.ime())) return 0
+    return insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+  }
+
+  // The page is the whole content of the window. Padding the frame it sits
+  // in by the keyboard's height makes the WebView that much shorter, and the
+  // page lays itself out in what is left - the way it does in any smaller
+  // window - with the WebView scrolling the field being typed into back into
+  // view.
+  private fun liftAboveKeyboard(webView: View, keyboard: Int) {
+    val frame = webView.parent as? View ?: return
+    if (frame.paddingBottom == keyboard) return
+    frame.setPadding(frame.paddingLeft, frame.paddingTop, frame.paddingRight, keyboard)
   }
 
   private fun applySafeArea(webView: WebView) {
