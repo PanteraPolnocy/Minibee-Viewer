@@ -1,0 +1,34 @@
+<resources>
+    <!-- Keep-alive notification (ConnectionService). -->
+    <string name="channel_connection">Веза</string>
+    <string name="channel_connection_desc">Одржава везу Minibee са Second Life.</string>
+    <string name="notif_connected">Веза са Second Life се одржава</string>
+    <plurals name="notif_unread_ims">
+        <item quantity="one">%d непрочитана IM</item>
+        <item quantity="few">%d непрочитане IM</item>
+        <item quantity="other">%d непрочитаних IM</item>
+    </plurals>
+    <string name="action_play_music">Пусти музику</string>
+    <string name="action_stop_music">Заустави музику</string>
+    <string name="action_mute_mic">Утишај микрофон</string>
+    <string name="action_unmute_mic">Укључи микрофон</string>
+
+    <!-- Message alerts while the viewer is off screen. -->
+    <string name="channel_messages">Поруке</string>
+    <string name="channel_messages_desc">Нове IM поруке док Minibee није на екрану.</string>
+    <string name="notif_new_im">Нова IM</string>
+
+    <!-- Store age gate. Shown only when Play or Amazon installed this build. -->
+    <string name="age_gate_checking">Провера старосног услова продавнице</string>
+    <string name="age_gate_title">18 година и више</string>
+    <string name="age_gate_under">Продавница каже да овај налог има мање од 18 година. Minibee из продавнице се отвара само за 18 година и више.</string>
+    <string name="age_gate_verify">Google Play мора да потврди узраст овог налога пре него што Minibee може да се отвори.</string>
+    <string name="age_gate_not_shared">Овај регион тражи узраст из продавнице, а овај налог га није поделио.</string>
+    <string name="age_gate_unconfirmed">Продавница није потврдила да овај налог има 18 или више година.</string>
+    <string name="age_gate_unreachable">Продавница није могла да потврди узраст овог налога. Провери везу и покушај поново.</string>
+    <string name="age_gate_update_play">Google Play није могао да потврди узраст овог налога. Ажурирај или укључи Play Store и Google Play услуге, па покушај поново.</string>
+    <string name="age_gate_update_app">Ова верзија Minibee више не може да добије узраст од Google Play. Ажурирај Minibee из Play Store.</string>
+    <string name="age_gate_close">Затвори</string>
+    <string name="age_gate_try_again">Покушај поново</string>
+    <string name="age_gate_open_store">Отвори Play Store</string>
+</resources>

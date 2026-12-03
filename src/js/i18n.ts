@@ -52,14 +52,21 @@ const BeeI18n = (function () {
   const LANGUAGES: Array<[string, string]> = [
     ['en', 'English'],
     ['ar', 'العربية'],
+    ['bg', 'Български'],
     ['bn', 'বাংলা'],
+    ['ca', 'Català'],
     ['cs', 'Čeština'],
     ['da', 'Dansk'],
     ['de', 'Deutsch'],
+    ['el', 'Ελληνικά'],
     ['es', 'Español'],
+    ['fi', 'Suomi'],
     ['fr', 'Français'],
+    ['he', 'עברית'],
     ['hi', 'हिन्दी'],
+    ['hr', 'Hrvatski'],
     ['hu', 'Magyar'],
+    ['id', 'Bahasa Indonesia'],
     ['it', 'Italiano'],
     ['ja', '日本語'],
     ['ko', '한국어'],
@@ -69,31 +76,41 @@ const BeeI18n = (function () {
     ['pt', 'Português'],
     ['ro', 'Română'],
     ['ru', 'Русский'],
+    ['sl', 'Slovenščina'],
+    ['sr', 'Srpski'],
     ['sv', 'Svenska'],
+    ['th', 'ไทย'],
     ['tr', 'Türkçe'],
     ['uk', 'Українська'],
+    ['vi', 'Tiếng Việt'],
     ['zh', '正體中文'],
     ['en-x-pirate', 'Pirate']
   ];
-  // Arabic is the one right-to-left language. The stylesheet mirrors the
-  // shell from this flag; chat and notecards keep the direction of the text.
-  const RTL: Record<string, boolean> = { ar: true };
+  // Arabic and Hebrew are the right-to-left languages. The stylesheet mirrors
+  // the shell from this flag; chat and notecards keep the direction of the text.
+  const RTL: Record<string, boolean> = { ar: true, he: true };
   // Intl tags. Numbers always follow the UI language; dates and times follow
   // the device while the UI is English (an English UI on a Polish device
   // keeps its 24-hour clock) and the language otherwise.
   // Arabic and Bengali force Latin digits (u-nu-latn). L$ amounts, coordinates
   // and ages get copied and typed back as ASCII; native digits would not parse.
+  // Serbian in the menu is Latin ekavian, so sr-Latn-RS keeps the month names
+  // in that script. Thai dates use the Buddhist calendar, as th-TH does.
   const NUMBER_LOCALE: Record<string, string> = {
-    en: 'en-US', 'en-x-pirate': 'en-US', ar: 'ar-u-nu-latn', bn: 'bn-BD-u-nu-latn', cs: 'cs-CZ', da: 'da-DK',
-    de: 'de-DE', es: 'es-ES', fr: 'fr-FR', hi: 'hi-IN', hu: 'hu-HU', it: 'it-IT',
+    en: 'en-US', 'en-x-pirate': 'en-US', ar: 'ar-u-nu-latn', bg: 'bg-BG', bn: 'bn-BD-u-nu-latn',
+    ca: 'ca-ES', cs: 'cs-CZ', da: 'da-DK', de: 'de-DE', el: 'el-GR', es: 'es-ES', fi: 'fi-FI',
+    fr: 'fr-FR', he: 'he-IL', hi: 'hi-IN', hr: 'hr-HR', hu: 'hu-HU', id: 'id-ID', it: 'it-IT',
     ja: 'ja-JP', ko: 'ko-KR', nl: 'nl-NL', no: 'nb-NO', pl: 'pl-PL', pt: 'pt-BR',
-    ro: 'ro-RO', ru: 'ru-RU', sv: 'sv-SE', tr: 'tr-TR', uk: 'uk-UA', zh: 'zh-TW'
+    ro: 'ro-RO', ru: 'ru-RU', sl: 'sl-SI', sr: 'sr-Latn-RS', sv: 'sv-SE', th: 'th-TH',
+    tr: 'tr-TR', uk: 'uk-UA', vi: 'vi-VN', zh: 'zh-TW'
   };
   const DATE_LOCALE: Record<string, string | undefined> = {
-    en: undefined, 'en-x-pirate': 'en-US', ar: 'ar-u-nu-latn', bn: 'bn-BD-u-nu-latn', cs: 'cs-CZ', da: 'da-DK',
-    de: 'de-DE', es: 'es-ES', fr: 'fr-FR', hi: 'hi-IN', hu: 'hu-HU', it: 'it-IT',
+    en: undefined, 'en-x-pirate': 'en-US', ar: 'ar-u-nu-latn', bg: 'bg-BG', bn: 'bn-BD-u-nu-latn',
+    ca: 'ca-ES', cs: 'cs-CZ', da: 'da-DK', de: 'de-DE', el: 'el-GR', es: 'es-ES', fi: 'fi-FI',
+    fr: 'fr-FR', he: 'he-IL', hi: 'hi-IN', hr: 'hr-HR', hu: 'hu-HU', id: 'id-ID', it: 'it-IT',
     ja: 'ja-JP', ko: 'ko-KR', nl: 'nl-NL', no: 'nb-NO', pl: 'pl-PL', pt: 'pt-BR',
-    ro: 'ro-RO', ru: 'ru-RU', sv: 'sv-SE', tr: 'tr-TR', uk: 'uk-UA', zh: 'zh-TW'
+    ro: 'ro-RO', ru: 'ru-RU', sl: 'sl-SI', sr: 'sr-Latn-RS', sv: 'sv-SE', th: 'th-TH',
+    tr: 'tr-TR', uk: 'uk-UA', vi: 'vi-VN', zh: 'zh-TW'
   };
   const ATTRS = ['title', 'placeholder', 'aria-label', 'alt', 'value'];
 

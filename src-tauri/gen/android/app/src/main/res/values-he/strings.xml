@@ -1,0 +1,35 @@
+<resources>
+    <!-- Keep-alive notification (ConnectionService). -->
+    <string name="channel_connection">חיבור</string>
+    <string name="channel_connection_desc">שומר את Minibee מחובר ל-Second Life.</string>
+    <string name="notif_connected">נשאר מחובר ל-Second Life</string>
+    <plurals name="notif_unread_ims">
+        <item quantity="one">%d IM שלא נקרא</item>
+        <item quantity="two">%d IM שלא נקראו</item>
+        <item quantity="many">%d הודעות IM שלא נקראו</item>
+        <item quantity="other">%d IM שלא נקראו</item>
+    </plurals>
+    <string name="action_play_music">נגן מוזיקה</string>
+    <string name="action_stop_music">עצור מוזיקה</string>
+    <string name="action_mute_mic">השתק מיקרופון</string>
+    <string name="action_unmute_mic">בטל השתקת מיקרופון</string>
+
+    <!-- Message alerts while the viewer is off screen. -->
+    <string name="channel_messages">הודעות</string>
+    <string name="channel_messages_desc">הודעות IM חדשות כש-Minibee לא על המסך.</string>
+    <string name="notif_new_im">IM חדש</string>
+
+    <!-- Store age gate. Shown only when Play or Amazon installed this build. -->
+    <string name="age_gate_checking">בודק את דרישת הגיל של החנות</string>
+    <string name="age_gate_title">גיל 18 ומעלה</string>
+    <string name="age_gate_under">החנות מציינת שהחשבון הזה מתחת לגיל 18. Minibee מהחנות נפתח רק לגיל 18 ומעלה.</string>
+    <string name="age_gate_verify">Google Play צריך לאשר את גיל החשבון הזה לפני ש-Minibee יכול להיפתח.</string>
+    <string name="age_gate_not_shared">האזור הזה דורש גיל מהחנות, והחשבון הזה לא שיתף אותו.</string>
+    <string name="age_gate_unconfirmed">החנות לא אישרה שהחשבון הזה בן 18 או יותר.</string>
+    <string name="age_gate_unreachable">החנות לא הצליחה לאשר את הגיל של החשבון הזה. בדוק את החיבור ונסה שוב.</string>
+    <string name="age_gate_update_play">Google Play לא הצליח לאשר את הגיל של החשבון הזה. עדכן או הפעל את Play Store ואת שירותי Google Play, ונסה שוב.</string>
+    <string name="age_gate_update_app">הגרסה הזו של Minibee כבר לא יכולה לקבל גיל מ-Google Play. עדכן את Minibee מ-Play Store.</string>
+    <string name="age_gate_close">סגור</string>
+    <string name="age_gate_try_again">נסה שוב</string>
+    <string name="age_gate_open_store">פתח את Play Store</string>
+</resources>

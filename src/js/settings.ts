@@ -80,7 +80,7 @@ const BeeSettings = (function () {
     // UI language: a code BeeI18n.languages() lists (one dictionary file per
     // language under lang/). English needs no file and is the default on
     // every device; a switch takes effect without a restart.
-    language: { type: 'string', default: 'en', choices: ['en', 'ar', 'bn', 'cs', 'da', 'de', 'es', 'fr', 'hi', 'hu', 'it', 'ja', 'ko', 'nl', 'no', 'pl', 'pt', 'ro', 'ru', 'sv', 'tr', 'uk', 'zh', 'en-x-pirate'] }
+    language: { type: 'string', default: 'en', choices: ['en', 'ar', 'bg', 'bn', 'ca', 'cs', 'da', 'de', 'el', 'es', 'fi', 'fr', 'he', 'hi', 'hr', 'hu', 'id', 'it', 'ja', 'ko', 'nl', 'no', 'pl', 'pt', 'ro', 'ru', 'sl', 'sr', 'sv', 'th', 'tr', 'uk', 'vi', 'zh', 'en-x-pirate'] }
   };
 
   const OBJECTS_RANGE_CHOICES = [16, 32, 48, 64, 96, 128, 256, 384];

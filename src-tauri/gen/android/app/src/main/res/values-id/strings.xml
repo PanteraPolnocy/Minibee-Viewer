@@ -1,0 +1,32 @@
+<resources>
+    <!-- Keep-alive notification (ConnectionService). -->
+    <string name="channel_connection">Koneksi</string>
+    <string name="channel_connection_desc">Menjaga Minibee tetap terhubung ke Second Life.</string>
+    <string name="notif_connected">Tetap terhubung ke Second Life</string>
+    <plurals name="notif_unread_ims">
+        <item quantity="other">%d IM belum dibaca</item>
+    </plurals>
+    <string name="action_play_music">Putar musik</string>
+    <string name="action_stop_music">Hentikan musik</string>
+    <string name="action_mute_mic">Bisukan mikrofon</string>
+    <string name="action_unmute_mic">Bunyikan mikrofon</string>
+
+    <!-- Message alerts while the viewer is off screen. -->
+    <string name="channel_messages">Pesan</string>
+    <string name="channel_messages_desc">Pesan instan baru saat Minibee tidak berada di layar.</string>
+    <string name="notif_new_im">IM baru</string>
+
+    <!-- Store age gate. Shown only when Play or Amazon installed this build. -->
+    <string name="age_gate_checking">Memeriksa persyaratan usia toko</string>
+    <string name="age_gate_title">Usia 18 tahun ke atas</string>
+    <string name="age_gate_under">Toko menyatakan akun ini berusia di bawah 18 tahun. Minibee dari toko hanya terbuka untuk usia 18 tahun ke atas.</string>
+    <string name="age_gate_verify">Google Play perlu mengonfirmasi usia akun ini sebelum Minibee dapat terbuka.</string>
+    <string name="age_gate_not_shared">Wilayah ini memerlukan usia dari toko, dan akun ini belum membagikannya.</string>
+    <string name="age_gate_unconfirmed">Toko belum mengonfirmasi bahwa akun ini berusia 18 tahun atau lebih.</string>
+    <string name="age_gate_unreachable">Toko tidak dapat mengonfirmasi usia untuk akun ini. Periksa koneksi, lalu coba lagi.</string>
+    <string name="age_gate_update_play">Google Play tidak dapat mengonfirmasi usia untuk akun ini. Perbarui atau aktifkan Play Store dan layanan Google Play, lalu coba lagi.</string>
+    <string name="age_gate_update_app">Versi Minibee ini tidak lagi dapat memperoleh usia dari Google Play. Perbarui Minibee dari Play Store.</string>
+    <string name="age_gate_close">Tutup</string>
+    <string name="age_gate_try_again">Coba lagi</string>
+    <string name="age_gate_open_store">Buka Play Store</string>
+</resources>

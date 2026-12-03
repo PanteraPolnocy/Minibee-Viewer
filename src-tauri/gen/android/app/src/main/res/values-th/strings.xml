@@ -1,0 +1,32 @@
+<resources>
+    <!-- Keep-alive notification (ConnectionService). -->
+    <string name="channel_connection">การเชื่อมต่อ</string>
+    <string name="channel_connection_desc">คงการเชื่อมต่อของ Minibee กับ Second Life</string>
+    <string name="notif_connected">ยังเชื่อมต่อกับ Second Life อยู่</string>
+    <plurals name="notif_unread_ims">
+        <item quantity="other">IM ที่ยังไม่อ่าน %d รายการ</item>
+    </plurals>
+    <string name="action_play_music">เล่นเพลง</string>
+    <string name="action_stop_music">หยุดเพลง</string>
+    <string name="action_mute_mic">ปิดไมโครโฟน</string>
+    <string name="action_unmute_mic">เปิดไมโครโฟน</string>
+
+    <!-- Message alerts while the viewer is off screen. -->
+    <string name="channel_messages">ข้อความ</string>
+    <string name="channel_messages_desc">IM ใหม่ขณะที่ Minibee ไม่ได้อยู่บนหน้าจอ</string>
+    <string name="notif_new_im">IM ใหม่</string>
+
+    <!-- Store age gate. Shown only when Play or Amazon installed this build. -->
+    <string name="age_gate_checking">กำลังตรวจสอบเงื่อนไขอายุของร้านค้า</string>
+    <string name="age_gate_title">อายุ 18 ปีขึ้นไป</string>
+    <string name="age_gate_under">ร้านค้าแจ้งว่าบัญชีนี้มีอายุต่ำกว่า 18 ปี. Minibee จากร้านค้าเปิดได้เฉพาะอายุ 18 ปีขึ้นไป</string>
+    <string name="age_gate_verify">Google Play ต้องยืนยันอายุของบัญชีนี้ก่อน Minibee จะเปิดได้</string>
+    <string name="age_gate_not_shared">ภูมิภาคนี้ต้องการอายุจากร้านค้าและบัญชีนี้ยังไม่ได้แชร์</string>
+    <string name="age_gate_unconfirmed">ร้านค้ายังไม่ได้ยืนยันว่าบัญชีนี้มีอายุ 18 ปีขึ้นไป</string>
+    <string name="age_gate_unreachable">ร้านค้ายืนยันอายุของบัญชีนี้ไม่ได้. ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง</string>
+    <string name="age_gate_update_play">Google Play ยืนยันอายุของบัญชีนี้ไม่ได้. อัปเดตหรือเปิด Play Store และบริการ Google Play แล้วลองอีกครั้ง</string>
+    <string name="age_gate_update_app">Minibee รุ่นนี้รับอายุจาก Google Play ไม่ได้อีกต่อไป. อัปเดต Minibee จาก Play Store</string>
+    <string name="age_gate_close">ปิด</string>
+    <string name="age_gate_try_again">ลองอีกครั้ง</string>
+    <string name="age_gate_open_store">เปิด Play Store</string>
+</resources>

@@ -1,0 +1,33 @@
+<resources>
+    <!-- Keep-alive notification (ConnectionService). -->
+    <string name="channel_connection">Yhteys</string>
+    <string name="channel_connection_desc">Pitää Minibeen yhteydessä Second Lifeen.</string>
+    <string name="notif_connected">Pysytään yhteydessä Second Lifeen</string>
+    <plurals name="notif_unread_ims">
+        <item quantity="one">%d lukematon IM</item>
+        <item quantity="other">%d lukematonta IM:ää</item>
+    </plurals>
+    <string name="action_play_music">Toista musiikki</string>
+    <string name="action_stop_music">Pysäytä musiikki</string>
+    <string name="action_mute_mic">Mykistä mikrofoni</string>
+    <string name="action_unmute_mic">Poista mikrofonin mykistys</string>
+
+    <!-- Message alerts while the viewer is off screen. -->
+    <string name="channel_messages">Viestit</string>
+    <string name="channel_messages_desc">Uudet pikaviestit, kun Minibee ei ole näytöllä.</string>
+    <string name="notif_new_im">Uusi IM</string>
+
+    <!-- Store age gate. Shown only when Play or Amazon installed this build. -->
+    <string name="age_gate_checking">Tarkistetaan kaupan ikävaatimus</string>
+    <string name="age_gate_title">18 vuotta ja yli</string>
+    <string name="age_gate_under">Kaupan mukaan tämä tili on alle 18-vuotias. Kaupasta asennettu Minibee avautuu vain 18 vuotta täyttäneille.</string>
+    <string name="age_gate_verify">Google Playn on vahvistettava tämän tilin ikä, ennen kuin Minibee voi avautua.</string>
+    <string name="age_gate_not_shared">Tämä alue vaatii iän kaupasta, eikä tämä tili ole jakanut sitä.</string>
+    <string name="age_gate_unconfirmed">Kauppa ei ole vahvistanut, että tämä tili on täyttänyt 18 vuotta.</string>
+    <string name="age_gate_unreachable">Kauppa ei voinut vahvistaa tämän tilin ikää. Tarkista yhteys ja yritä uudelleen.</string>
+    <string name="age_gate_update_play">Google Play ei voinut vahvistaa tämän tilin ikää. Päivitä tai ota käyttöön Play Store ja Google Play -palvelut, ja yritä sitten uudelleen.</string>
+    <string name="age_gate_update_app">Tämä Minibeen versio ei enää saa ikää Google Playsta. Päivitä Minibee Play Storesta.</string>
+    <string name="age_gate_close">Sulje</string>
+    <string name="age_gate_try_again">Yritä uudelleen</string>
+    <string name="age_gate_open_store">Avaa Play Store</string>
+</resources>

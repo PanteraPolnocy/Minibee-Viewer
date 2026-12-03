@@ -205,12 +205,16 @@ test('numbers follow the UI language; dates follow the device in English only', 
   assert.equal(BeeI18n.formatNumber('nope'), 'nope');
 });
 
-test('Arabic lays the document out right to left; every other language stays left to right', async () => {
-  const { BeeI18n, html } = load({ en: EN, ar: { 'common.cancel': 'إلغاء' }, pl: PL });
+test('Arabic and Hebrew lay the document out right to left; every other language stays left to right', async () => {
+  const { BeeI18n, html } = load({ en: EN, ar: { 'common.cancel': 'إلغاء' }, he: { 'common.cancel': 'ביטול' }, pl: PL });
   assert.equal(await BeeI18n.load('ar'), 'ar');
   assert.equal(html.lang, 'ar');
   assert.equal(html.dir, 'rtl');
   assert.equal(BeeI18n.t('common.cancel'), 'إلغاء');
+  assert.equal(await BeeI18n.load('he'), 'he');
+  assert.equal(html.lang, 'he');
+  assert.equal(html.dir, 'rtl');
+  assert.equal(BeeI18n.t('common.cancel'), 'ביטול');
   assert.equal(await BeeI18n.load('pl'), 'pl');
   assert.equal(html.dir, 'ltr');
   assert.equal(await BeeI18n.load('en'), 'en');

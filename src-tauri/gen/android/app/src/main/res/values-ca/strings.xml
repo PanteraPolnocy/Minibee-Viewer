@@ -1,0 +1,34 @@
+<resources>
+    <!-- Keep-alive notification (ConnectionService). -->
+    <string name="channel_connection">Connexió</string>
+    <string name="channel_connection_desc">Manté Minibee connectat a Second Life.</string>
+    <string name="notif_connected">Es manté la connexió amb Second Life</string>
+    <plurals name="notif_unread_ims">
+        <item quantity="one">%d IM sense llegir</item>
+        <item quantity="many">%d d\'IM sense llegir</item>
+        <item quantity="other">%d IM sense llegir</item>
+    </plurals>
+    <string name="action_play_music">Reprodueix música</string>
+    <string name="action_stop_music">Atura la música</string>
+    <string name="action_mute_mic">Silencia el micròfon</string>
+    <string name="action_unmute_mic">Activa el micròfon</string>
+
+    <!-- Message alerts while the viewer is off screen. -->
+    <string name="channel_messages">Missatges</string>
+    <string name="channel_messages_desc">Missatges instantanis nous mentre Minibee no és a la pantalla.</string>
+    <string name="notif_new_im">IM nou</string>
+
+    <!-- Store age gate. Shown only when Play or Amazon installed this build. -->
+    <string name="age_gate_checking">S\'està comprovant el requisit d\'edat de la botiga</string>
+    <string name="age_gate_title">18 anys o més</string>
+    <string name="age_gate_under">La botiga diu que aquest compte és menor de 18 anys. Minibee de la botiga només s\'obre a partir dels 18 anys.</string>
+    <string name="age_gate_verify">Google Play ha de confirmar l\'edat d\'aquest compte abans que Minibee es pugui obrir.</string>
+    <string name="age_gate_not_shared">Aquesta regió requereix una edat de la botiga, i aquest compte no n\'ha compartit cap.</string>
+    <string name="age_gate_unconfirmed">La botiga no ha confirmat que aquest compte tingui 18 anys o més.</string>
+    <string name="age_gate_unreachable">La botiga no ha pogut confirmar l\'edat d\'aquest compte. Comprova la connexió i torna-ho a provar.</string>
+    <string name="age_gate_update_play">Google Play no ha pogut confirmar l\'edat d\'aquest compte. Actualitza o activa Play Store i els serveis de Google Play, i torna-ho a provar.</string>
+    <string name="age_gate_update_app">Aquesta versió de Minibee ja no pot obtenir l\'edat de Google Play. Actualitza Minibee des de Play Store.</string>
+    <string name="age_gate_close">Tanca</string>
+    <string name="age_gate_try_again">Torna-ho a provar</string>
+    <string name="age_gate_open_store">Obre Play Store</string>
+</resources>

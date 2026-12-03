@@ -6917,7 +6917,7 @@ button.profile-uuid--menu:focus-visible {
   .chat-radar-toggle { display: none !important; }
 }
 
-/* Arabic. dir=rtl on the document reverses flex rows, so the sidebar, the
+/* Arabic and Hebrew. dir=rtl on the document reverses flex rows, so the sidebar, the
    top bar and the IM list change ends on their own. What follows is the
    part flex does not do.
 

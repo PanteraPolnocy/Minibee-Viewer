@@ -1,0 +1,32 @@
+<resources>
+    <!-- Keep-alive notification (ConnectionService). -->
+    <string name="channel_connection">Kết nối</string>
+    <string name="channel_connection_desc">Giữ Minibee kết nối với Second Life.</string>
+    <string name="notif_connected">Vẫn kết nối với Second Life</string>
+    <plurals name="notif_unread_ims">
+        <item quantity="other">%d IM chưa đọc</item>
+    </plurals>
+    <string name="action_play_music">Phát nhạc</string>
+    <string name="action_stop_music">Dừng nhạc</string>
+    <string name="action_mute_mic">Tắt micrô</string>
+    <string name="action_unmute_mic">Bật micrô</string>
+
+    <!-- Message alerts while the viewer is off screen. -->
+    <string name="channel_messages">Tin nhắn</string>
+    <string name="channel_messages_desc">IM mới khi Minibee không ở trên màn hình.</string>
+    <string name="notif_new_im">IM mới</string>
+
+    <!-- Store age gate. Shown only when Play or Amazon installed this build. -->
+    <string name="age_gate_checking">Đang kiểm tra yêu cầu độ tuổi của cửa hàng</string>
+    <string name="age_gate_title">Từ 18 tuổi trở lên</string>
+    <string name="age_gate_under">Cửa hàng cho biết tài khoản này dưới 18 tuổi. Minibee từ cửa hàng chỉ mở cho người từ 18 tuổi trở lên.</string>
+    <string name="age_gate_verify">Google Play cần xác nhận tuổi của tài khoản này trước khi Minibee có thể mở.</string>
+    <string name="age_gate_not_shared">Khu vực này yêu cầu tuổi từ cửa hàng, và tài khoản này chưa chia sẻ tuổi.</string>
+    <string name="age_gate_unconfirmed">Cửa hàng chưa xác nhận tài khoản này từ 18 tuổi trở lên.</string>
+    <string name="age_gate_unreachable">Cửa hàng không xác nhận được tuổi của tài khoản này. Kiểm tra kết nối rồi thử lại.</string>
+    <string name="age_gate_update_play">Google Play không xác nhận được tuổi của tài khoản này. Cập nhật hoặc bật Play Store và dịch vụ Google Play, rồi thử lại.</string>
+    <string name="age_gate_update_app">Phiên bản Minibee này không còn lấy được tuổi từ Google Play. Hãy cập nhật Minibee từ Play Store.</string>
+    <string name="age_gate_close">Đóng</string>
+    <string name="age_gate_try_again">Thử lại</string>
+    <string name="age_gate_open_store">Mở Play Store</string>
+</resources>

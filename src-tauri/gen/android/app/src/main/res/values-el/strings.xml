@@ -1,0 +1,33 @@
+<resources>
+    <!-- Keep-alive notification (ConnectionService). -->
+    <string name="channel_connection">Σύνδεση</string>
+    <string name="channel_connection_desc">Κρατά το Minibee συνδεδεμένο στο Second Life.</string>
+    <string name="notif_connected">Παραμένει σε σύνδεση με το Second Life</string>
+    <plurals name="notif_unread_ims">
+        <item quantity="one">%d αδιάβαστο IM</item>
+        <item quantity="other">%d αδιάβαστα IM</item>
+    </plurals>
+    <string name="action_play_music">Αναπαραγωγή μουσικής</string>
+    <string name="action_stop_music">Διακοπή μουσικής</string>
+    <string name="action_mute_mic">Σίγαση μικροφώνου</string>
+    <string name="action_unmute_mic">Άρση σίγασης μικροφώνου</string>
+
+    <!-- Message alerts while the viewer is off screen. -->
+    <string name="channel_messages">Μηνύματα</string>
+    <string name="channel_messages_desc">Νέα IM όσο το Minibee δεν είναι στην οθόνη.</string>
+    <string name="notif_new_im">Νέο IM</string>
+
+    <!-- Store age gate. Shown only when Play or Amazon installed this build. -->
+    <string name="age_gate_checking">Έλεγχος της απαίτησης ηλικίας του καταστήματος</string>
+    <string name="age_gate_title">18 ετών και άνω</string>
+    <string name="age_gate_under">Το κατάστημα λέει ότι αυτός ο λογαριασμός είναι κάτω των 18. Το Minibee από το κατάστημα ανοίγει μόνο για 18 ετών και άνω.</string>
+    <string name="age_gate_verify">Το Google Play πρέπει να επιβεβαιώσει την ηλικία αυτού του λογαριασμού πριν ανοίξει το Minibee.</string>
+    <string name="age_gate_not_shared">Αυτή η περιοχή απαιτεί ηλικία από το κατάστημα, και αυτός ο λογαριασμός δεν έχει κοινοποιήσει μία.</string>
+    <string name="age_gate_unconfirmed">Το κατάστημα δεν έχει επιβεβαιώσει ότι αυτός ο λογαριασμός είναι 18 ετών ή άνω.</string>
+    <string name="age_gate_unreachable">Το κατάστημα δεν μπόρεσε να επιβεβαιώσει την ηλικία για αυτόν τον λογαριασμό. Έλεγξε τη σύνδεση και δοκίμασε ξανά.</string>
+    <string name="age_gate_update_play">Το Google Play δεν μπόρεσε να επιβεβαιώσει την ηλικία για αυτόν τον λογαριασμό. Ενημέρωσε ή ενεργοποίησε το Play Store και τις υπηρεσίες Google Play, και δοκίμασε ξανά.</string>
+    <string name="age_gate_update_app">Αυτή η έκδοση του Minibee δεν μπορεί πια να πάρει ηλικία από το Google Play. Ενημέρωσε το Minibee από το Play Store.</string>
+    <string name="age_gate_close">Κλείσιμο</string>
+    <string name="age_gate_try_again">Δοκίμασε ξανά</string>
+    <string name="age_gate_open_store">Άνοιγμα Play Store</string>
+</resources>
