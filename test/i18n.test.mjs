@@ -38,8 +38,12 @@ function load(files = { en: EN }) {
     document: { documentElement: html, querySelectorAll: () => [] },
     fetch: async (url) => {
       fetched.push(url);
-      const code = /lang\/(\w+)\.json$/.exec(url)[1];
-      const body = files[code];
+      // The whole tag, hyphens included (en-x-pirate, pt-BR, zh-Hans). No
+      // assert here: load() turns any error from fetch into its English
+      // fallback, so one would only be swallowed. A URL this cannot read
+      // answers 404 instead, and the test sees the wrong language.
+      const match = /lang\/([A-Za-z0-9-]+)\.json$/.exec(url);
+      const body = match ? files[match[1]] : undefined;
       if (body === undefined) return { ok: false, status: 404, json: async () => ({}) };
       if (body instanceof Error) throw body;
       return { ok: true, status: 200, json: async () => body };
@@ -203,6 +207,24 @@ test('numbers follow the UI language; dates follow the device in English only', 
   assert.equal(BeeI18n.formatNumber(1234567).replace(/ /g, ' '), '1 234 567');
   assert.equal(BeeI18n.dateLocale(), 'pl-PL');
   assert.equal(BeeI18n.formatNumber('nope'), 'nope');
+});
+
+// Pirate is the one tag with hyphens. Its file is asked for by the whole tag,
+// and its counted lines follow English plural rules (the tag is en-x-pirate,
+// so Intl reads it as English).
+test('a language with a hyphenated tag loads by its whole tag', async () => {
+  const PIRATE = {
+    'common.cancel': 'Belay that',
+    'im.members': { one: '{count} hand aboard', other: '{count} hands aboard' }
+  };
+  const { BeeI18n, html, fetched } = load({ en: EN, 'en-x-pirate': PIRATE });
+  assert.equal(await BeeI18n.load('en-x-pirate'), 'en-x-pirate');
+  assert.deepEqual(fetched, ['lang/en.json', 'lang/en-x-pirate.json']);
+  assert.equal(html.lang, 'en-x-pirate');
+  assert.equal(BeeI18n.t('common.cancel'), 'Belay that');
+  assert.equal(BeeI18n.t('im.members', { count: 1 }), '1 hand aboard');
+  assert.equal(BeeI18n.t('im.members', { count: 3 }), '3 hands aboard');
+  assert.equal(BeeI18n.formatNumber(1234567), '1,234,567');
 });
 
 test('Arabic and Hebrew lay the document out right to left; every other language stays left to right', async () => {
