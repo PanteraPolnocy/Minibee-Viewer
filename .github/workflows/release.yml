@@ -359,7 +359,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload APK and AAB to Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         if: github.event_name == 'release'
         with:
           files: |
@@ -458,7 +458,7 @@ jobs:
       # APK is scanned even when Google Play is the recommended Android install on the release page.
       - name: Upload release assets to VirusTotal
         id: vt
-        uses: crazy-max/ghaction-virustotal@936d8c5c00afe97d3d9a1af26d017cfdf26800a2 # v5.0.0
+        uses: crazy-max/ghaction-virustotal@f1336121fcf007c1be06694d681d6ed959ed2ac4 # v5.1.0
         with:
           vt_api_key: ${{ secrets.VIRUSTOTAL_API_KEY }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
