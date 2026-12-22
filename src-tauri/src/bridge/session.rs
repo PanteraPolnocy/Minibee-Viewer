@@ -3134,17 +3134,34 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             }
             let (object_name, unnamed) = name_or_stand_in(inst_text(&d, "ObjectName"), object_default_name);
             let message = inst_text(&d, "Message");
-            if !owner_id.is_empty() && !is_zero_uuid(&owner_id) {
-                actions.push(Action::ResolveNames(vec![owner_id.clone()]));
-            }
-            let owner_name = state.cached_name(&owner_id).unwrap_or("").to_string();
+            // A group that owns the object is named as a group: looked up
+            // among residents it has no name, and the card would wait for
+            // one for good.
+            let owner_is_group = d.get("OwnerIsGroup").and_then(|v| v.as_bool()).unwrap_or(false);
+            let has_owner = !owner_id.is_empty() && !is_zero_uuid(&owner_id);
+            let owner_name = if owner_is_group {
+                let name = group_name_of(state, &owner_id);
+                if name.is_empty() && has_owner {
+                    actions.push(Action::send(
+                        "UUIDGroupNameRequest",
+                        json!({ "UUIDNameBlock": [{ "ID": &owner_id }] }),
+                        false,
+                    ));
+                }
+                name
+            } else {
+                if has_owner {
+                    actions.push(Action::ResolveNames(vec![owner_id.clone()]));
+                }
+                state.cached_name(&owner_id).unwrap_or("").to_string()
+            };
             let silent = message.trim().is_empty();
             let mut payload = json!({
                 "kind": "interactive-prompt", "fromId": inst_str(&d, "ObjectID"),
                 "fromName": object_name, "text": message.clone(), "type": "script", "source": "script", "channel": 0,
                 "prompt": {
                     "type": "load-url", "objectName": object_name, "ownerId": owner_id,
-                    "ownerName": owner_name, "ownerIsGroup": d.get("OwnerIsGroup").and_then(|v| v.as_bool()).unwrap_or(false),
+                    "ownerName": owner_name, "ownerIsGroup": owner_is_group,
                     "message": message, "url": &url, "resolved": false, "response": "",
                 }
             });
@@ -7803,6 +7820,44 @@ mod tests {
         let ev = emit_of(&e, "event").unwrap();
         assert_eq!(ev["prompt"]["type"], "load-url");
         assert_eq!(ev["prompt"]["url"], "https://example.com");
+    }
+
+    #[test]
+    fn a_url_prompt_names_the_group_that_owns_the_object() {
+        let group = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+        let load_url = |owner: &str, is_group: bool| {
+            json!({
+                "name": "LoadURL",
+                "blocks": { "Data": [{
+                    "ObjectName": B64.encode(b"Sign\0"), "ObjectID": "d0000000-0000-0000-0000-000000000001",
+                    "OwnerID": owner, "OwnerIsGroup": is_group,
+                    "Message": B64.encode(b"Visit us\0"), "URL": B64.encode(b"https://example.com\0"),
+                }] }
+            })
+        };
+        // A group the user is in: its name is on the card, nothing is asked.
+        let mut st = me_state();
+        st.group_data.insert(group.into(), json!({ "id": group, "name": "Sign Makers" }));
+        let a = route(&mut st, &load_url(group, true));
+        let prompt = &emit_of(&a, "event").expect("card")["prompt"];
+        assert_eq!(prompt["ownerIsGroup"], true);
+        assert_eq!(prompt["ownerName"], "Sign Makers");
+        assert_eq!(a.len(), 1, "nothing to look up");
+        // Any other group: the grid is asked for the group's name, and the
+        // group is never looked up as a resident.
+        let mut st = me_state();
+        let a = route(&mut st, &load_url(group, true));
+        assert_eq!(emit_of(&a, "event").expect("card")["prompt"]["ownerName"], "");
+        assert!(!a.iter().any(|x| matches!(x, Action::ResolveNames(_))));
+        assert!(a.iter().any(|x| matches!(
+            x,
+            Action::Send { name, blocks, .. } if name == "UUIDGroupNameRequest" && blocks["UUIDNameBlock"][0]["ID"] == group
+        )));
+        // A resident who owns it is looked up as one.
+        let a = route(&mut st, &load_url(OTHER, false));
+        assert_eq!(emit_of(&a, "event").expect("card")["prompt"]["ownerIsGroup"], false);
+        assert!(a.iter().any(|x| matches!(x, Action::ResolveNames(ids) if ids.len() == 1 && ids[0] == OTHER)));
+        assert!(!a.iter().any(|x| matches!(x, Action::Send { .. })));
     }
 
     #[test]
