@@ -706,10 +706,8 @@ fn object_id_fits_request(id: &str) -> bool {
     crate::bridge::inventory::is_uuid(id) && !crate::bridge::inventory::is_zero_uuid(id)
 }
 
-/// RemoteParcelRequest: turn a region location into a parcel id, then fire off a
-/// ParcelInfoRequest so a `parcel-info` event follows (the about-land flow).
-#[tauri::command]
 /// Extra detail for one object, gathered only when the user opens the detail view.
+#[tauri::command]
 pub async fn sl_object_extra(state: State<'_, Arc<AppState>>, object_id: String) -> Cmd {
     let session = state.active().ok_or_else(no_active_session)?;
     if !object_id_fits_request(&object_id) {
@@ -789,6 +787,44 @@ pub async fn sl_object_extra(state: State<'_, Arc<AppState>>, object_id: String)
     Ok(out)
 }
 
+/// The body of a RemoteParcelRequest: a place in a region. A landmark knows
+/// its region only by id; everything else names it by grid position, which
+/// goes out as the region's handle - a 64-bit value, so as LLSD binary (a
+/// 32-bit <integer> would overflow). A nil region id is none at all; one that
+/// is no id is refused, for the body is assembled as text.
+fn remote_parcel_body(grid_x: i64, grid_y: i64, pos: [f64; 3], region_id: Option<&str>) -> Result<String, String> {
+    use crate::bridge::inventory::{is_uuid, is_zero_uuid};
+    let region = match region_id.map(str::trim).filter(|r| !is_zero_uuid(r)) {
+        Some(id) if is_uuid(id) => format!("<key>region_id</key><uuid>{id}</uuid>"),
+        Some(_) => return Err(ui_err("err.invalidRegionId", json!({}))),
+        None => {
+            // A region's corner in metres fills one half of the handle, so a
+            // position is held to what fits there.
+            let metres = |grid: i64| (grid.clamp(0, 0x00FF_FFFF) as u64) * 256;
+            let handle = (metres(grid_x) << 32) | metres(grid_y);
+            let handle_b64 = base64::engine::general_purpose::STANDARD.encode(handle.to_be_bytes());
+            format!("<key>region_handle</key><binary encoding=\"base64\">{handle_b64}</binary>")
+        }
+    };
+    let [x, y, z] = pos;
+    Ok(format!(
+        "<?xml version=\"1.0\"?><llsd><map><key>location</key><array><real>{x}</real><real>{y}</real><real>{z}</real></array>{region}</map></llsd>"
+    ))
+}
+
+/// What the page is told of a RemoteParcelRequest's answer: the parcel at the
+/// place, or that none was named. The nil id is no parcel - nothing can be
+/// asked about it.
+fn remote_parcel_answer(answer: &Value) -> Value {
+    use crate::bridge::inventory::{is_uuid, is_zero_uuid};
+    match answer.get("parcel_id").and_then(|v| v.as_str()).filter(|id| is_uuid(id) && !is_zero_uuid(id)) {
+        Some(parcel_id) => json!({ "ok": true, "parcelId": parcel_id }),
+        None => json!({ "ok": false }),
+    }
+}
+
+/// RemoteParcelRequest: the id of the parcel at a place in a region. What that
+/// parcel is called is another question, which the caller asks by the id.
 #[tauri::command]
 pub async fn sl_remote_parcel(
     state: State<'_, Arc<AppState>>,
@@ -803,42 +839,11 @@ pub async fn sl_remote_parcel(
     let cap = session.cap("RemoteParcelRequest").ok_or_else(|| {
         ui_err("err.remoteParcelCapUnavailable", json!({}))
     })?;
-    // A landmark knows its region only by id; everything else names it by grid
-    // position. region_handle is a 64-bit value, so it goes out as LLSD binary;
-    // a 32-bit <integer> would overflow.
-    let region = match region_id.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
-        Some(id) if crate::bridge::inventory::is_uuid(id) => format!("<key>region_id</key><uuid>{id}</uuid>"),
-        Some(_) => return Err(ui_err("err.invalidRegionId", json!({}))),
-        None => {
-            let handle: u64 = ((grid_x.max(0) as u64) * 256 << 32) | ((grid_y.max(0) as u64) * 256);
-            let handle_b64 = base64::engine::general_purpose::STANDARD.encode(handle.to_be_bytes());
-            format!("<key>region_handle</key><binary encoding=\"base64\">{handle_b64}</binary>")
-        }
-    };
-    let body = format!(
-        "<?xml version=\"1.0\"?><llsd><map><key>location</key><array><real>{x}</real><real>{y}</real><real>{z}</real></array>{region}</map></llsd>"
-    );
+    let body = remote_parcel_body(grid_x, grid_y, [x, y, z], region_id.as_deref())?;
     let (pin, _) = proxy::simhost_pin(&cap, "").await;
     let ex = proxy::exchange(&state.ua, "POST", &cap, &body, "application/llsd+xml", &[], pin, Duration::from_secs(30), true).await?;
     let parsed = codec::llsd::parse(&ex.body, &ex.content_type).unwrap_or(Value::Null);
-    let parcel_id = parsed
-        .get("parcel_id")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    if parcel_id.is_empty() {
-        return Ok(json!({ "ok": false }));
-    }
-    if let Some((agent, sess)) = session.agent_ids() {
-        session
-            .send_encoded(
-                "ParcelInfoRequest",
-                &json!({ "AgentData": [{ "AgentID": agent, "SessionID": sess }], "Data": [{ "ParcelID": parcel_id }] }),
-                true,
-            )
-            .await;
-    }
-    Ok(json!({ "ok": true, "parcelId": parcel_id }))
+    Ok(remote_parcel_answer(&parsed))
 }
 
 fn cap_str(v: &Value, keys: &[&str]) -> String {
@@ -1064,6 +1069,7 @@ pub fn emit_caps_status(app: &AppHandle, caps: Option<&std::collections::HashMap
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::engine::general_purpose::STANDARD as B64;
 
     #[test]
     fn an_object_id_is_a_uuid_or_refused() {
@@ -1077,6 +1083,84 @@ mod tests {
             "</uuid><key>verb</key><string>x</string>",
         ] {
             assert!(!object_id_fits_request(bad), "{bad}");
+        }
+    }
+
+    const PLACE: &str = "<?xml version=\"1.0\"?><llsd><map><key>location</key><array><real>12.5</real><real>200</real><real>25</real></array>";
+
+    #[test]
+    fn a_place_is_named_by_the_region_id_a_landmark_gives() {
+        let body = remote_parcel_body(1000, 1001, [12.5, 200.0, 25.0], Some(" aa000000-0000-0000-0000-000000000001 ")).unwrap();
+        assert_eq!(body, format!("{PLACE}<key>region_id</key><uuid>aa000000-0000-0000-0000-000000000001</uuid></map></llsd>"));
+        // What the grid reads back is a place and a region id.
+        let back = codec::llsd::parse(&body, "application/llsd+xml").unwrap();
+        assert_eq!(back["location"], json!([12.5, 200.0, 25.0]));
+        assert_eq!(back["region_id"], "aa000000-0000-0000-0000-000000000001");
+        assert!(back.get("region_handle").is_none());
+    }
+
+    #[test]
+    fn a_place_without_a_region_id_is_named_by_the_regions_handle() {
+        // Region 1000, 1001: its corner lies at 256000, 256256 metres, the
+        // first in the upper half of the handle, most significant byte first.
+        let by_handle = format!("{PLACE}<key>region_handle</key><binary encoding=\"base64\">AAPoAAAD6QA=</binary></map></llsd>");
+        for none in [None, Some(""), Some("  "), Some("00000000-0000-0000-0000-000000000000")] {
+            let body = remote_parcel_body(1000, 1001, [12.5, 200.0, 25.0], none).unwrap();
+            assert_eq!(body, by_handle, "{none:?}");
+        }
+        assert_eq!(
+            B64.decode("AAPoAAAD6QA=").unwrap(),
+            [0x00, 0x03, 0xE8, 0x00, 0x00, 0x03, 0xE9, 0x00],
+            "256000 and 256256 in four bytes each"
+        );
+    }
+
+    #[test]
+    fn a_grid_position_outside_any_grid_is_held_to_its_edges() {
+        let handle = |x: i64, y: i64| {
+            let body = remote_parcel_body(x, y, [1.0, 2.0, 3.0], None).unwrap();
+            let b64 = body.split("<binary encoding=\"base64\">").nth(1).unwrap().split("</binary>").next().unwrap().to_string();
+            u64::from_be_bytes(B64.decode(b64).unwrap().try_into().unwrap())
+        };
+        assert_eq!(handle(-5, -1), 0);
+        assert_eq!(handle(0x00FF_FFFF, 1), 0xFFFF_FF00_0000_0100);
+        // Past the last region the metres would spill out of their half.
+        assert_eq!(handle(0x0100_0000, 0x0100_0000), 0xFFFF_FF00_FFFF_FF00);
+        assert_eq!(handle(i64::MAX, i64::MIN), 0xFFFF_FF00_0000_0000);
+    }
+
+    #[test]
+    fn a_region_id_that_is_no_id_is_refused() {
+        for bad in [
+            "not-an-id",
+            "aa000000-0000-0000-0000-000000000001</uuid><key>x</key><uuid>",
+            "aa000000-0000-0000-0000-00000000000",
+        ] {
+            assert_eq!(
+                remote_parcel_body(1000, 1001, [1.0, 2.0, 3.0], Some(bad)),
+                Err(ui_err("err.invalidRegionId", json!({}))),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_place_lookup_names_a_parcel_only_by_a_real_id() {
+        let named = json!({ "parcel_id": "AA000000-0000-0000-0000-000000000009" });
+        assert_eq!(
+            remote_parcel_answer(&named),
+            json!({ "ok": true, "parcelId": "AA000000-0000-0000-0000-000000000009" })
+        );
+        for none in [
+            json!({ "parcel_id": "00000000-0000-0000-0000-000000000000" }),
+            json!({ "parcel_id": "" }),
+            json!({ "parcel_id": "not-an-id" }),
+            json!({ "parcel_id": 7 }),
+            json!({ "parcel": "AA000000-0000-0000-0000-000000000009" }),
+            json!({}),
+            Value::Null,
+        ] {
+            assert_eq!(remote_parcel_answer(&none), json!({ "ok": false }), "{none}");
         }
     }
 

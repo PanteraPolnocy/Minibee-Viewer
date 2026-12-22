@@ -651,8 +651,8 @@ const BeeSLBridge = (function () {
   // leaves out. The core knows which parcel that is and asks the region by
   // its number; the answer is another `parcel` event with both in it.
   function requestParcelDwell() { return invoke('sl_request_parcel_dwell'); }
-  // RemoteParcelRequest: map (region grid, local pos) -> parcel UUID, then fire
-  // a ParcelInfoRequest (a `parcel-info` event follows).
+  // RemoteParcelRequest: map (region grid, local pos) -> parcel UUID. What the
+  // parcel is called is asked by that id (fetchParcelInfo).
   // The region goes by grid position, or by id when that's all a landmark knows.
   function remoteParcel(gridX, gridY, x, y, z, regionId?) {
     return invoke('sl_remote_parcel', {
