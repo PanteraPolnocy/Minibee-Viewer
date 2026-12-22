@@ -1,0 +1,102 @@
+name: Android start check
+
+# Starts an APK on an emulator and says whether it stays up.
+#
+# A build cannot tell that a library needs a newer Android than minSdk
+# promises: the code compiles, and the app closes the moment it is opened on
+# the older system. No phone here runs Android 7, so an emulator does.
+#
+# Manual run only (Actions -> this workflow -> Run workflow), on the APK of a
+# release or of a manual Android run of the Main Code Builder. Nothing is built
+# or published; the screenshot and the device log are artifacts of the run.
+#
+# The emulator action is pinned to a commit, as the actions from outside
+# GitHub are in the Main Code Builder.
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk:
+        description: Release tag (0.15.2), or the number of a manual Android build run
+        type: string
+        required: true
+      android:
+        description: Android of the emulator, as an API level (25 is 7.1, Fire OS 6)
+        type: choice
+        required: true
+        default: '25'
+        options:
+          - '24'
+          - '25'
+          - '28'
+          - '30'
+          - '34'
+          - '36'
+
+permissions: {}
+
+jobs:
+  start:
+    name: Start on Android API ${{ inputs.android }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # What was typed is only ever read as data: it reaches the shell through
+      # the environment, and anything but a tag or a run number is refused.
+      - name: Fetch the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.apk }}
+        run: |
+          set -euo pipefail
+          if [[ "$SOURCE" =~ ^[0-9]{6,}$ ]]; then
+            gh run download "$SOURCE" --repo "$GITHUB_REPOSITORY" --name MiniBee-Viewer-Android-AAB --dir apk
+          elif [[ "$SOURCE" =~ ^v?[0-9]+(\.[0-9]+){1,3}$ ]]; then
+            gh release download "$SOURCE" --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir apk
+          else
+            echo "::error title=Android start check::Give a release tag such as 0.15.2, or the number of a manual Android build run."
+            exit 1
+          fi
+          apk="$(find apk -type f -name '*.apk' -print -quit)"
+          if [ -z "$apk" ]; then
+            echo "::error title=Android start check::No APK came with that release or run."
+            exit 1
+          fi
+          echo "APK_PATH=$apk" >> "$GITHUB_ENV"
+
+      # Without this the emulator has no hardware virtualisation on a hosted
+      # runner and takes longer to boot than the job may run.
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Start it on the emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ inputs.android }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          ram-size: 3072M
+          script: node scripts/android-start-check.mjs "$APK_PATH" --out start-check
+
+      - name: Keep the screenshot and the device log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: MiniBee-Viewer-Android-start-check
+          path: start-check
+          if-no-files-found: ignore
