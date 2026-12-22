@@ -1,7 +1,8 @@
-// Tests for two behaviours of src/js/voice/voice.ts (BeeVoice) that live in
-// timing rather than in any one function: an automatic connection attempt
-// that fails is made again, further and further apart, until voice is up;
-// and a muted microphone is let go after a moment and opened again on unmute.
+// Tests for behaviours of src/js/voice/voice.ts (BeeVoice) that live in
+// timing and in what follows what, rather than in any one function: an
+// automatic connection attempt that fails is made again, further and further
+// apart, until voice is up; a muted microphone is let go after a moment and
+// opened again on unmute; and a call that ends takes its microphone with it.
 // The module runs against stand-ins for WebRTC, Web Audio and the core, with
 // a clock the test turns by hand.
 
@@ -17,7 +18,9 @@ function boot(options = {}) {
   let now = 0;
   let ids = 0;
   const timers = new Map();
-  const later = (fn, ms, every) => { ids += 1; timers.set(ids, { at: now + (ms || 0), fn, every: every || 0 }); return ids; };
+  const later = (fn, ms, every) => { ids += 1; timers.set(ids, { at: now + (ms || 0), fn, every: every || 0, ms: ms || 0 }); return ids; };
+  // The lengths of the one-off waits that are still to come.
+  const waits = () => Array.from(timers.values()).filter((timer) => !timer.every).map((timer) => timer.ms);
   async function advance(ms) {
     const end = now + ms;
     for (;;) {
@@ -92,6 +95,7 @@ function boot(options = {}) {
       invoked.push(cmd);
       if (cmd === 'sl_voice_stun') return Promise.resolve({ servers: [] });
       if (cmd === 'sl_voice_provision') return provision.answer();
+      if (options.core && options.core[cmd]) return options.core[cmd]();
       return Promise.resolve({});
     }
   };
@@ -139,7 +143,7 @@ function boot(options = {}) {
     BeeState: {
       on: stateBus.on,
       gridOnline: () => true,
-      get: () => ({ connected: true, agent: { id: '11111111-1111-1111-1111-111111111111' }, position: { x: 128, y: 128, z: 25 }, region: {} })
+      get: () => Object.assign({ connected: true, agent: { id: '11111111-1111-1111-1111-111111111111' }, position: { x: 128, y: 128, z: 25 }, region: {} }, options.state || {})
     },
     BeeSettings: {
       get: (key) => settings[key],
@@ -173,7 +177,7 @@ function boot(options = {}) {
     await flush();
     return peer;
   }
-  return { BeeVoice, advance, attempts, login, comeUp, peers, microphones, provision, transport, settings, toasts,
+  return { BeeVoice, advance, waits, attempts, login, comeUp, peers, microphones, provision, transport, settings, toasts,
     setSetting: (key, value) => { settings[key] = value; settingListeners.forEach((fn) => fn(key, value)); } };
 }
 
@@ -333,4 +337,142 @@ test('the setting keeps a muted microphone open, and lets it go when switched on
   await v.advance(1000);
   assert.equal(mic.readyState, 'ended');
   assert.equal(peer.sender.track, placeholder);
+});
+
+test('a call that ends lets the microphone go, and nearby voice comes back muted', async () => {
+  const v = boot({
+    provision: () => Promise.resolve({ viewerSession: 'vs', sdp: 'v=0', parcelLocalId: null }),
+    core: {
+      sl_voice_call_request: () => Promise.resolve({ channelUri: 'sip:call', credentials: 'secret' }),
+      sl_voice_call_provision: () => Promise.resolve({ viewerSession: 'call-vs', sdp: 'v=0' })
+    }
+  });
+  const states = [];
+  v.transport.on('voice-state', (s) => states.push(s));
+  await v.login();
+  await v.comeUp();
+
+  await v.BeeVoice.startCall('aaaaaaaa-0000-0000-0000-00000000000a', 'A call');
+  const call = await v.comeUp();
+  assert.equal(v.peers.length, 2, 'the call has a connection of its own');
+  v.BeeVoice.toggleMute(); // live, in the call
+  await flush();
+  assert.equal(v.microphones.length, 1);
+  const mic = v.microphones[0].getTracks()[0];
+  const spoken = call.sender.track;
+  assert.equal(mic.readyState, 'live');
+  assert.equal(spoken.enabled, true, 'the call carries the microphone');
+
+  v.BeeVoice.endCall();
+  await flush();
+  assert.equal(mic.readyState, 'ended', 'the microphone is closed with the call');
+  assert.equal(states[states.length - 1].muted, true, 'and shown as muted');
+
+  // Nearby voice comes back on its own; it does not speak until asked to.
+  assert.equal(v.peers.length, 3, 'nearby voice connects again');
+  const nearby = await v.comeUp();
+  assert.equal(v.BeeVoice.isConnected(), true);
+  const placeholder = nearby.sender.track;
+  assert.notEqual(placeholder, spoken, 'the uplink is a silent placeholder, not the microphone of the call');
+  assert.equal(v.microphones.length, 1, 'no microphone until the next unmute');
+
+  v.BeeVoice.toggleMute(); // live, nearby
+  await flush();
+  assert.equal(v.microphones.length, 2, 'opened anew');
+  assert.notEqual(nearby.sender.track, placeholder, 'and this time the session carries it');
+  assert.equal(nearby.sender.track.enabled, true);
+  assert.equal(states[states.length - 1].muted, false);
+});
+
+const CALL = {
+  sl_voice_call_request: () => Promise.resolve({ channelUri: 'sip:call', credentials: 'secret' }),
+  sl_voice_call_provision: () => Promise.resolve({ viewerSession: 'call-vs', sdp: 'v=0' })
+};
+
+test('a call made with nearby voice off ends muted, and the page is told so', async () => {
+  const v = boot({ settings: { voiceEnabled: false }, core: CALL });
+  const states = [];
+  v.transport.on('voice-state', (s) => states.push(s));
+  await v.login();
+  assert.equal(v.peers.length, 0, 'nearby voice is off');
+
+  await v.BeeVoice.startCall('aaaaaaaa-0000-0000-0000-00000000000a', 'A call');
+  await v.comeUp();
+  v.BeeVoice.toggleMute();
+  await flush();
+  assert.equal(states[states.length - 1].muted, false);
+  const told = states.length;
+
+  v.BeeVoice.endCall();
+  await flush();
+  assert.equal(v.peers.length, 1, 'and it stays off');
+  assert.equal(v.microphones[0].getTracks()[0].readyState, 'ended');
+  assert.equal(states.length, told + 1, 'one word to the page');
+  assert.deepEqual([states[told].state, states[told].muted], ['off', true]);
+});
+
+test('after a call, a listening post across the border carries silence', async () => {
+  const v = boot({
+    provision: () => Promise.resolve({ viewerSession: 'vs', sdp: 'v=0', parcelLocalId: null }),
+    core: Object.assign({
+      sl_voice_neighbours: () => Promise.resolve({ neighbours: [{ key: 'east', gridX: 1001, gridY: 1000 }] })
+    }, CALL),
+    // Six metres from the eastern border: within earshot of the next region.
+    state: { region: { gridX: 1000, gridY: 1000 }, position: { x: 250, y: 128, z: 25 } }
+  });
+  await v.login();
+  await v.comeUp();
+  await flush();
+  assert.equal(v.peers.length, 2, 'the region and its neighbour');
+
+  await v.BeeVoice.startCall('aaaaaaaa-0000-0000-0000-00000000000a', 'A call');
+  const call = await v.comeUp();
+  v.BeeVoice.toggleMute(); // live, in the call
+  await flush();
+  const spoken = call.sender.track;
+  assert.equal(v.microphones.length, 1);
+  assert.notEqual(spoken.label, undefined);
+
+  v.BeeVoice.endCall();
+  await flush();
+  const nearby = await v.comeUp();
+  await flush();
+  const post = v.peers[v.peers.length - 1];
+  assert.notEqual(post, nearby, 'the neighbour is listened to again');
+  assert.notEqual(post.sender.track, spoken, 'without the microphone of the call');
+  assert.equal(post.sender.track, nearby.sender.track, 'on the same silent placeholder as the region itself');
+});
+
+test('leaving voice closes the microphone at once and leaves nothing waiting for it', async () => {
+  const v = boot({ provision: () => Promise.resolve({ viewerSession: 'vs', sdp: 'v=0', parcelLocalId: null }) });
+  const states = [];
+  v.transport.on('voice-state', (s) => states.push(s));
+  await v.login();
+  await v.comeUp();
+  v.BeeVoice.toggleMute(); // live
+  await flush();
+  const mic = v.microphones[0].getTracks()[0];
+  v.BeeVoice.toggleMute(); // muted: the microphone is to be let go in a moment
+  await flush();
+  assert.equal(mic.readyState, 'live');
+  assert.ok(v.waits().includes(1000), 'the moment is being waited for');
+
+  v.BeeVoice.leave();
+  await flush();
+  assert.equal(mic.readyState, 'ended');
+  assert.ok(!v.waits().includes(1000), 'and that wait is over');
+  assert.deepEqual([states[states.length - 1].state, states[states.length - 1].muted], ['off', true]);
+
+  // Left while live: closed all the same, and shown as muted.
+  v.BeeVoice.join();
+  await flush();
+  await v.comeUp();
+  v.BeeVoice.toggleMute();
+  await flush();
+  const second = v.microphones[1].getTracks()[0];
+  assert.equal(second.readyState, 'live');
+  v.BeeVoice.leave();
+  await flush();
+  assert.equal(second.readyState, 'ended');
+  assert.equal(states[states.length - 1].muted, true);
 });

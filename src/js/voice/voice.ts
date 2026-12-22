@@ -225,7 +225,6 @@ const BeeVoice = (function () {
   // started with (the voice server expects the uplink to keep coming) and
   // the capture chain is closed. The next unmute opens the microphone anew.
   function dropMic() {
-    cancelMicRelease();
     const silent = silentPlaceholderTrack();
     const swap = function (sender) {
       if (sender) sender.replaceTrack(silent).catch(function () {});
@@ -233,6 +232,13 @@ const BeeVoice = (function () {
     swap(micSender);
     neighbourSessions.forEach(function (ns) { swap(ns.sender); });
     if (callSession) swap(callSession.sender);
+    closeMic();
+  }
+
+  // Close the capture chain, for when no sender is left to hand a
+  // placeholder to.
+  function closeMic() {
+    cancelMicRelease();
     if (micCtx) { try { micCtx.close(); } catch (_e) {} micCtx = null; }
     micGain = null;
     sentTrack = null;
@@ -721,7 +727,6 @@ const BeeVoice = (function () {
     if (posTimer) { clearInterval(posTimer); posTimer = null; }
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
-    cancelMicRelease();
     pendingIce = [];
     iceDone = false;
     iceDoneSent = false;
@@ -738,10 +743,7 @@ const BeeVoice = (function () {
     micSender = null;
     if (silentCtx) { try { silentCtx.close(); } catch (_e) {} silentCtx = null; }
     silentTrack = null;
-    if (micCtx) { try { micCtx.close(); } catch (_e) {} micCtx = null; }
-    micGain = null;
-    sentTrack = null;
-    stopTracks();
+    closeMic();
     micMuted = true;
     dataLogged = 0;
     parcelChannelId = null;
@@ -1192,8 +1194,14 @@ const BeeVoice = (function () {
         BeeState.closeImSession(cs.sessionId);
       }
     }
+    // The call had the microphone and nothing has it now. Left open it stays
+    // in use as far as the system can tell; left live, it would speak into
+    // the next session that is given the track.
+    closeMic();
+    micMuted = true;
     vlog('call: ended' + (reason ? ' (' + reason + ')' : ''));
     if (reason) BeeUtils.showToast(reason, 'warning');
+    emitState();
     emitCallState();
     // Nearby voice comes back after the call - both when it was on before,
     // and whenever the preference is on (the same rule the login auto-join
