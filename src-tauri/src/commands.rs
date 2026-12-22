@@ -685,6 +685,78 @@ fn parse_chat_channel(msg: &str, default_ch: i64) -> (String, i64) {
     (msg.to_string(), default_ch)
 }
 
+/// The longest text one chat line or instant message carries, in bytes. The
+/// NUL that ends it on the wire is not counted.
+const MAX_MESSAGE_BYTES: usize = 1023;
+
+/// The front of `text` that fits in `max` bytes and ends between two
+/// characters.
+fn front_within(text: &str, max: usize) -> &str {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// `text` as the pieces it is sent in, none longer than `max` bytes. A piece
+/// ends in front of a space where it can and between two characters where it
+/// cannot, never inside one; put end to end the pieces are the text again.
+/// An empty text is one empty piece: a message with nothing in it is still a
+/// message.
+fn message_pieces(text: &str, max: usize) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let mut rest = text;
+    while rest.len() > max {
+        let bytes = rest.as_bytes();
+        let cut = match (1..=max).rev().find(|&i| bytes[i] == b' ') {
+            Some(at_space) => at_space,
+            None => match front_within(rest, max).len() {
+                // A limit narrower than one character: that one goes out whole.
+                0 => rest.chars().next().map_or(rest.len(), char::len_utf8),
+                between => between,
+            },
+        };
+        let (piece, tail) = rest.split_at(cut);
+        pieces.push(piece);
+        rest = tail;
+    }
+    if !rest.is_empty() || pieces.is_empty() {
+        pieces.push(rest);
+    }
+    pieces
+}
+
+/// What goes out for one line of nearby chat, message by message: a line
+/// longer than one message holds is said in several.
+fn chat_messages(agent: &str, sess: &str, text: &str, channel: i64, chat_type: i64) -> Vec<(&'static str, Value)> {
+    message_pieces(text, MAX_MESSAGE_BYTES)
+        .into_iter()
+        .map(|piece| {
+            (
+                "ChatFromViewer",
+                json!({
+                    "AgentData": [{ "AgentID": agent, "SessionID": sess }],
+                    "ChatData": [{ "Message": vstr(piece), "Type": chat_type, "Channel": channel }],
+                }),
+            )
+        })
+        .collect()
+}
+
+/// The texts one instant message goes out as. A line of conversation - to a
+/// resident, or into a group or conference session - is sent in pieces when
+/// it is longer than one message holds. Anything else is one message, and
+/// what does not fit in it is left off.
+fn im_texts(dialog: i64, text: &str) -> Vec<&str> {
+    const IM_NOTHING_SPECIAL: i64 = 0;
+    const IM_SESSION_SEND: i64 = 17;
+    match dialog {
+        IM_NOTHING_SPECIAL | IM_SESSION_SEND => message_pieces(text, MAX_MESSAGE_BYTES),
+        _ => vec![front_within(text, MAX_MESSAGE_BYTES)],
+    }
+}
+
 /// Build a region handle from grid indices (X in the high 32 bits, both in metres).
 fn region_handle(grid_x: i64, grid_y: i64) -> u64 {
     ((grid_x.max(0) as u64 * 256) << 32) | (grid_y.max(0) as u64 * 256)
@@ -699,15 +771,9 @@ pub async fn sl_chat_send(
 ) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
     let (text, ch) = parse_chat_channel(&message, channel.unwrap_or(0));
-    s.send_encoded(
-        "ChatFromViewer",
-        &json!({
-            "AgentData": [{ "AgentID": agent, "SessionID": sess }],
-            "ChatData": [{ "Message": vstr(&text), "Type": chat_type.unwrap_or(1), "Channel": ch }],
-        }),
-        true,
-    )
-    .await;
+    for (name, body) in chat_messages(&agent, &sess, &text, ch, chat_type.unwrap_or(1)) {
+        s.send_encoded(name, &body, true).await;
+    }
     Ok(json!({ "ok": true }))
 }
 
@@ -726,26 +792,30 @@ pub async fn sl_im_send(
     let from_group = from_group.unwrap_or(false);
     let to_id = if to_id.is_empty() { ZERO_UUID.to_string() } else { to_id };
     // A plain message to a resident is a line of the private conversation
-    // with them: the core keeps count of those (see `chathistory::Threads`).
+    // with them: the core keeps count of those (see `chathistory::Threads`),
+    // one for each message the grid is handed, as the grid stores them.
     let to_resident = crate::bridge::inventory::is_uuid(&to_id) && !crate::bridge::inventory::is_zero_uuid(&to_id);
-    if dialog == 0 && !from_group && to_resident {
-        s.note_sent_im(&to_id, &text);
+    let in_private = dialog == 0 && !from_group && to_resident;
+    for piece in im_texts(dialog, &text) {
+        if in_private {
+            s.note_sent_im(&to_id, piece);
+        }
+        s.send_encoded(
+            "ImprovedInstantMessage",
+            &json!({
+                "AgentData": [{ "AgentID": agent, "SessionID": sess }],
+                "MessageBlock": [{
+                    "FromGroup": from_group,
+                    "ToAgentID": to_id,
+                    "ParentEstateID": 0, "RegionID": ZERO_UUID, "Position": [0.0, 0.0, 0.0],
+                    "Offline": 0, "Dialog": dialog, "ID": id, "Timestamp": 0,
+                    "FromAgentName": vstr(""), "Message": vstr(piece), "BinaryBucket": vstr(""),
+                }],
+            }),
+            true,
+        )
+        .await;
     }
-    s.send_encoded(
-        "ImprovedInstantMessage",
-        &json!({
-            "AgentData": [{ "AgentID": agent, "SessionID": sess }],
-            "MessageBlock": [{
-                "FromGroup": from_group,
-                "ToAgentID": to_id,
-                "ParentEstateID": 0, "RegionID": ZERO_UUID, "Position": [0.0, 0.0, 0.0],
-                "Offline": 0, "Dialog": dialog, "ID": id, "Timestamp": 0,
-                "FromAgentName": vstr(""), "Message": vstr(&text), "BinaryBucket": vstr(""),
-            }],
-        }),
-        true,
-    )
-    .await;
     Ok(json!({ "ok": true }))
 }
 
@@ -3266,6 +3336,127 @@ mod tests {
         // The object-pay path takes the absolute value first; i64::MIN has none.
         assert!(linden_amount(i64::MIN.checked_abs().unwrap_or(i64::MAX), 1).is_err());
         assert_eq!(linden_amount((-25i64).checked_abs().unwrap_or(i64::MAX), 1), Ok(25));
+    }
+
+    /// The text of a Variable field as it was handed to the encoder.
+    fn sent_text(field: &Value) -> String {
+        let bytes = B64.decode(field.as_str().unwrap()).unwrap();
+        assert_eq!(bytes.last(), Some(&0), "the text ends in a NUL");
+        String::from_utf8(bytes[..bytes.len() - 1].to_vec()).unwrap()
+    }
+
+    /// The cut `message_pieces` makes, written out byte by byte to hold it
+    /// against. For limits no narrower than a character.
+    fn pieces_by_hand(text: &str, max: usize) -> Vec<String> {
+        let bytes = text.as_bytes();
+        let (mut pos, mut out) = (0, Vec::new());
+        while bytes.len() - pos > max {
+            let mut n = max;
+            while n > 0 && bytes[pos + n] != b' ' {
+                n -= 1;
+            }
+            if n == 0 {
+                n = max;
+                while n > 0 && bytes[pos + n] & 0xC0 == 0x80 {
+                    n -= 1;
+                }
+            }
+            assert!(n > 0);
+            out.push(String::from_utf8(bytes[pos..pos + n].to_vec()).unwrap());
+            pos += n;
+        }
+        if pos < bytes.len() || out.is_empty() {
+            out.push(text[pos..].to_string());
+        }
+        out
+    }
+
+    #[test]
+    fn a_text_too_long_for_one_message_goes_out_in_pieces() {
+        // What fits is one message, and so is nothing at all.
+        assert_eq!(message_pieces("hello", 10), ["hello"]);
+        assert_eq!(message_pieces("0123456789", 10), ["0123456789"]);
+        assert_eq!(message_pieces("", 10), [""]);
+        // One byte too many: the cut falls in front of the last space that
+        // leaves the piece within the limit, and that space opens the next.
+        assert_eq!(message_pieces("one two three", 10), ["one two", " three"]);
+        assert_eq!(message_pieces("0123456789 ab", 10), ["0123456789", " ab"]);
+        // The space a piece opens with is no place to cut it again.
+        assert_eq!(message_pieces("a bcdefghijklm", 10), ["a", " bcdefghij", "klm"]);
+        // No space in reach: between two characters, never inside one.
+        assert_eq!(message_pieces("abcdefghijklmnopqrstuvwxyz", 10), ["abcdefghij", "klmnopqrst", "uvwxyz"]);
+        assert_eq!(message_pieces(&"\u{105}".repeat(6), 5), ["\u{105}\u{105}"; 3]);
+        assert_eq!(message_pieces(&"\u{1F600}".repeat(3), 6), ["\u{1F600}"; 3]);
+        // A limit narrower than a character still ends: each goes out whole.
+        assert_eq!(message_pieces("\u{105}\u{119}", 1), ["\u{105}", "\u{119}"]);
+        assert_eq!(message_pieces("ab", 0), ["a", "b"]);
+
+        // Texts of every shape, against the same cut written out by hand.
+        let alphabet = ["a", "b", " ", "\u{105}", "\u{20AC}", "\u{1F600}"];
+        let mut seed: u32 = 12345;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) as usize
+        };
+        for _ in 0..4000 {
+            let text: String = (0..next() % 48).map(|_| alphabet[next() % alphabet.len()]).collect();
+            let max = 4 + next() % 9;
+            let pieces = message_pieces(&text, max);
+            assert_eq!(pieces, pieces_by_hand(&text, max), "{text:?} in pieces of {max}");
+            assert_eq!(pieces.concat(), text);
+            assert!(pieces.iter().all(|piece| piece.len() <= max), "{text:?} in pieces of {max}");
+        }
+    }
+
+    #[test]
+    fn a_long_line_of_chat_is_said_in_several_messages() {
+        const AGENT: &str = "11111111-1111-1111-1111-111111111111";
+        const SESSION: &str = "22222222-2222-2222-2222-222222222222";
+        let line = "lorem ipsum ".repeat(250);
+        let line = line.trim_end();
+        let sent = chat_messages(AGENT, SESSION, line, 7, 2);
+        assert_eq!(sent.len(), 3);
+        let mut said = String::new();
+        for (name, body) in &sent {
+            assert_eq!(*name, "ChatFromViewer");
+            assert_eq!(body["AgentData"], json!([{ "AgentID": AGENT, "SessionID": SESSION }]));
+            let chat = &body["ChatData"][0];
+            assert_eq!((chat["Channel"].as_i64(), chat["Type"].as_i64()), (Some(7), Some(2)));
+            let piece = sent_text(&chat["Message"]);
+            assert!(piece.len() <= 1023, "{} bytes in one message", piece.len());
+            said.push_str(&piece);
+        }
+        assert_eq!(said, line);
+        // A line that fits is one message, and so is one with nothing in it.
+        let short = chat_messages(AGENT, SESSION, "hello", 0, 1);
+        assert_eq!(short.len(), 1);
+        assert_eq!(sent_text(&short[0].1["ChatData"][0]["Message"]), "hello");
+        let nothing = chat_messages(AGENT, SESSION, "", 0, 1);
+        assert_eq!(nothing.len(), 1);
+        assert_eq!(sent_text(&nothing[0].1["ChatData"][0]["Message"]), "");
+    }
+
+    #[test]
+    fn a_long_instant_message_is_sent_in_pieces_and_anything_else_as_one() {
+        let line = "lorem ipsum ".repeat(250);
+        let line = line.trim_end();
+        // A line to a resident, and one into a group or conference session.
+        for dialog in [0, 17] {
+            let pieces = im_texts(dialog, line);
+            assert_eq!(pieces.len(), 3, "dialog {dialog}");
+            assert_eq!(pieces.concat(), line);
+            assert!(pieces.iter().all(|piece| piece.len() <= 1023));
+        }
+        // A teleport request or an offer of friendship carries one text, and
+        // what does not fit in it is left off between two characters.
+        let long = "\u{105}".repeat(600);
+        for dialog in [26, 38] {
+            assert_eq!(im_texts(dialog, &long), ["\u{105}".repeat(511)], "dialog {dialog}");
+        }
+        assert_eq!(im_texts(38, "be my friend"), ["be my friend"]);
+        // A message with no text - a typing notice, say - is still one message.
+        assert_eq!(im_texts(41, ""), [""]);
+        assert_eq!(im_texts(0, ""), [""]);
     }
 
     #[test]
