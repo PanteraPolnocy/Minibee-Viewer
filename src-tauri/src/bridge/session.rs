@@ -3507,9 +3507,11 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
 
         // Something was removed or moved out of range.
         "KillObject" => {
-            for inst in block_instances(decoded, "ObjectData") {
-                state.objects.remove(inst_i64(inst, "ID") as u32);
-            }
+            let gone: Vec<u32> = block_instances(decoded, "ObjectData")
+                .iter()
+                .map(|inst| inst_i64(inst, "ID") as u32)
+                .collect();
+            state.objects.remove_all(&gone);
         }
 
         // What an object would like to be paid.
@@ -5987,6 +5989,21 @@ mod tests {
             .filter_map(|e| e["ID"].as_u64())
             .collect();
         assert_eq!(sent, vec![8]);
+    }
+
+    #[test]
+    fn a_kill_message_removes_every_object_it_names() {
+        let mut st = SessionState::default();
+        for (local_id, parent_id) in [(10u32, 0u32), (11, 10), (20, 0), (30, 0)] {
+            st.objects.upsert(crate::bridge::objects::ObjectRow { local_id, parent_id, ..Default::default() });
+        }
+        route(
+            &mut st,
+            &json!({ "name": "KillObject", "blocks": { "ObjectData": [{ "ID": 10 }, { "ID": 20 }] } }),
+        );
+        assert!(!st.objects.contains(10) && !st.objects.contains(11), "a linkset goes with its root");
+        assert!(!st.objects.contains(20));
+        assert!(st.objects.contains(30));
     }
 
     const SELF_AGENT: &str = "aa000000-0000-0000-0000-000000000001";

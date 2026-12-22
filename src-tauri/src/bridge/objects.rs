@@ -823,30 +823,54 @@ impl ObjectTable {
     /// rows pointing at a dead id, and once the sim recycled that id they
     /// re-attached to whatever unrelated object received it.
     pub fn remove(&mut self, local_id: u32) {
-        self.remove_descendants(local_id);
-        self.rows.remove(&local_id);
-        // A killed id must leave the cached set too, or every later Load
-        // re-requests the dead object forever (ids_missing_rows never rests).
-        self.cached_ids.remove(&local_id);
+        self.remove_all(&[local_id]);
+    }
+
+    /// `remove` for everything one message names. The table is walked once
+    /// for each level of the linksets, not once for each object: leaving a
+    /// busy place brings these by the hundred.
+    pub fn remove_all(&mut self, local_ids: &[u32]) {
+        for id in self.with_descendants(local_ids) {
+            self.rows.remove(&id);
+            // A killed id must leave the cached set too, or every later Load
+            // re-requests the dead object forever (ids_missing_rows never rests).
+            self.cached_ids.remove(&id);
+        }
     }
 
     /// Drop every row whose parent chain reaches `local_id` (not the row itself).
     fn remove_descendants(&mut self, local_id: u32) {
-        let mut doomed: Vec<u32> = vec![local_id];
-        let mut i = 0;
-        while i < doomed.len() {
-            let parent = doomed[i];
-            i += 1;
-            for row in self.rows.values() {
-                if row.parent_id == parent && row.pcode != PCODE_AVATAR && !doomed.contains(&row.local_id) {
-                    doomed.push(row.local_id);
-                }
+        for id in self.with_descendants(&[local_id]) {
+            if id != local_id {
+                self.rows.remove(&id);
+                self.cached_ids.remove(&id);
             }
         }
-        for id in doomed.into_iter().skip(1) {
-            self.rows.remove(&id);
-            self.cached_ids.remove(&id);
+    }
+
+    /// The ids given and every row whose parent chain reaches one of them. An
+    /// avatar seated on an object is not part of it.
+    fn with_descendants(&self, local_ids: &[u32]) -> HashSet<u32> {
+        let mut found: HashSet<u32> = local_ids.iter().copied().collect();
+        if found.is_empty() {
+            return found;
         }
+        // A child names its parent, so each walk reaches one level further
+        // down; a walk that adds nothing ends it. "No parent" is written as
+        // 0, which is no object: an id of 0 among those given is not the
+        // parent of every root in the region.
+        for _ in 0..PARENT_CHAIN_CAP {
+            let before = found.len();
+            for row in self.rows.values() {
+                if row.parent_id != 0 && row.pcode != PCODE_AVATAR && found.contains(&row.parent_id) {
+                    found.insert(row.local_id);
+                }
+            }
+            if found.len() == before {
+                break;
+            }
+        }
+        found
     }
 
     /// Fold in a properties reply, from either the Family form or the full one.
@@ -1900,6 +1924,54 @@ mod tests {
         assert!(t.rows.get(&12).is_none(), "grandchild too");
         assert!(t.rows.get(&90).is_some(), "a seated avatar is not furniture");
         assert!(t.rows.get(&50).is_some());
+    }
+
+    #[test]
+    fn one_message_removes_every_linkset_it_names_and_nothing_else() {
+        let mut t = ObjectTable::default();
+        // Two linksets, one of them three levels deep, a seated visitor, a
+        // bystander object and an avatar that leaves.
+        t.upsert(ObjectRow { local_id: 10, parent_id: 0, ..Default::default() });
+        t.upsert(ObjectRow { local_id: 11, parent_id: 10, ..Default::default() });
+        t.upsert(ObjectRow { local_id: 12, parent_id: 11, ..Default::default() });
+        t.upsert(ObjectRow { local_id: 13, parent_id: 12, ..Default::default() });
+        t.upsert(ObjectRow { local_id: 20, parent_id: 0, ..Default::default() });
+        t.upsert(ObjectRow { local_id: 21, parent_id: 20, ..Default::default() });
+        t.upsert(ObjectRow { local_id: 90, parent_id: 10, pcode: PCODE_AVATAR, ..Default::default() });
+        t.upsert(ObjectRow { local_id: 91, parent_id: 0, pcode: PCODE_AVATAR, ..Default::default() });
+        t.upsert(ObjectRow { local_id: 50, parent_id: 0, ..Default::default() });
+        t.upsert(ObjectRow { local_id: 51, parent_id: 50, ..Default::default() });
+        // 77 was never described: only its id is remembered from the sim's shorthand.
+        t.note_cached_ids([77]);
+        t.remove_all(&[10, 20, 91, 77]);
+        let mut left: Vec<u32> = t.rows.keys().copied().collect();
+        left.sort_unstable();
+        assert_eq!(left, vec![50, 51, 90], "the seated visitor and the bystander stay");
+        for gone in [10, 11, 12, 13, 20, 21, 91, 77] {
+            assert!(!t.cached_ids.contains(&gone), "{gone} is not asked for again");
+        }
+        assert!(t.cached_ids.contains(&50) && t.cached_ids.contains(&51));
+        // Id 0 names no object. It is what every root has for a parent, so a
+        // message naming it must not take the region's roots with it.
+        t.remove_all(&[0]);
+        t.remove(0);
+        assert_eq!(t.rows.len(), 3);
+        t.remove_all(&[]);
+        assert_eq!(t.rows.len(), 3);
+        // Chains of links are followed to their ends, in whatever order the
+        // table happens to hand its rows out.
+        let mut roots: Vec<u32> = Vec::new();
+        for chain in 0..40u32 {
+            let root = 1000 + chain * 10;
+            roots.push(root);
+            t.upsert(ObjectRow { local_id: root, parent_id: 0, ..Default::default() });
+            for link in 1..=3u32 {
+                t.upsert(ObjectRow { local_id: root + link, parent_id: root + link - 1, ..Default::default() });
+            }
+        }
+        assert_eq!(t.rows.len(), 163);
+        t.remove_all(&roots);
+        assert_eq!(t.rows.len(), 3, "every link of every chain went with its root");
     }
 
     #[test]
