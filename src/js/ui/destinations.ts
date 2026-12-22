@@ -257,13 +257,15 @@ const BeeDestinations = (function () {
     }
     renderFeedBar();
 
+    // Every call is the last word on which feed shows, one answered from the
+    // cache too: an answer still on its way for another feed paints nothing.
+    const token = ++loadToken;
     if (!force && cache.has(feed)) {
       renderGroups(groupByCategory(cache.get(feed)));
       setStatus(noteHtml(notes.get(feed)));
       return;
     }
 
-    const token = ++loadToken;
     setStatus('<p class="dest-loading">' + BeeUtils.escapeHtml(t('dest.loading')) + '</p>');
     setContent('');
 
@@ -279,7 +281,6 @@ const BeeDestinations = (function () {
       setStatus(noteHtml(notes.get(feed)));
       renderGroups(groupByCategory(data.items));
     } catch (err) {
-      if (token !== loadToken) return;
       setStatus('');
       setContent(
         '<p class="dest-error">' +
