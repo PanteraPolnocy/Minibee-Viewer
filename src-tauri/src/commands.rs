@@ -710,9 +710,8 @@ fn parse_chat_channel(msg: &str, default_ch: i64, last_ch: i64) -> Result<ChatLi
     Ok(ChatLine { text: msg.to_string(), channel: default_ch, named: false })
 }
 
-/// The same with the memory "//" draws on: a line that names its channel is
-/// the one remembered from then on, and a line that is refused changes
-/// nothing.
+/// The same with the memory "//" draws on: the channel a line names is the
+/// one remembered from then on, and a line that is refused changes nothing.
 fn chat_line(msg: &str, default_ch: i64, last: &std::sync::atomic::AtomicI64) -> Result<ChatLine, String> {
     use std::sync::atomic::Ordering::Relaxed;
     let line = parse_chat_channel(msg, default_ch, last.load(Relaxed))?;
