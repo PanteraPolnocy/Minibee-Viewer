@@ -1,12 +1,14 @@
 // Tests for the Land tab in src/js/ui/land.ts (BeeLand).
 //
-// Two things are covered. The form's edit protection: parcel patches keep
-// arriving while the form is open - the RemoteParcelRequest reply on every tab
-// activation, name resolutions, staged landing points, the sim's own
+// Three things are covered. The form's edit protection: parcel patches keep
+// arriving while the form is open - the parcel's own id and traffic after the
+// tab opens, name resolutions, staged landing points, the sim's own
 // ParcelProperties - and each used to rewrite every control, wiping whatever
-// the user had typed. And the panes behind the form: the access and ban lists,
+// the user had typed. The panes behind the form: the access and ban lists,
 // the owner census, the environment and the covenant belong to one parcel (or
 // one region), and a parcel is named by its region and its local id together.
+// And what a parcel's description leaves out - its own id and its traffic:
+// when the core is asked for them.
 //
 // The module is loaded as an IIFE with a fake document whose elements are
 // created on demand, like the other frontend tests.
@@ -134,7 +136,7 @@ function load() {
     fetchCovenantText: record('fetchCovenantText'),
     experienceNames: record('experienceNames'),
     refreshParcel: record('refreshParcel'),
-    remoteParcel: () => Promise.resolve(null),
+    requestParcelDwell: record('requestParcelDwell'),
     // Each environment request stays open until the test answers it.
     parcelEnvironment(localId) {
       calls.push(['parcelEnvironment', localId]);
@@ -213,8 +215,8 @@ test('an unsaved edit survives a patch for the same parcel; read-only fields sti
   field('land-desc').value = 'Sand and sun';
   field('land-fly').checked = false;
   field('land-search').checked = true;
-  // The RemoteParcelRequest reply merges the parcel UUID and traffic back in,
-  // and the sim reports a different prim count.
+  // The parcel is said again with its own id and traffic in it, and the sim
+  // reports a different prim count.
   BeeLand.applyParcel(Object.assign({}, PARCEL_A, {
     parcelId: 'aaaaaaaa-0000-0000-0000-000000000000', dwell: 1234, primsUsed: 40
   }));
@@ -877,4 +879,63 @@ test('when the session ends nothing of a parcel stays on screen', async () => {
   assert.equal(env.field('land-allow-add').disabled, true);
   await stale.fire('click');
   assert.deepEqual(updates(env), []);
+});
+
+// --- What a parcel's description leaves out --------------------------------
+
+const OWN_ID = 'cccccccc-0000-0000-0000-00000000000c';
+
+test('a parcel\'s own id and traffic are asked for when the tab opens on it, and again on the next parcel', async () => {
+  const env = load();
+  await openOn(env, parcel(REGION_A, 7));
+  assert.equal(env.count('requestParcelDwell'), 1, 'asked when the tab opens');
+
+  // The answer is the parcel said again, with the two in it: they are shown,
+  // and nothing more is asked.
+  env.BeeState.takeParcel(parcel(REGION_A, 7, { parcelId: OWN_ID, dwell: 123.4 }));
+  assert.equal(env.field('land-uuid').value, OWN_ID);
+  assert.equal(env.field('land-traffic').value, '123');
+  assert.equal(env.count('requestParcelDwell'), 1, 'what was asked for has arrived');
+
+  // The avatar walks onto the next parcel. Nothing of the one left is shown
+  // for it, and its own are asked for.
+  env.BeeState.takeParcel(parcel(REGION_A, 8));
+  assert.equal(env.field('land-uuid').value, '');
+  assert.equal(env.field('land-traffic').value, '');
+  assert.equal(env.count('requestParcelDwell'), 2);
+});
+
+test('nothing is asked about a parcel that is not known yet, or for a tab that is not on screen', async () => {
+  const env = load();
+  await openOn(env, { stub: true, localId: 0 });
+  assert.equal(env.count('requestParcelDwell'), 0, 'there is no parcel to ask about');
+  env.BeeState.takeParcel(parcel(REGION_A, 7));
+  assert.equal(env.count('requestParcelDwell'), 1, 'the parcel has arrived under the open tab');
+
+  // Away from the tab parcels come and go unasked, an arrival included.
+  env.nav.tab = 'chat';
+  env.BeeState.takeParcel(parcel(REGION_A, 8));
+  env.grid('teleport-finish', {});
+  await flush();
+  assert.equal(env.count('requestParcelDwell'), 1);
+  // Every return to the tab asks: traffic moves.
+  env.nav.tab = 'land';
+  await env.BeeLand.activate();
+  assert.equal(env.count('requestParcelDwell'), 2);
+  await env.BeeLand.activate();
+  assert.equal(env.count('requestParcelDwell'), 3);
+});
+
+test('the Refresh button asks for the traffic again, and a question turned down shows no error', async () => {
+  const env = load();
+  await openOn(env, parcel(REGION_A, 7));
+  assert.equal(env.count('requestParcelDwell'), 1);
+  await env.field('land-refresh').fire('click');
+  assert.equal(env.count('requestParcelDwell'), 2);
+
+  env.refused.set('requestParcelDwell', 'No active session');
+  await env.field('land-refresh').fire('click');
+  await flush();
+  assert.equal(env.count('requestParcelDwell'), 3);
+  assert.deepEqual(env.toasts, []);
 });

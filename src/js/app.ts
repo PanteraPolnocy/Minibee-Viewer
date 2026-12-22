@@ -474,15 +474,8 @@ const BeeApp = (function () {
 
     BeeTransport.on('parcel', function (parcel) {
       if (!parcel) return;
-      const prev = BeeState.get().parcel || {};
-      if (parcel.stub && prev.stub) {
-        BeeState.patch({ parcel: parcel });
-      } else {
-        const next = Object.assign({}, prev, parcel);
-        if (parcel.stub !== true) next.stub = false;
-        BeeState.patch({ parcel: next });
-      }
-      if (!parcel.stub && !BeeNavigation.isTabActive('land')) {
+      BeeState.takeParcel(parcel);
+      if (!BeeNavigation.isTabActive('land')) {
         BeeState.patch({ landUpdated: true });
       }
     });

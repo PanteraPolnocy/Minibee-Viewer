@@ -366,6 +366,12 @@ impl Session {
         self.engine.lock().unwrap().as_ref().and_then(|s| s.parcel_snapshot.as_ref().map(|p| p.local_id))
     }
 
+    /// The question about the own id and traffic of the parcel stood on, if
+    /// there is one to ask about (see `session::parcel_dwell_request`).
+    pub fn parcel_dwell_request(&self) -> Option<Value> {
+        self.engine.lock().unwrap().as_ref().and_then(session::parcel_dwell_request)
+    }
+
     pub fn clear_access_list(&self, local_id: i64, flags: u32) {
         if let Some(st) = self.engine.lock().unwrap().as_mut() {
             st.access_lists.remove(&(local_id, flags));

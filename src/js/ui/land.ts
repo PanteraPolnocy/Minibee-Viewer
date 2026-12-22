@@ -214,8 +214,8 @@ const BeeLand = (function () {
   // What the editable controls held right after the form was last filled from
   // a parcel, keyed by control id, plus which parcel that was. A control that
   // no longer matches has been edited by the user. Parcel patches keep arriving
-  // while the form is open (the RemoteParcelRequest reply on every tab
-  // activation, name resolutions, a staged landing point, the sim's own
+  // while the form is open (the parcel's own id and traffic after the tab
+  // opens, name resolutions, a staged landing point, the sim's own
   // ParcelProperties) and each used to rewrite every control, wiping the edit.
   let formBaseline = null; // { key, values }
 
@@ -1034,45 +1034,22 @@ const BeeLand = (function () {
   // the explicit Refresh button asks for that.
   function applyParcel(parcel, force?) {
     if (parcelNeedsLoad(parcel)) return;
-    // A different parcel empties the panes; the one on screen asks again.
-    if (syncPanes(parcel) && BeeNavigation.isTabActive('land')) fillActivePane();
+    // A different parcel empties the panes, and the one on screen asks again.
+    // What a description leaves out is asked for with it, and on a Refresh.
+    const moved = syncPanes(parcel);
+    if (BeeNavigation.isTabActive('land')) {
+      if (moved) fillActivePane();
+      if (moved || force) requestParcelExtras();
+    }
     refreshForm(parcel, force);
     hideLoading();
   }
 
-  // ParcelProperties carries neither the parcel UUID nor dwell (Traffic), so we
-  // fetch them via RemoteParcelRequest for the parcel the agent is standing on.
-  // The matching parcel-info event (correlated by id below) merges them back in.
-  let expectedParcelInfoId = '';
+  // A parcel's description carries neither its own id nor its traffic. The
+  // core asks the region for both, for the parcel it knows we stand on, and
+  // then says the parcel again with them in it: they arrive as a parcel does.
   function requestParcelExtras() {
-    if (typeof BeeTransport.remoteParcel !== 'function') return;
-    const region = BeeState.get().region || {};
-    const pos: { x?: number; y?: number; z?: number } = BeeState.get().position || {};
-    const gx = region.x != null ? region.x : region.gridX;
-    const gy = region.y != null ? region.y : region.gridY;
-    if (gx == null || gy == null) return;
-    BeeTransport.remoteParcel(gx, gy,
-      pos.x != null ? pos.x : 128, pos.y != null ? pos.y : 128, pos.z != null ? pos.z : 25
-    ).then(function (res) {
-      if (res && res.parcelId) expectedParcelInfoId = BeeUtils.normUuid(res.parcelId);
-    });
-  }
-
-  function mergeParcelExtras(info) {
-    if (!info || !info.parcelId) return;
-    // Accept only the parcel we're standing on - its id came back from our own
-    // request - never a place-search detail's parcel-info.
-    if (BeeUtils.normUuid(info.parcelId) !== expectedParcelInfoId) return;
-    const parcel = BeeState.get().parcel;
-    if (!parcel || parcel.stub) return;
-    BeeState.patch({ parcel: Object.assign({}, parcel, {
-      parcelId: info.parcelId,
-      dwell: info.dwell
-    }) });
-    if (BeeNavigation.isTabActive('land')) {
-      setFieldValue('land-uuid', info.parcelId);
-      if (info.dwell != null) setFieldValue('land-traffic', Math.round(info.dwell));
-    }
+    BeeTransport.requestParcelDwell().catch(function () { /* the two fields stay blank */ });
   }
 
   function parcelIsRich(parcel) {
@@ -1086,7 +1063,6 @@ const BeeLand = (function () {
     const token = ++activateToken;
     const parcel = BeeState.get().parcel;
     const pending = parcelNeedsLoad(parcel);
-    requestParcelExtras(); // fetch the parcel UUID + Traffic, which ParcelProperties omits
 
     if (pending) {
       clearDisplay();
@@ -1099,6 +1075,7 @@ const BeeLand = (function () {
       syncPanes(parcel);
       refreshForm(parcel);
       fillActivePane();
+      requestParcelExtras();
     }
 
     if (!BeeState.get().sessionLost && typeof BeeTransport.refreshParcel === 'function') {
@@ -1442,8 +1419,6 @@ const BeeLand = (function () {
       BeeTransport.on('names-updated', function () {
         if (BeeNavigation.isTabActive('land')) refreshOwnerGroupFields();
       });
-      // Parcel UUID + Traffic (dwell) come in via RemoteParcelRequest -> parcel-info.
-      BeeTransport.on('parcel-info', mergeParcelExtras);
     }
 
     if (typeof BeeTransport !== 'undefined') {

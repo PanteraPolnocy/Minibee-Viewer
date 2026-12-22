@@ -1,6 +1,7 @@
 // Unit tests for the parcel side of src/js/state.ts (BeeState): what names a
-// parcel. A local id is only unique within its region, so two parcels that
-// carry the same number on either side of a border are two parcels.
+// parcel, and how a description of one is taken. A local id is only unique
+// within its region, so two parcels that carry the same number on either side
+// of a border are two parcels.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -51,4 +52,25 @@ test('without a local id a parcel goes by its own id, and no parcel by nothing',
   assert.notEqual(key({ stub: true, localId: 0 }), key({ regionId: REGION_A, localId: 7 }));
   assert.notEqual(key({ stub: true, localId: 0 }), key({ localId: 7 }));
   assert.notEqual(key({ stub: true, localId: 0 }), '');
+});
+
+test('a description of a parcel takes the place of the one held, whole', () => {
+  const BeeState = boot();
+  BeeState.patch({
+    parcel: { regionId: REGION_A, localId: 7, name: 'Beach', parcelId: 'abcdef', dwell: 12, groupName: 'Bee Keepers' }
+  });
+  const told = [];
+  BeeState.on('change', (partial) => { if (partial.parcel) told.push(partial.parcel); });
+
+  const next = { regionId: REGION_A, localId: 8, name: 'Hills' };
+  BeeState.takeParcel(next);
+  assert.deepEqual(BeeState.get().parcel, { regionId: REGION_A, localId: 8, name: 'Hills' },
+    'nothing of the parcel left stays under the one arrived at');
+  assert.deepEqual(told, [next], 'whoever follows the parcel hears of it once');
+
+  // No description is no news: the parcel held stays.
+  BeeState.takeParcel(null);
+  BeeState.takeParcel(undefined);
+  assert.deepEqual(BeeState.get().parcel, next);
+  assert.equal(told.length, 1);
 });

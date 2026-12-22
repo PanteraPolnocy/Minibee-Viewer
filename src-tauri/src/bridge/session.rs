@@ -231,6 +231,12 @@ pub struct SessionState {
     /// from HERE, never from the frontend - a stale or tampered UI must not be
     /// able to buy the wrong parcel or at the wrong price.
     pub parcel_snapshot: Option<ParcelSnapshot>,
+    /// The description of the parcel stood on as it was last given, kept so
+    /// that it can be given again once more is known: the parcel's own id
+    /// and traffic, or the id of a region that had yet to name itself.
+    pub parcel_payload: Option<Value>,
+    /// The own id and the traffic of the parcel stood on, once asked for.
+    pub parcel_dwell: Option<ParcelDwell>,
     /// Access/ban list entries accumulated across ParcelAccessListReply
     /// packets, keyed by (local_id, list flags).
     pub access_lists: HashMap<(i64, u32), Vec<Value>>,
@@ -422,6 +428,16 @@ pub struct ParcelSnapshot {
     pub sell_passes: bool,
 }
 
+/// What a parcel's description leaves out and a question of its own brings:
+/// the id the parcel has across the grid, and its traffic. `local_id` is the
+/// parcel they were asked for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParcelDwell {
+    pub local_id: i64,
+    pub parcel_id: String,
+    pub dwell: f64,
+}
+
 /// The SequenceID our own parcel requests carry, and their answers with it.
 pub(crate) const PARCEL_SEQ_OWN_REQUEST: i64 = -50000;
 
@@ -469,20 +485,79 @@ fn parcel_fresh(state: &mut SessionState, seq: i64, aabb: Option<([f64; 3], [f64
     true
 }
 
+impl SessionState {
+    /// The circuit moves to another simulator. The region arrived at has yet
+    /// to name itself, and nothing held about the parcel stood on - its
+    /// description, its own id and traffic, its lists, the numbering of what
+    /// the region says about it - is about the place arrived at.
+    fn enter_sim(&mut self, sim_ip: &str, sim_port: u16) {
+        self.sim_ip = sim_ip.to_string();
+        self.sim_port = sim_port;
+        self.handshake_reply_sent = false;
+        self.agent_parcel_seq = 0;
+        self.last_parcel_hash = 0;
+        self.parcel_snapshot = None;
+        self.parcel_payload = None;
+        self.parcel_dwell = None;
+        self.access_lists.clear();
+    }
+
+    /// The region a parcel described now lies in. Until the region has named
+    /// itself the id held is still that of the region left, so the parcel is
+    /// given none (see `parcel_said_with_region`).
+    fn parcel_region(&self) -> &str {
+        if self.handshake_reply_sent { &self.region_id } else { "" }
+    }
+}
+
+/// A parcel described before its region had named itself went out without
+/// the region's id. Called when the region does name itself, this says the
+/// parcel again with the id: a parcel's number is only its own within its
+/// region, and the interface tells two parcels numbered alike apart by it.
+fn parcel_said_with_region(state: &mut SessionState) -> Option<Action> {
+    let mut payload = state.parcel_payload.take()?;
+    payload.as_object_mut()?.insert("regionId".into(), json!(state.parcel_region()));
+    emit_parcel_deduped(state, payload)
+}
+
+/// The question about the own id and the traffic of the parcel stood on, as
+/// the blocks of a ParcelDwellRequest; the simulator fills in the id and
+/// answers with a ParcelDwellReply. The parcel is the one the session knows
+/// it stands on, by its number - never one worked out from a position, which
+/// can lie a parcel behind. None where there is none to ask about: 0 is land
+/// that is no parcel.
+pub fn parcel_dwell_request(state: &SessionState) -> Option<Value> {
+    let local_id = state.parcel_snapshot.as_ref().map(|p| p.local_id).filter(|id| *id > 0)?;
+    Some(json!({
+        "AgentData": [{ "AgentID": state.agent_id, "SessionID": state.session_uuid }],
+        "Data": [{ "LocalID": local_id, "ParcelID": "00000000-0000-0000-0000-000000000000" }],
+    }))
+}
+
 /// Emit a `parcel` payload unless it's byte-identical to the last one - the
 /// request races used to repaint the Land tab with the same data several
 /// times in a row, which read as "blinking". Every accepted parcel also
 /// refreshes the engine's authoritative snapshot for the money commands.
-fn emit_parcel_deduped(state: &mut SessionState, payload: Value) -> Option<Action> {
+fn emit_parcel_deduped(state: &mut SessionState, mut payload: Value) -> Option<Action> {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
+    // The parcel's own id and traffic ride with every description of the
+    // parcel they were asked for, and with no other.
+    let local_id = payload.get("localId").and_then(|v| v.as_i64()).unwrap_or(0);
+    match (&state.parcel_dwell, payload.as_object_mut()) {
+        (Some(known), Some(fields)) if known.local_id == local_id => {
+            fields.insert("parcelId".into(), json!(known.parcel_id));
+            fields.insert("dwell".into(), json!(known.dwell));
+        }
+        _ => state.parcel_dwell = None,
+    }
     let g = |k: &str| payload.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
     let gi = |k: &str| payload.get(k).and_then(|v| v.as_i64()).unwrap_or(0);
     const PF_FOR_SALE: u32 = 1 << 2;
     let flags = payload.get("parcelFlags").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
     state.parcel_snapshot = Some(ParcelSnapshot {
         flags,
-        local_id: gi("localId"),
+        local_id,
         region_id: g("regionId"),
         sale_price: gi("salePrice"),
         area: gi("area"),
@@ -498,6 +573,7 @@ fn emit_parcel_deduped(state: &mut SessionState, payload: Value) -> Option<Actio
     let mut h = DefaultHasher::new();
     payload.to_string().hash(&mut h);
     let hash = h.finish();
+    state.parcel_payload = Some(payload.clone());
     if hash == state.last_parcel_hash {
         crate::dlog!("parcel: identical payload suppressed");
         return None;
@@ -2871,6 +2947,7 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                     "ownerName": state.cached_name(&inst_str(&pd, "OwnerID")).unwrap_or("").to_string(),
                     "isGroupOwned": is_group_owned,
                     "groupId": group_id,
+                    "groupName": group_name_of(state, &group_id),
                     "parcelFlags": flags,
                     "access": access,
                     "pushRestricted": has(pflag::RESTRICT_PUSH),
@@ -2945,12 +3022,33 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                     "otherCleanTime": inst_i64(&pd, "OtherCleanTime"),
                     // A LocalID is only unique per region; the save checks this
                     // so a pre-teleport baseline can't edit a same-id stranger.
-                    "regionId": state.region_id,
+                    "regionId": state.parcel_region(),
                     "canEdit": can_edit,
                     "source": "udp",
                     "stub": false,
             });
             actions.extend(emit_parcel_deduped(state, payload));
+        }
+
+        // The own id and the traffic of a parcel (see `sl_request_parcel_dwell`).
+        // They are taken for the parcel stood on only - an answer that was on
+        // its way while the avatar walked on is about the parcel left - and
+        // then the parcel is said again, with them in it.
+        "ParcelDwellReply" => {
+            let d = block0(decoded, "Data").cloned().unwrap_or(Value::Null);
+            let local_id = inst_i64(&d, "LocalID");
+            let stood_on = state.parcel_snapshot.as_ref().map(|p| p.local_id);
+            if local_id > 0 && stood_on == Some(local_id) {
+                let parcel_id = inst_str(&d, "ParcelID");
+                state.parcel_dwell = Some(ParcelDwell {
+                    local_id,
+                    parcel_id: if is_zero_uuid(&parcel_id) { String::new() } else { parcel_id },
+                    dwell: as_f64(d.get("Dwell")),
+                });
+                if let Some(payload) = state.parcel_payload.take() {
+                    actions.extend(emit_parcel_deduped(state, payload));
+                }
+            }
         }
 
         // The estate covenant header. The covenant text itself is a notecard
@@ -3880,13 +3978,7 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             let handle = inst_str(block0(decoded, "Info").unwrap_or(&Value::Null), "RegionHandle");
             let seed = field_text(decoded, "Info", "SeedCapability").unwrap_or_default();
             if !sim_ip.is_empty() && (sim_ip != state.sim_ip || sim_port != state.sim_port) {
-                state.sim_ip = sim_ip.clone();
-                state.sim_port = sim_port;
-                state.handshake_reply_sent = false; // the new sim triggers a fresh handshake
-                state.agent_parcel_seq = 0; // new region, new parcel sequence space
-                state.last_parcel_hash = 0;
-                state.parcel_snapshot = None;
-                state.access_lists.clear();
+                state.enter_sim(&sim_ip, sim_port);
                 actions.push(Action::Retarget {
                     sim_ip: sim_ip.clone(),
                     sim_port,
@@ -3932,13 +4024,7 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                 state.region_grid_y = gy;
             }
             if !sim_ip.is_empty() && (sim_ip != state.sim_ip || sim_port != state.sim_port) {
-                state.sim_ip = sim_ip.clone();
-                state.sim_port = sim_port;
-                state.handshake_reply_sent = false;
-                state.agent_parcel_seq = 0;
-                state.last_parcel_hash = 0;
-                state.parcel_snapshot = None;
-                state.access_lists.clear();
+                state.enter_sim(&sim_ip, sim_port);
                 actions.push(Action::Retarget {
                     sim_ip: sim_ip.clone(),
                     sim_port,
@@ -4398,8 +4484,12 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                     state.region_name = sim;
                 }
             }
-            if let Some(id) = field(decoded, "RegionInfo2", "RegionID").and_then(|v| v.as_str()) {
-                state.region_id = id.to_string();
+            match field(decoded, "RegionInfo2", "RegionID").and_then(|v| v.as_str()) {
+                Some(id) => state.region_id = id.to_string(),
+                // The first word of a region that gives no id: the one held
+                // is the id of the region left.
+                None if !state.handshake_reply_sent => state.region_id.clear(),
+                None => {}
             }
             // SimAccess (RegionInfo, U8) is PG=13, Mature=21, Adult=42.
             let access = as_i64(field(decoded, "RegionInfo", "SimAccess"));
@@ -4439,6 +4529,7 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                     build_agent_throttle(&state.agent_id, &state.session_uuid, state.circuit_code, data_saver()),
                     true,
                 ));
+                actions.extend(parcel_said_with_region(state));
             }
         }
         _ => {}
@@ -4629,7 +4720,7 @@ fn parcel_from_eq(state: &mut SessionState, body: &Value) -> Option<Action> {
             "landingType": inst_i64(pd, "LandingType"),
             "claimDate": inst_i64(pd, "ClaimDate"),
             "otherCleanTime": inst_i64(pd, "OtherCleanTime"),
-            "regionId": state.region_id,
+            "regionId": state.parcel_region(),
             "canEdit": can_edit,
             "source": "eq",
             "stub": false,
@@ -4956,13 +5047,7 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
             let sim_port = info.get("SimPort").and_then(|v| v.as_u64()).unwrap_or(0) as u16;
             let seed = info.get("SeedCapability").and_then(|v| v.as_str()).unwrap_or("").to_string();
             if !sim_ip.is_empty() && (sim_ip != state.sim_ip || sim_port != state.sim_port) {
-                state.sim_ip = sim_ip.clone();
-                state.sim_port = sim_port;
-                state.handshake_reply_sent = false;
-                state.agent_parcel_seq = 0;
-                state.last_parcel_hash = 0;
-                state.parcel_snapshot = None;
-                state.access_lists.clear();
+                state.enter_sim(&sim_ip, sim_port);
                 actions.push(Action::Retarget {
                     sim_ip: sim_ip.clone(),
                     sim_port,
@@ -5016,13 +5101,7 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
                 state.region_grid_y = gy;
             }
             if !sim_ip.is_empty() && (sim_ip != state.sim_ip || sim_port != state.sim_port) {
-                state.sim_ip = sim_ip.clone();
-                state.sim_port = sim_port;
-                state.handshake_reply_sent = false;
-                state.agent_parcel_seq = 0;
-                state.last_parcel_hash = 0;
-                state.parcel_snapshot = None;
-                state.access_lists.clear();
+                state.enter_sim(&sim_ip, sim_port);
                 actions.push(Action::Retarget {
                     sim_ip: sim_ip.clone(),
                     sim_port,
@@ -9399,6 +9478,7 @@ mod tests {
         let mut st = SessionState {
             agent_id: "owner-1".into(),
             region_id: "33333333-3333-3333-3333-333333333333".into(),
+            handshake_reply_sent: true,
             ..Default::default()
         };
         let pkt = json!({
@@ -9486,6 +9566,7 @@ mod tests {
         let mut st = SessionState {
             agent_id: "owner-1".into(),
             region_id: "33333333-3333-3333-3333-333333333333".into(),
+            handshake_reply_sent: true,
             ..Default::default()
         };
         // PF_FOR_SALE (4) | PF_USE_PASS_LIST (2048)
@@ -9503,6 +9584,323 @@ mod tests {
         assert_eq!(snap.pass_price, 25);
         assert_eq!(snap.region_id, "33333333-3333-3333-3333-333333333333");
         assert_eq!(snap.owner_id, "owner-1");
+    }
+
+    const PARCEL_OWN_ID: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    const REGION_LEFT: &str = "33333333-3333-3333-3333-333333333333";
+    const REGION_HERE: &str = "44444444-4444-4444-4444-444444444444";
+
+    fn dwell_reply(local_id: i64, parcel_id: &str, dwell: f64) -> Value {
+        json!({
+            "name": "ParcelDwellReply",
+            "blocks": {
+                "AgentData": [{ "AgentID": "owner-1" }],
+                "Data": [{ "LocalID": local_id, "ParcelID": parcel_id, "Dwell": dwell }],
+            }
+        })
+    }
+
+    fn handshake_of(region_id: &str) -> Value {
+        json!({
+            "name": "RegionHandshake",
+            "blocks": {
+                "RegionInfo": [{ "SimName": B64.encode(b"Natoma\0") }],
+                "RegionInfo2": [{ "RegionID": region_id }],
+            }
+        })
+    }
+
+    /// The ways a session comes to another simulator, each from 1.1.1.1:13000
+    /// to 2.2.2.2:13001.
+    fn sim_changes() -> [(&'static str, fn(&mut SessionState) -> Vec<Action>); 4] {
+        fn teleport_udp(st: &mut SessionState) -> Vec<Action> {
+            route(st, &json!({
+                "name": "TeleportFinish",
+                "blocks": { "Info": [{
+                    "AgentID": "owner-1", "LocationID": 0, "SimIP": "2.2.2.2", "SimPort": 13001,
+                    "RegionHandle": "1099511628032", "SeedCapability": B64.encode(b"https://seed/cap\0"),
+                    "SimAccess": 13, "TeleportFlags": 16,
+                }] }
+            }))
+        }
+        fn crossing_udp(st: &mut SessionState) -> Vec<Action> {
+            route(st, &json!({
+                "name": "CrossedRegion",
+                "blocks": {
+                    "AgentData": [{ "AgentID": "owner-1", "SessionID": "s" }],
+                    "RegionData": [{ "SimIP": "2.2.2.2", "SimPort": 13001, "RegionHandle": "1", "SeedCapability": B64.encode(b"https://new/seed\0") }],
+                    "Info": [{ "Position": [10.0, 20.0, 30.0], "LookAt": [1.0, 0.0, 0.0] }],
+                }
+            }))
+        }
+        fn teleport_eq(st: &mut SessionState) -> Vec<Action> {
+            route_eq(st, "TeleportFinish", &json!({
+                "Info": [{ "SimIP": [2, 2, 2, 2], "SimPort": 13001, "SeedCapability": "https://seed/cap" }]
+            }))
+        }
+        fn crossing_eq(st: &mut SessionState) -> Vec<Action> {
+            route_eq(st, "CrossedRegion", &json!({
+                "RegionData": [{ "SimIP": [2, 2, 2, 2], "SimPort": 13001, "SeedCapability": "https://new/seed" }],
+                "Info": [{ "Position": [2.0, 100.0, 21.0], "LookAt": [1.0, 0.0, 0.0] }],
+            }))
+        }
+        [
+            ("a teleport told over UDP", teleport_udp),
+            ("a crossing told over UDP", crossing_udp),
+            ("a teleport told over the event queue", teleport_eq),
+            ("a crossing told over the event queue", crossing_eq),
+        ]
+    }
+
+    #[test]
+    fn a_parcels_own_id_and_traffic_are_said_with_the_parcel() {
+        let mut st = SessionState { agent_id: "owner-1".into(), ..Default::default() };
+        let first = route(&mut st, &minimal_parcel_pkt(1, 7, "Lot", None));
+        let p = emit_of(&first, "parcel").expect("parcel");
+        assert!(p.get("parcelId").is_none() && p.get("dwell").is_none(), "a description brings neither");
+
+        // The answer says the parcel again, whole, with the two in it.
+        let a = route(&mut st, &dwell_reply(7, PARCEL_OWN_ID, 123.5));
+        let p = emit_of(&a, "parcel").expect("the parcel is said again");
+        assert_eq!(p["localId"], 7);
+        assert_eq!(p["name"], "Lot");
+        assert_eq!(p["parcelId"], PARCEL_OWN_ID);
+        assert_eq!(p["dwell"], 123.5);
+        // The same answer once more says nothing new; another traffic does.
+        assert!(emit_of(&route(&mut st, &dwell_reply(7, PARCEL_OWN_ID, 123.5)), "parcel").is_none());
+        let a = route(&mut st, &dwell_reply(7, PARCEL_OWN_ID, 150.0));
+        assert_eq!(emit_of(&a, "parcel").expect("parcel")["dwell"], 150.0);
+
+        // What the region says of this parcel from here on still carries them,
+        // by whichever way it is said.
+        let again = route(&mut st, &minimal_parcel_pkt(2, 7, "Lot renamed", None));
+        let p = emit_of(&again, "parcel").expect("parcel");
+        assert_eq!(p["name"], "Lot renamed");
+        assert_eq!(p["parcelId"], PARCEL_OWN_ID);
+        assert_eq!(p["dwell"], 150.0);
+        let eq = minimal_parcel_pkt(3, 7, "Lot once more", None);
+        let p = match parcel_from_eq(&mut st, &eq["blocks"]) {
+            Some(Action::Emit { payload, .. }) => payload,
+            _ => panic!("the parcel over the event queue"),
+        };
+        assert_eq!(p["parcelId"], PARCEL_OWN_ID);
+        assert_eq!(p["dwell"], 150.0);
+    }
+
+    #[test]
+    fn traffic_is_asked_for_the_parcel_stood_on() {
+        let mut st = SessionState {
+            agent_id: "owner-1".into(), session_uuid: "session-1".into(), circuit_code: 99,
+            sim_ip: "1.1.1.1".into(), sim_port: 13000,
+            ..Default::default()
+        };
+        assert!(parcel_dwell_request(&st).is_none(), "no parcel is stood on yet");
+        route(&mut st, &minimal_parcel_pkt(1, 0, "Nowhere", None));
+        assert!(parcel_dwell_request(&st).is_none(), "0 is land that is no parcel");
+        route(&mut st, &minimal_parcel_pkt(2, 7, "Lot", None));
+        assert_eq!(
+            parcel_dwell_request(&st).expect("a parcel is stood on"),
+            json!({
+                "AgentData": [{ "AgentID": "owner-1", "SessionID": "session-1" }],
+                "Data": [{ "LocalID": 7, "ParcelID": "00000000-0000-0000-0000-000000000000" }],
+            })
+        );
+        // In another region there is none to ask about until that region
+        // says which one is stood on.
+        for (way, change) in sim_changes() {
+            let mut there = st.clone();
+            change(&mut there);
+            assert!(parcel_dwell_request(&there).is_none(), "{way}");
+        }
+    }
+
+    #[test]
+    fn traffic_is_taken_for_the_parcel_stood_on_only() {
+        // No parcel is stood on yet: an answer is about nothing.
+        let mut st = SessionState { agent_id: "owner-1".into(), ..Default::default() };
+        assert!(route(&mut st, &dwell_reply(7, PARCEL_OWN_ID, 9.0)).is_empty());
+        assert!(st.parcel_dwell.is_none());
+        // An answer that names another parcel: the one walked off.
+        route(&mut st, &minimal_parcel_pkt(1, 7, "Lot", None));
+        assert!(route(&mut st, &dwell_reply(8, PARCEL_OWN_ID, 9.0)).is_empty());
+        assert!(st.parcel_dwell.is_none());
+        // 0 is no parcel at all, even where the region gives that number out.
+        let mut st = SessionState { agent_id: "owner-1".into(), ..Default::default() };
+        route(&mut st, &minimal_parcel_pkt(1, 0, "Nowhere", None));
+        assert!(route(&mut st, &dwell_reply(0, PARCEL_OWN_ID, 9.0)).is_empty());
+        assert!(st.parcel_dwell.is_none());
+    }
+
+    #[test]
+    fn a_parcel_without_an_id_of_its_own_is_shown_none() {
+        let mut st = SessionState { agent_id: "owner-1".into(), ..Default::default() };
+        route(&mut st, &minimal_parcel_pkt(1, 7, "Lot", None));
+        let a = route(&mut st, &dwell_reply(7, "00000000-0000-0000-0000-000000000000", 4.0));
+        let p = emit_of(&a, "parcel").expect("parcel");
+        assert_eq!(p["parcelId"], "");
+        assert_eq!(p["dwell"], 4.0);
+    }
+
+    #[test]
+    fn another_parcel_is_not_given_the_id_and_traffic_of_the_one_left() {
+        let mut st = SessionState { agent_id: "owner-1".into(), ..Default::default() };
+        route(&mut st, &minimal_parcel_pkt(1, 7, "Lot", None));
+        route(&mut st, &dwell_reply(7, PARCEL_OWN_ID, 123.5));
+        let next = route(&mut st, &minimal_parcel_pkt(2, 9, "Next door", None));
+        let p = emit_of(&next, "parcel").expect("parcel");
+        assert!(p.get("parcelId").is_none() && p.get("dwell").is_none(), "the neighbour has its own");
+        // Coming back does not bring them back either: they are asked for anew.
+        let back = route(&mut st, &minimal_parcel_pkt(3, 7, "Lot", None));
+        let p = emit_of(&back, "parcel").expect("parcel");
+        assert!(p.get("parcelId").is_none() && p.get("dwell").is_none(), "what was known may have changed");
+    }
+
+    #[test]
+    fn coming_to_another_simulator_forgets_the_parcel_left() {
+        const LISTED_THERE: &str = "aaaaaaaa-0000-0000-0000-00000000000a";
+        const LISTED_HERE: &str = "bbbbbbbb-0000-0000-0000-00000000000b";
+        let listed = |id: &str| json!({
+            "name": "ParcelAccessListReply",
+            "blocks": {
+                "Data": [{ "AgentID": "owner-1", "SequenceID": 0, "Flags": 1, "LocalID": 7 }],
+                "List": [{ "ID": id, "Time": 0, "Flags": 1 }],
+            }
+        });
+        let start = || SessionState {
+            agent_id: "owner-1".into(), session_uuid: "s".into(), circuit_code: 99,
+            sim_ip: "1.1.1.1".into(), sim_port: 13000,
+            ..Default::default()
+        };
+        for (way, change) in sim_changes() {
+            // The region left: its parcel 7 with id, traffic and a list, and
+            // its numbering of what it says about parcels at 5.
+            let mut st = start();
+            route(&mut st, &handshake_of(REGION_LEFT));
+            route(&mut st, &minimal_parcel_pkt(5, 7, "Lot", None));
+            route(&mut st, &dwell_reply(7, PARCEL_OWN_ID, 123.5));
+            route(&mut st, &listed(LISTED_THERE));
+
+            let a = change(&mut st);
+            assert!(a.iter().any(|x| matches!(x, Action::Retarget { .. })), "{way}: the circuit moves");
+            assert_eq!((st.sim_ip.as_str(), st.sim_port), ("2.2.2.2", 13001), "{way}");
+            assert!(st.parcel_snapshot.is_none(), "{way}: no parcel is stood on until the region says which");
+
+            // The region arrived at numbers from the start, and its parcel 7
+            // is not the one left: no region yet, no id, no traffic.
+            let first = route(&mut st, &minimal_parcel_pkt(1, 7, "Lot", None));
+            let p = emit_of(&first, "parcel").unwrap_or_else(|| panic!("{way}: the parcel arrived at"));
+            assert_eq!(p["regionId"], "", "{way}: the region has yet to name itself");
+            assert!(p.get("parcelId").is_none() && p.get("dwell").is_none(), "{way}: {p}");
+            // Its list starts empty.
+            let list = route(&mut st, &listed(LISTED_HERE));
+            assert_eq!(
+                emit_of(&list, "parcel-access").expect("list")["entries"],
+                json!([{ "id": LISTED_HERE, "time": 0 }]),
+                "{way}"
+            );
+            // And the region is answered when it names itself.
+            let named = route(&mut st, &handshake_of(REGION_HERE));
+            assert!(
+                named.iter().any(|x| matches!(x, Action::Send { name, .. } if name == "RegionHandshakeReply")),
+                "{way}: the region arrived at is answered"
+            );
+
+            // A region left before it had named itself: its parcel went out
+            // without a region, and is not said again as one of the region
+            // arrived at when that one names itself.
+            let mut st = start();
+            route(&mut st, &minimal_parcel_pkt(5, 7, "Lot", None));
+            change(&mut st);
+            let named = route(&mut st, &handshake_of(REGION_HERE));
+            assert!(emit_of(&named, "parcel").is_none(), "{way}: the parcel left belongs to no other region");
+            // A parcel there that reads like the one left is said all the same.
+            let mut st = start();
+            route(&mut st, &minimal_parcel_pkt(5, 7, "Lot", None));
+            change(&mut st);
+            let same = route(&mut st, &minimal_parcel_pkt(1, 7, "Lot", None));
+            assert!(emit_of(&same, "parcel").is_some(), "{way}: nothing was said of this region's parcel yet");
+        }
+    }
+
+    #[test]
+    fn a_parcel_is_given_its_region_once_the_region_has_named_itself() {
+        // The id held is still that of the region left: a parcel described
+        // now is given none, by either way it can be described.
+        let mut st = SessionState {
+            agent_id: "owner-1".into(),
+            region_id: REGION_LEFT.into(),
+            ..Default::default()
+        };
+        let eq = minimal_parcel_pkt(1, 7, "Lot", None);
+        match parcel_from_eq(&mut st, &eq["blocks"]) {
+            Some(Action::Emit { payload, .. }) => assert_eq!(payload["regionId"], ""),
+            _ => panic!("the parcel over the event queue"),
+        }
+        let early = route(&mut st, &minimal_parcel_pkt(2, 7, "Lot renamed", None));
+        assert_eq!(emit_of(&early, "parcel").expect("parcel")["regionId"], "");
+        assert_eq!(st.parcel_snapshot.as_ref().expect("snapshot").region_id, "");
+        route(&mut st, &dwell_reply(7, PARCEL_OWN_ID, 123.5));
+
+        // The region names itself: the parcel is said again, as it was last
+        // described, with the region.
+        let named = route(&mut st, &handshake_of(REGION_HERE));
+        let p = emit_of(&named, "parcel").expect("the parcel is said again");
+        assert_eq!(p["regionId"], REGION_HERE);
+        assert_eq!(p["localId"], 7);
+        assert_eq!(p["name"], "Lot renamed");
+        assert_eq!(p["parcelId"], PARCEL_OWN_ID);
+        assert_eq!(st.parcel_snapshot.as_ref().expect("snapshot").region_id, REGION_HERE);
+
+        // A parcel described from here on has the region at once, by either way.
+        let later = route(&mut st, &minimal_parcel_pkt(3, 9, "Next door", None));
+        assert_eq!(emit_of(&later, "parcel").expect("parcel")["regionId"], REGION_HERE);
+        let eq = minimal_parcel_pkt(4, 11, "Across the road", None);
+        match parcel_from_eq(&mut st, &eq["blocks"]) {
+            Some(Action::Emit { payload, .. }) => assert_eq!(payload["regionId"], REGION_HERE),
+            _ => panic!("the parcel over the event queue"),
+        }
+        // The region saying its name again does not say the parcel again.
+        assert!(emit_of(&route(&mut st, &handshake_of(REGION_HERE)), "parcel").is_none());
+
+        // Where no parcel has been described there is none to say.
+        let mut st = SessionState { agent_id: "owner-1".into(), ..Default::default() };
+        assert!(emit_of(&route(&mut st, &handshake_of(REGION_HERE)), "parcel").is_none());
+    }
+
+    #[test]
+    fn a_region_that_gives_no_id_is_not_taken_for_the_one_left() {
+        let nameless = json!({
+            "name": "RegionHandshake",
+            "blocks": { "RegionInfo": [{ "SimName": B64.encode(b"Nowhere\0") }] }
+        });
+        let mut st = SessionState { agent_id: "owner-1".into(), region_id: REGION_LEFT.into(), ..Default::default() };
+        let a = route(&mut st, &nameless);
+        assert_eq!(st.region_id, "", "the id held was the region left's");
+        assert_eq!(emit_of(&a, "region").expect("region")["id"], "");
+        // Said again by a region whose id is known, the same words take nothing away.
+        route(&mut st, &handshake_of(REGION_HERE));
+        route(&mut st, &nameless);
+        assert_eq!(st.region_id, REGION_HERE);
+    }
+
+    #[test]
+    fn a_parcel_names_its_group_by_either_way_it_is_described() {
+        const GROUP: &str = "8ca577e3-90e1-8865-db50-593b96c1a3ec";
+        let mut st = SessionState { agent_id: "owner-1".into(), ..Default::default() };
+        st.group_data.insert(GROUP.into(), json!({ "id": GROUP, "name": "Bee Keepers" }));
+        let mut pkt = minimal_parcel_pkt(1, 7, "Lot", None);
+        pkt["blocks"]["ParcelData"][0]["GroupID"] = json!(GROUP);
+        let a = route(&mut st, &pkt);
+        assert_eq!(emit_of(&a, "parcel").expect("parcel")["groupName"], "Bee Keepers");
+        let mut pkt = minimal_parcel_pkt(2, 9, "Next door", None);
+        pkt["blocks"]["ParcelData"][0]["GroupID"] = json!(GROUP);
+        match parcel_from_eq(&mut st, &pkt["blocks"]) {
+            Some(Action::Emit { payload, .. }) => assert_eq!(payload["groupName"], "Bee Keepers"),
+            _ => panic!("the parcel over the event queue"),
+        }
+        // A group that is not one of ours has no name here: the field is there, empty.
+        let a = route(&mut st, &minimal_parcel_pkt(3, 11, "Elsewhere", None));
+        assert_eq!(emit_of(&a, "parcel").expect("parcel")["groupName"], "");
     }
 
     #[test]

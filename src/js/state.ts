@@ -121,6 +121,13 @@ const BeeState = (function () {
     return 'id:' + String(parcel.parcelId || '').toLowerCase();
   }
 
+  // A description of the parcel stood on, as the core gives it, is whole: it
+  // takes the place of the one held, and nothing of the parcel left - its own
+  // id, its traffic, a group's name - stays on under the one arrived at.
+  function takeParcel(parcel) {
+    if (parcel) patch({ parcel: parcel });
+  }
+
   function isEventUnread(msg) {
     if (!msg) return false;
     if (msg.kind === 'script-dialog' && msg.dialog && msg.dialog.resolved) return false;
@@ -873,6 +880,7 @@ const BeeState = (function () {
     get: get,
     gridOnline: gridOnline,
     parcelRegion: parcelRegion,
-    parcelKey: parcelKey
+    parcelKey: parcelKey,
+    takeParcel: takeParcel
   };
 })();

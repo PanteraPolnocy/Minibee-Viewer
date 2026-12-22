@@ -195,6 +195,7 @@ pub fn run() {
             commands::sl_block_agent,
             commands::sl_unblock_agent,
             commands::sl_request_parcel,
+            commands::sl_request_parcel_dwell,
             commands::sl_request_covenant,
             commands::sl_fetch_covenant_text,
             bridge::caps::sl_parcel_environment,

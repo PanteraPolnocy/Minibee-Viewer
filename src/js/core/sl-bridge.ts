@@ -117,15 +117,12 @@ const BeeSLBridge = (function () {
       if (data && data.id) forgetBuddy(data.id);
     }));
 
-    // Parcel-info lookup (about-land): resolve every pending fetchParcelInfo()
-    // for this parcel, so concurrent lookups of the same id each get the reply.
+    // Parcel-info lookup: resolve every pending fetchParcelInfo() for this
+    // parcel, so concurrent lookups of the same id each get the reply.
     pending.push(BeeBridge.listen('minibee-viewer://parcel-info', function (data) {
       const key = normId(data && data.parcelId);
       const waiters = key && parcelInfoWaiters.get(key);
       if (waiters) { parcelInfoWaiters.delete(key); waiters.forEach(function (r) { r(data); }); }
-      // Also surface it on the bus so the Land tab can merge in the extras
-      // (UUID, dwell) for the parcel the agent is standing on.
-      BeeTransport.emit('parcel-info', data);
     }));
 
     return Promise.all(pending);
@@ -650,9 +647,12 @@ const BeeSLBridge = (function () {
     const pos = (typeof BeeState !== 'undefined' && BeeState.get().position) || { x: 128, y: 128 };
     return invoke('sl_request_parcel', { x: pos.x || 128, y: pos.y || 128 });
   }
+  // The own id and the traffic of the parcel stood on, which its description
+  // leaves out. The core knows which parcel that is and asks the region by
+  // its number; the answer is another `parcel` event with both in it.
+  function requestParcelDwell() { return invoke('sl_request_parcel_dwell'); }
   // RemoteParcelRequest: map (region grid, local pos) -> parcel UUID, then fire
-  // a ParcelInfoRequest (a `parcel-info` event follows). The Land tab uses this
-  // for the parcel UUID + dwell (Traffic), which ParcelProperties doesn't carry.
+  // a ParcelInfoRequest (a `parcel-info` event follows).
   // The region goes by grid position, or by id when that's all a landmark knows.
   function remoteParcel(gridX, gridY, x, y, z, regionId?) {
     return invoke('sl_remote_parcel', {
@@ -967,7 +967,7 @@ const BeeSLBridge = (function () {
     moderateSessionText: moderateSessionText, moderateSessionVoice: moderateSessionVoice,
     imHistory: imHistory, leaveImSession: leaveImSession,
     payResident: payResident, giveInventory: giveInventory,
-    updateParcel: updateParcel, refreshParcel: refreshParcel,
+    updateParcel: updateParcel, refreshParcel: refreshParcel, requestParcelDwell: requestParcelDwell,
     fetchParcelInfo: fetchParcelInfo, remoteParcel: remoteParcel,
     AL_ACCESS: AL_ACCESS, AL_BAN: AL_BAN,
     AL_ALLOW_EXPERIENCE: AL_ALLOW_EXPERIENCE, AL_BLOCK_EXPERIENCE: AL_BLOCK_EXPERIENCE,

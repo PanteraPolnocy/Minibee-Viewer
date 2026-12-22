@@ -2489,6 +2489,20 @@ pub async fn sl_request_parcel(state: State<'_, Arc<AppState>>, x: Option<f64>, 
     Ok(json!({ "ok": true }))
 }
 
+/// Ask the region for the own id and the traffic of the parcel stood on,
+/// which its description leaves out. The answer comes as another `parcel`
+/// event: the same description with `parcelId` and `dwell` in it. Where no
+/// parcel is stood on nothing is asked.
+#[tauri::command]
+pub async fn sl_request_parcel_dwell(state: State<'_, Arc<AppState>>) -> Cmd {
+    let s = state.active().ok_or_else(no_active_session)?;
+    let Some(request) = s.parcel_dwell_request() else {
+        return Ok(json!({ "ok": false }));
+    };
+    s.send_encoded("ParcelDwellRequest", &request, true).await;
+    Ok(json!({ "ok": true }))
+}
+
 // --- About Land -------------------------------------------------------------
 
 pub const PARCEL_LIST_ACCESS: u32 = 0x1;

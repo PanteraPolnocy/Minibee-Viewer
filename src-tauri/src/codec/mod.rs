@@ -677,6 +677,7 @@ mod tests {
             "ParcelObjectOwnersRequest", "ParcelReturnObjects", "ParcelSetOtherCleanTime",
             "ParcelBuy", "ParcelRelease", "ParcelBuyPass", "TransferRequest",
             "GroupNoticesListRequest", "GroupNoticeRequest", "RetrieveInstantMessages",
+            "ParcelDwellRequest",
         ];
         let missing: Vec<&str> = NAMES.iter().copied().filter(|n| reg.by_name(n).is_none()).collect();
         assert!(missing.is_empty(), "missing outbound messages: {missing:?}");
@@ -701,6 +702,52 @@ mod tests {
         assert_eq!(dec["name"], "RetrieveInstantMessages");
         assert_eq!(dec["blocks"]["AgentData"][0]["AgentID"], "11111111-1111-1111-1111-111111111111");
         assert_eq!(dec["blocks"]["AgentData"][0]["SessionID"], "22222222-2222-2222-2222-222222222222");
+    }
+
+    #[test]
+    fn a_parcels_traffic_is_asked_and_answered_on_the_wire_as_the_session_has_it() {
+        use crate::bridge::session::{parcel_dwell_request, route, Action, SessionState};
+        const AGENT: &str = "11111111-1111-1111-1111-111111111111";
+        const SESSION: &str = "22222222-2222-2222-2222-222222222222";
+        const PARCEL: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        const NO_ID: &str = "00000000-0000-0000-0000-000000000000";
+        let reg = template::build_registry();
+        let off_the_wire = |name: &str, blocks: Value| {
+            let pkt = encode(&reg, name, &blocks, 2, 0).expect("encode");
+            decode(&reg, &pkt).expect("decode")
+        };
+        let mut st = SessionState { agent_id: AGENT.into(), session_uuid: SESSION.into(), ..Default::default() };
+        route(&mut st, &off_the_wire("ParcelProperties", json!({
+            "ParcelData": [{ "SequenceID": 1, "LocalID": 7, "OwnerID": AGENT }],
+        })));
+
+        // The question names the parcel stood on by its number and leaves
+        // the id to the simulator.
+        let request = parcel_dwell_request(&st).expect("a parcel is stood on");
+        let pkt = encode(&reg, "ParcelDwellRequest", &request, 1, FLAG_RELIABLE).expect("encode");
+        let dec = decode(&reg, &pkt).expect("decode");
+        assert_eq!(dec["name"], "ParcelDwellRequest");
+        assert_eq!(dec["blocks"]["AgentData"][0]["AgentID"], AGENT);
+        assert_eq!(dec["blocks"]["AgentData"][0]["SessionID"], SESSION);
+        assert_eq!(dec["blocks"]["Data"][0]["LocalID"], 7);
+        assert_eq!(dec["blocks"]["Data"][0]["ParcelID"], NO_ID);
+
+        // The answer, read off the wire, lands in the description of that
+        // parcel.
+        let actions = route(&mut st, &off_the_wire("ParcelDwellReply", json!({
+            "AgentData": [{ "AgentID": AGENT }],
+            "Data": [{ "LocalID": 7, "ParcelID": PARCEL, "Dwell": 123.5 }],
+        })));
+        let parcel = actions
+            .iter()
+            .find_map(|a| match a {
+                Action::Emit { event, payload } if event == "parcel" => Some(payload),
+                _ => None,
+            })
+            .expect("the parcel is said again");
+        assert_eq!(parcel["localId"], 7);
+        assert_eq!(parcel["parcelId"], PARCEL);
+        assert_eq!(parcel["dwell"], 123.5);
     }
 
     #[test]

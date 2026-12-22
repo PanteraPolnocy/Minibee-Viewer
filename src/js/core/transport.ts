@@ -253,6 +253,7 @@ const BeeTransport = (function () {
     }
     return adapter[name].apply(adapter, args);
   }
+  function requestParcelDwell() { return landCall('requestParcelDwell', []); }
   function requestCovenant() { return landCall('requestCovenant', []); }
   function fetchCovenantText() { return landCall('fetchCovenantText', []); }
   function requestParcelAccess(localId, flags) { return landCall('requestParcelAccess', [localId, flags]); }
@@ -538,7 +539,7 @@ const BeeTransport = (function () {
     giveInventory: giveInventory,
     searchDirectory: searchDirectory,
     updateParcel: updateParcel,
-    refreshParcel: refreshParcel,
+    refreshParcel: refreshParcel, requestParcelDwell: requestParcelDwell,
     requestCovenant: requestCovenant, fetchCovenantText: fetchCovenantText,
     requestParcelAccess: requestParcelAccess, updateParcelAccess: updateParcelAccess,
     requestParcelObjectOwners: requestParcelObjectOwners,
