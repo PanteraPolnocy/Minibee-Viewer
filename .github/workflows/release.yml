@@ -141,13 +141,15 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- ${{ matrix.args }}
 
+      # A build for a named target puts its bundles one folder deeper, under the
+      # target's name: that is the macOS build, one app for both architectures.
       - name: Upload compile-check installers
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.platform }}-installer
           path: |
-            src-tauri/target/release/bundle/**
+            src-tauri/target/${{ matrix.platform == 'macos-latest' && 'universal-apple-darwin/' || '' }}release/bundle/**
           if-no-files-found: error
 
   # Desktop clients refuse an update whose signature does not name the version
