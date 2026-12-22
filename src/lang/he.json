@@ -446,7 +446,6 @@
   "events.permTakeControls": "פעולה לפי מקשי השליטה שלך",
   "events.permTeleport": "שיגור הסוכן שלך",
   "events.permTrackCamera": "מעקב אחרי המצלמה שלך",
-  "events.permUnknownFlags": "דגלי הרשאה לא ידועים ({flags})",
   "events.permissionRequest": "בקשת הרשאה",
   "events.placeAtUnnamedRegion": "אזור ({x}, {y}, {z})",
   "events.regionDefaultName": "אזור",

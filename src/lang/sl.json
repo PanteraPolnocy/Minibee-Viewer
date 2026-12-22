@@ -447,7 +447,6 @@
   "events.permTakeControls": "Deluj po tvojih kontrolah",
   "events.permTeleport": "Teleportiraj tvojega agenta",
   "events.permTrackCamera": "Sledi tvoji kameri",
-  "events.permUnknownFlags": "Neznane zastavice dovoljenj ({flags})",
   "events.permissionRequest": "Prošnja za dovoljenje",
   "events.placeAtUnnamedRegion": "Regija ({x}, {y}, {z})",
   "events.regionDefaultName": "Regija",

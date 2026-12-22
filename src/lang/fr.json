@@ -446,7 +446,6 @@
   "events.permTakeControls": "Agir sur vos commandes",
   "events.permTeleport": "Téléporter votre agent",
   "events.permTrackCamera": "Suivre votre caméra",
-  "events.permUnknownFlags": "Indicateurs de permission inconnus ({flags})",
   "events.permissionRequest": "Demande de permission",
   "events.placeAtUnnamedRegion": "Région ({x}, {y}, {z})",
   "events.regionDefaultName": "Région",

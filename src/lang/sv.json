@@ -445,7 +445,6 @@
   "events.permTakeControls": "Agera på dina styrinmatningar",
   "events.permTeleport": "Teleportera din agent",
   "events.permTrackCamera": "Följ din kamera",
-  "events.permUnknownFlags": "Okända rättighetsflaggor ({flags})",
   "events.permissionRequest": "Begäran om tillstånd",
   "events.placeAtUnnamedRegion": "Region ({x}, {y}, {z})",
   "events.regionDefaultName": "Region",

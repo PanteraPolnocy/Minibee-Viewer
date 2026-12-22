@@ -445,7 +445,6 @@
   "events.permTakeControls": "আপনার কন্ট্রোল ইনপুটে কাজ করা",
   "events.permTeleport": "আপনার এজেন্ট টেলিপোর্ট করা",
   "events.permTrackCamera": "আপনার ক্যামেরা ট্র্যাক করা",
-  "events.permUnknownFlags": "অজানা অনুমতি ফ্ল্যাগ ({flags})",
   "events.permissionRequest": "অনুমতির অনুরোধ",
   "events.placeAtUnnamedRegion": "রিজন ({x}, {y}, {z})",
   "events.regionDefaultName": "রিজন",

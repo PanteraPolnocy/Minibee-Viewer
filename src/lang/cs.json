@@ -447,7 +447,6 @@
   "events.permTakeControls": "Převzít tvé ovládání",
   "events.permTeleport": "Teleportovat tvého agenta",
   "events.permTrackCamera": "Sledovat tvou kameru",
-  "events.permUnknownFlags": "Neznámé příznaky oprávnění ({flags})",
   "events.permissionRequest": "Žádost o oprávnění",
   "events.placeAtUnnamedRegion": "Region ({x}, {y}, {z})",
   "events.regionDefaultName": "Region",

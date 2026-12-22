@@ -445,7 +445,6 @@
   "events.permTakeControls": "Действа чрез входовете ти за управление",
   "events.permTeleport": "Телепортира агента ти",
   "events.permTrackCamera": "Следи камерата ти",
-  "events.permUnknownFlags": "Непознати флагове за права ({flags})",
   "events.permissionRequest": "Заявка за права",
   "events.placeAtUnnamedRegion": "Регион ({x}, {y}, {z})",
   "events.regionDefaultName": "Регион",

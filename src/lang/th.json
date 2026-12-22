@@ -444,7 +444,6 @@
   "events.permTakeControls": "ใช้ปุ่มควบคุมของคุณ",
   "events.permTeleport": "เคลื่อนย้ายเอเจนต์ของคุณ",
   "events.permTrackCamera": "ติดตามกล้องของคุณ",
-  "events.permUnknownFlags": "แฟล็กสิทธิ์ที่ไม่รู้จัก ({flags})",
   "events.permissionRequest": "คำขอสิทธิ์",
   "events.placeAtUnnamedRegion": "ภูมิภาค ({x}, {y}, {z})",
   "events.regionDefaultName": "ภูมิภาค",

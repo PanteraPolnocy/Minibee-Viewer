@@ -447,7 +447,6 @@
   "events.permTakeControls": "Действовать от ваших клавиш управления",
   "events.permTeleport": "Телепортировать вашего агента",
   "events.permTrackCamera": "Следить за вашей камерой",
-  "events.permUnknownFlags": "Неизвестные флаги разрешений ({flags})",
   "events.permissionRequest": "Запрос разрешения",
   "events.placeAtUnnamedRegion": "Регион ({x}, {y}, {z})",
   "events.regionDefaultName": "Регион",

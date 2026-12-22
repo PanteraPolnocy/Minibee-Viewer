@@ -449,7 +449,6 @@
   "events.permTakeControls": "التقاط مدخلات التحكم",
   "events.permTeleport": "نقل وكيلك",
   "events.permTrackCamera": "تتبع كاميرتك",
-  "events.permUnknownFlags": "أعلام أذونات غير معروفة ({flags})",
   "events.permissionRequest": "طلب إذن",
   "events.placeAtUnnamedRegion": "المنطقة ({x}, {y}, {z})",
   "events.regionDefaultName": "منطقة",

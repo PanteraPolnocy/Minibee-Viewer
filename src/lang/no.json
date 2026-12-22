@@ -445,7 +445,6 @@
   "events.permTakeControls": "Reager på styresignalene dine",
   "events.permTeleport": "Teleporter agenten din",
   "events.permTrackCamera": "Følg kameraet ditt",
-  "events.permUnknownFlags": "Ukjente tillatelsesflagg ({flags})",
   "events.permissionRequest": "Forespørsel om tillatelse",
   "events.placeAtUnnamedRegion": "Region ({x}, {y}, {z})",
   "events.regionDefaultName": "Region",

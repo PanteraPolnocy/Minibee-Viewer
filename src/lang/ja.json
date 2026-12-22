@@ -444,7 +444,6 @@
   "events.permTakeControls": "操作入力に従って動作する",
   "events.permTeleport": "エージェントをテレポートする",
   "events.permTrackCamera": "カメラを追従する",
-  "events.permUnknownFlags": "不明な権限フラグ（{flags}）",
   "events.permissionRequest": "権限のリクエスト",
   "events.placeAtUnnamedRegion": "リージョン（{x}, {y}, {z}）",
   "events.regionDefaultName": "リージョン",

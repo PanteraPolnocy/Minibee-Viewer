@@ -444,7 +444,6 @@
   "events.permTakeControls": "조작 입력으로 행동",
   "events.permTeleport": "에이전트 텔레포트",
   "events.permTrackCamera": "카메라 추적",
-  "events.permUnknownFlags": "알 수 없는 권한 플래그 ({flags})",
   "events.permissionRequest": "권한 요청",
   "events.placeAtUnnamedRegion": "리전 ({x}, {y}, {z})",
   "events.regionDefaultName": "리전",

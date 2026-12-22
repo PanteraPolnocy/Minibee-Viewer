@@ -445,7 +445,6 @@
   "events.permTakeControls": "आपके कंट्रोल इनपुट पर काम करना",
   "events.permTeleport": "आपके एजेंट को टेलीपोर्ट करना",
   "events.permTrackCamera": "आपके कैमरे को ट्रैक करना",
-  "events.permUnknownFlags": "अज्ञात अनुमति फ़्लैग ({flags})",
   "events.permissionRequest": "अनुमति का अनुरोध",
   "events.placeAtUnnamedRegion": "रीजन ({x}, {y}, {z})",
   "events.regionDefaultName": "रीजन",

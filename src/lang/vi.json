@@ -444,7 +444,6 @@
   "events.permTakeControls": "Tác động lên điều khiển của bạn",
   "events.permTeleport": "Dịch chuyển nhân vật của bạn",
   "events.permTrackCamera": "Theo dõi camera của bạn",
-  "events.permUnknownFlags": "Cờ quyền không rõ ({flags})",
   "events.permissionRequest": "Yêu cầu quyền",
   "events.placeAtUnnamedRegion": "Khu vực ({x}, {y}, {z})",
   "events.regionDefaultName": "Khu vực",

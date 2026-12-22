@@ -445,7 +445,6 @@
   "events.permTakeControls": "Act on yer control inputs",
   "events.permTeleport": "Sail yer agent",
   "events.permTrackCamera": "Track yer camera",
-  "events.permUnknownFlags": "A mystery permission flags ({flags})",
   "events.permissionRequest": "A permission be asked",
   "events.placeAtUnnamedRegion": "Sea ({x}, {y}, {z})",
   "events.regionDefaultName": "Sea",

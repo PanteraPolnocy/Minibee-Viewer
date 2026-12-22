@@ -445,7 +445,6 @@
   "events.permTakeControls": "Op je besturingsinvoer reageren",
   "events.permTeleport": "Je agent teleporteren",
   "events.permTrackCamera": "Je camera volgen",
-  "events.permUnknownFlags": "Onbekende rechtenvlaggen ({flags})",
   "events.permissionRequest": "Verzoek om rechten",
   "events.placeAtUnnamedRegion": "Regio ({x}, {y}, {z})",
   "events.regionDefaultName": "Regio",

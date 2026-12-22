@@ -444,7 +444,6 @@
   "events.permTakeControls": "依照你的控制輸入動作",
   "events.permTeleport": "瞬間傳送你的代理人",
   "events.permTrackCamera": "追蹤你的相機",
-  "events.permUnknownFlags": "未知的權限旗標（{flags}）",
   "events.permissionRequest": "權限請求",
   "events.placeAtUnnamedRegion": "區域（{x}, {y}, {z}）",
   "events.regionDefaultName": "區域",

@@ -445,7 +445,6 @@
   "events.permTakeControls": "Ενέργεια στα χειριστήριά σου",
   "events.permTeleport": "Τηλεμεταφορά σου",
   "events.permTrackCamera": "Παρακολούθηση της κάμεράς σου",
-  "events.permUnknownFlags": "Άγνωστες σημαίες δικαιωμάτων ({flags})",
   "events.permissionRequest": "Αίτημα δικαιώματος",
   "events.placeAtUnnamedRegion": "Περιοχή ({x}, {y}, {z})",
   "events.regionDefaultName": "Περιοχή",

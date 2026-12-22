@@ -445,7 +445,6 @@
   "events.permTakeControls": "Kontrol girişlerinizle hareket etmek",
   "events.permTeleport": "Ajanınızı ışınlamak",
   "events.permTrackCamera": "Kameranızı izlemek",
-  "events.permUnknownFlags": "Bilinmeyen izin bayrakları ({flags})",
   "events.permissionRequest": "İzin isteği",
   "events.placeAtUnnamedRegion": "Bölge ({x}, {y}, {z})",
   "events.regionDefaultName": "Bölge",

@@ -445,7 +445,6 @@
   "events.permTakeControls": "Beavatkozás az irányításodba",
   "events.permTeleport": "Az ágensed teleportálása",
   "events.permTrackCamera": "Kamerád követése",
-  "events.permUnknownFlags": "Ismeretlen jogosultságjelzők ({flags})",
   "events.permissionRequest": "Jogosultságkérés",
   "events.placeAtUnnamedRegion": "Régió ({x}, {y}, {z})",
   "events.regionDefaultName": "Régió",

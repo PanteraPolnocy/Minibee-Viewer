@@ -446,7 +446,6 @@
   "events.permTakeControls": "Acționează după comenzile tale",
   "events.permTeleport": "Teleportează-ți agentul",
   "events.permTrackCamera": "Urmărește-ți camera",
-  "events.permUnknownFlags": "Marcaje de permisiune necunoscute ({flags})",
   "events.permissionRequest": "Cerere de permisiune",
   "events.placeAtUnnamedRegion": "Regiune ({x}, {y}, {z})",
   "events.regionDefaultName": "Regiune",

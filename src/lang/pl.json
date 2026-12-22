@@ -447,7 +447,6 @@
   "events.permTakeControls": "Reagować na twoje klawisze sterowania",
   "events.permTeleport": "Teleportować twojego awatara",
   "events.permTrackCamera": "Śledzić twoją kamerę",
-  "events.permUnknownFlags": "Nieznane flagi uprawnień ({flags})",
   "events.permissionRequest": "Prośba o uprawnienia",
   "events.placeAtUnnamedRegion": "Region ({x}, {y}, {z})",
   "events.regionDefaultName": "Region",

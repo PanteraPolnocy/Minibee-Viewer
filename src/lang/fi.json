@@ -445,7 +445,6 @@
   "events.permTakeControls": "Toimia ohjaussyötteidesi perusteella",
   "events.permTeleport": "Teleportata agenttisi",
   "events.permTrackCamera": "Seurata kameraasi",
-  "events.permUnknownFlags": "Tuntemattomat oikeusliput ({flags})",
   "events.permissionRequest": "Oikeuspyyntö",
   "events.placeAtUnnamedRegion": "Alue ({x}, {y}, {z})",
   "events.regionDefaultName": "Alue",

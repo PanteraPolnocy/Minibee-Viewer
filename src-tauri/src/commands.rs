@@ -2996,6 +2996,7 @@ pub async fn sl_request_map_agents(state: State<'_, Arc<AppState>>, grid_x: i64,
 #[tauri::command]
 pub async fn sl_reply_script_permission(state: State<'_, Arc<AppState>>, task_id: String, item_id: String, questions: i64) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
+    let questions = crate::bridge::session::grantable_script_permissions(questions);
     s.send_encoded(
         "ScriptAnswerYes",
         &json!({

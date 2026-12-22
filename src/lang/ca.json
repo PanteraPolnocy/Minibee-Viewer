@@ -446,7 +446,6 @@
   "events.permTakeControls": "Actuar sobre les teves entrades de control",
   "events.permTeleport": "Teletransportar el teu agent",
   "events.permTrackCamera": "Seguir la càmera",
-  "events.permUnknownFlags": "Indicadors de permís desconeguts ({flags})",
   "events.permissionRequest": "Sol·licitud de permís",
   "events.placeAtUnnamedRegion": "Regió ({x}, {y}, {z})",
   "events.regionDefaultName": "Regió",

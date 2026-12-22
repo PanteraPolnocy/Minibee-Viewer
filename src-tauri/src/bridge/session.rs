@@ -1078,6 +1078,17 @@ fn script_permission_line(bit: u32) -> Option<UiText> {
 /// The permission bits worth a caution: money and privileged land access.
 const SCRIPT_PERMISSION_CAUTION: u32 = 2 | 524288;
 
+/// Every permission a script can be given here: the bits
+/// `script_permission_line` has words for (1 << 1 to 1 << 19).
+const SCRIPT_PERMISSIONS_KNOWN: u32 = 0x000F_FFFE;
+
+/// What may be granted of a permission mask: a script gets what its card
+/// listed and nothing besides, whatever else the request - or the answer the
+/// page sends back - carries.
+pub(crate) fn grantable_script_permissions(mask: i64) -> i64 {
+    mask & i64::from(SCRIPT_PERMISSIONS_KNOWN)
+}
+
 /// Decode a ScriptQuestion permission mask into human-readable lines (lowest
 /// bit first) plus a caution flag.
 fn describe_script_permissions(mask: u32) -> (Vec<UiText>, bool) {
@@ -1094,9 +1105,6 @@ fn describe_script_permissions(mask: u32) -> (Vec<UiText>, bool) {
                 caution = true;
             }
         }
-    }
-    if lines.is_empty() && mask != 0 {
-        lines.push(UiText::new("events.permUnknownFlags", json!({ "flags": format!("0x{mask:x}") })));
     }
     (lines, caution)
 }
@@ -3084,8 +3092,17 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             if task_id.is_empty() || item_id.is_empty() || state.is_muted(&task_id) {
                 return actions;
             }
+            // The card asks for what it can name, and so that is all it can
+            // grant. A request for nothing known is not shown at all.
+            let questions = grantable_script_permissions(inst_i64(&d, "Questions")) as u32;
+            if questions == 0 {
+                return actions;
+            }
+            // A script that keeps asking gets one card, not one per request.
+            if state.is_duplicate_im(&format!("script-question\0{task_id}\0{item_id}\0{questions}")) {
+                return actions;
+            }
             let (name, unnamed) = name_or_stand_in(inst_text(&d, "ObjectName"), object_default_name);
-            let questions = inst_i64(&d, "Questions") as u32;
             let (lines, caution) = describe_script_permissions(questions);
             // The card lists the permissions from `lines`, each a keyed line;
             // `text` is the headline the event list and previews show.
@@ -7705,6 +7722,70 @@ mod tests {
         assert_eq!(e["permission"]["hasCaution"], true);
         assert_eq!(e["permission"]["lines"][0]["text"], "Take Linden dollars (L$) from your account");
         assert_eq!(e["permission"]["lines"][0]["key"], "events.permDebit");
+    }
+
+    fn script_question(item: &str, questions: i64) -> Value {
+        json!({
+            "name": "ScriptQuestion",
+            "blocks": { "Data": [{
+                "TaskID": "d0000000-0000-0000-0000-000000000001", "ItemID": item,
+                "ObjectName": B64.encode(b"Gadget\0"), "ObjectOwner": B64.encode(b"Bob\0"),
+                "Questions": questions,
+            }] }
+        })
+    }
+
+    #[test]
+    fn a_permission_card_grants_only_what_it_lists() {
+        let item = "d0000000-0000-0000-0000-000000000003";
+        // Animate (16) and attach (32), with two bits nothing here has words for.
+        let mut st = me_state();
+        let a = route(&mut st, &script_question(item, 16 | 32 | (1 << 20) | (1 << 27)));
+        let e = emit_of(&a, "event").expect("the card");
+        assert_eq!(e["permission"]["questions"], 48, "what Allow sends back is what was listed");
+        let keys: Vec<&str> = e["permission"]["lines"].as_array().unwrap().iter().filter_map(|l| l["key"].as_str()).collect();
+        assert_eq!(keys, ["events.permAnimate", "events.permAttach"]);
+        assert_eq!(e["permission"]["hasCaution"], false);
+        // Nothing known asked: no card that could only grant the unknown.
+        for unknown in [0, 1, 1 << 20, (1 << 20) | (1 << 30), -1i64 << 20] {
+            let mut st = me_state();
+            assert!(route(&mut st, &script_question(item, unknown)).is_empty(), "{unknown:#x}");
+        }
+        // The answer is cut the same way, whatever the page hands in.
+        assert_eq!(grantable_script_permissions(48), 48);
+        assert_eq!(grantable_script_permissions(48 | (1 << 20)), 48);
+        assert_eq!(grantable_script_permissions(-1), i64::from(SCRIPT_PERMISSIONS_KNOWN));
+        assert_eq!(grantable_script_permissions(0), 0);
+    }
+
+    #[test]
+    fn every_permission_with_words_can_be_granted_and_no_other() {
+        let mut worded = 0u32;
+        for shift in 0..32 {
+            if script_permission_line(1 << shift).is_some() {
+                worded |= 1 << shift;
+            }
+        }
+        assert_eq!(worded, SCRIPT_PERMISSIONS_KNOWN);
+        assert_eq!(SCRIPT_PERMISSION_CAUTION & !SCRIPT_PERMISSIONS_KNOWN, 0, "a caution is for something grantable");
+        let (lines, caution) = describe_script_permissions(u32::MAX);
+        assert_eq!(lines.len(), SCRIPT_PERMISSIONS_KNOWN.count_ones() as usize);
+        assert!(caution);
+    }
+
+    #[test]
+    fn a_script_that_keeps_asking_gets_one_card() {
+        let item = "d0000000-0000-0000-0000-000000000003";
+        let mut st = me_state();
+        assert!(emit_of(&route(&mut st, &script_question(item, 16)), "event").is_some());
+        st.now_ms += 1000;
+        assert!(route(&mut st, &script_question(item, 16)).is_empty(), "the same request a second later");
+        // Something else asked, or another script asking, is a card of its own.
+        assert!(emit_of(&route(&mut st, &script_question(item, 16 | 32)), "event").is_some());
+        assert!(emit_of(&route(&mut st, &script_question("d0000000-0000-0000-0000-000000000004", 16)), "event").is_some());
+        // Asked again once it has been quiet for a while, it is shown again.
+        st.now_ms += 60_000;
+        assert!(emit_of(&route(&mut st, &script_question(item, 16)), "event").is_some());
     }
 
     #[test]

@@ -444,7 +444,6 @@
   "events.permTakeControls": "Bertindak berdasarkan masukan kontrol Anda",
   "events.permTeleport": "Menteleportasi agen Anda",
   "events.permTrackCamera": "Melacak kamera Anda",
-  "events.permUnknownFlags": "Tanda izin yang tidak diketahui ({flags})",
   "events.permissionRequest": "Permintaan izin",
   "events.placeAtUnnamedRegion": "Wilayah ({x}, {y}, {z})",
   "events.regionDefaultName": "Wilayah",

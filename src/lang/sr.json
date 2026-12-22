@@ -446,7 +446,6 @@
   "events.permTakeControls": "Delovati po kontrolama",
   "events.permTeleport": "Teleportovati agenta",
   "events.permTrackCamera": "Pratiti kameru",
-  "events.permUnknownFlags": "Nepoznate oznake dozvola ({flags})",
   "events.permissionRequest": "Zahtev za dozvolu",
   "events.placeAtUnnamedRegion": "Region ({x}, {y}, {z})",
   "events.regionDefaultName": "Region",
