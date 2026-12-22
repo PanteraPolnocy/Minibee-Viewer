@@ -5138,7 +5138,12 @@ fn route_im(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
     // notice over its sender either. Without this, re-reading a notice we
     // posted ourselves timed out with "the group server did not answer".
     let is_group_notice = matches!(dialog, 32 | 37);
-    if !is_group_notice && same_uuid(&from_id, &state.agent_id) {
+    // What an object sends - its message (19, or 31 as an alert) and an item
+    // it hands over (9) - carries the object's OWNER in AgentID. For the
+    // user's own vendor, rental box or security orb that owner is the user,
+    // and such a line is no echo either.
+    let object_im = matches!(dialog, 9 | 19 | 31);
+    if !is_group_notice && !object_im && same_uuid(&from_id, &state.agent_id) {
         return actions;
     }
     let is_session = from_group || dialog == 15 || dialog == 16 || dialog == 17;
@@ -5190,7 +5195,6 @@ fn route_im(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
     // owner with the object's name (or the group with the inviter's) for the
     // rest of the session, so they are shown as sent and neither cached nor
     // looked up as an avatar.
-    let object_im = matches!(dialog, 9 | 19 | 31);
     let wire_named = notice_from_group || object_im || dialog == 3;
     // A plain IM from nobody (AgentID null) is the grid speaking. It gets
     // the system chat line, never an IM tab under a null resident.
@@ -6220,6 +6224,34 @@ mod tests {
         st.muted.insert(OTHER.into(), 0);
         assert!(route(&mut st, &im_packet(19, OTHER, ME, false, object_id, "spam", "")).is_empty());
         assert!(route(&mut st, &im_packet(31, OTHER, ME, false, object_id, "spam", "")).is_empty());
+    }
+
+    // What the user's own objects send them - a vendor's sale notice, a rental
+    // box's reminder, an item handed over - names the user as the owner in
+    // AgentID. It is no echo of anything the user sent, and it used to be
+    // dropped as one.
+    #[test]
+    fn the_users_own_objects_reach_them() {
+        let mut st = me_state();
+        let object_id = "66666666-6666-6666-6666-666666666666";
+        let a = route(&mut st, &im_packet(19, ME, ME, false, object_id, "Sold: Blue Hat for L$50", ""));
+        let c = emit_of(&a, "chat").expect("the vendor's line");
+        assert_eq!(c["source"], "object");
+        assert_eq!(c["fromId"], object_id);
+        assert_eq!(c["ownerId"], ME);
+        assert_eq!(c["text"], "Sold: Blue Hat for L$50");
+        let a = route(&mut st, &im_packet(31, ME, ME, false, object_id, "Rent runs out tomorrow", ""));
+        assert_eq!(emit_of(&a, "chat").expect("the alert form")["alert"], true);
+        let a = route(&mut st, &im_packet(9, ME, ME, false, "33333333-3333-3333-3333-333333333333", "Blue Hat", ""));
+        assert_eq!(emit_of(&a, "event").expect("the offer card")["prompt"]["fromTask"], true);
+        assert!(st.cached_name(ME).is_none(), "the object's name does not replace the user's");
+        // Blocking the object still silences it.
+        st.muted.insert(object_id.into(), 0);
+        assert!(route(&mut st, &im_packet(19, ME, ME, false, object_id, "spam", "")).is_empty());
+        // Anything else that names the user as its sender is an echo.
+        for dialog in [0, 17, 22, 38, 41] {
+            assert!(route(&mut st, &im_packet(dialog, ME, ME, false, object_id, "echo", "")).is_empty(), "dialog {dialog}");
+        }
     }
 
     fn group_invite_packet(group: &str, tx: &str, text: &str, bucket: &[u8]) -> Value {
