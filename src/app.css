@@ -1648,7 +1648,7 @@ button.bee-menu__value--action:disabled {
 
 .interactive-prompt__url-label {
   font-weight: 600;
-  color: var(--text-secondary, #b8c0cc);
+  color: var(--text);
 }
 
 .msg--script-permission-caution {
@@ -1709,7 +1709,7 @@ button.bee-menu__value--action:disabled {
   max-height: calc(1.45em * 3 + 22px);
   padding: 10px 14px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: 22px;
   background: var(--bg-input);
   color: var(--text);
   font: inherit;
@@ -3658,7 +3658,7 @@ button.bee-menu__value--action:disabled {
   max-height: 88dvh;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius);
   background: var(--bg-elevated);
   color: var(--text);
   overflow: hidden;
@@ -4473,7 +4473,7 @@ html.remote-nav .settings-control--toggle:focus-within {
 
 .slurl-link:hover,
 .slurl-link:focus {
-  color: var(--accent-bright, #f0c040);
+  color: var(--accent-hover);
 }
 
 /* Chat and IM hyperlinks, split into trusted vs external. */
@@ -4501,7 +4501,7 @@ html.remote-nav .settings-control--toggle:focus-within {
 
 .chat-link:hover,
 .chat-link:focus {
-  color: var(--accent-bright, #f0c040);
+  color: var(--accent-hover);
 }
 
 /* Clickable object title that opens the owner's profile */
@@ -4640,7 +4640,7 @@ html.remote-nav .settings-control--toggle:focus-within {
   color: rgba(255, 255, 255, 0.92);
   font-size: 0.78rem;
   font-weight: 800;
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--mono);
   letter-spacing: 0.02em;
   line-height: 1;
   cursor: pointer;
@@ -5328,7 +5328,7 @@ html.remote-nav .settings-control--toggle:focus-within {
   height: 84px;
   object-fit: cover;
   border-radius: var(--radius-sm);
-  background: var(--bg);
+  background: var(--bg-deep);
 }
 
 .search-result__desc,

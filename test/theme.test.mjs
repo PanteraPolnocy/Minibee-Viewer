@@ -80,6 +80,26 @@ for (const [name, theme] of Object.entries(THEMES)) {
   });
 }
 
+// A token read with var() but defined nowhere makes its whole declaration
+// void: a corner stays square, a hover colour falls back to one made for
+// another theme. Every token read is one the stylesheet defines or a script
+// sets, and both themes carry the same set.
+test('every token the stylesheet reads is defined', () => {
+  const src = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
+  const sheet = CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+  const defined = new Set([...sheet.matchAll(/(?:^|[;{\s])(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+  const read = new Set([...sheet.matchAll(/var\(\s*(--[a-z0-9-]+)/g)].map((m) => m[1]));
+  assert.ok(defined.size >= 30 && read.size >= 30, 'the tokens were found');
+  const scripts = fs.readdirSync(path.join(src, 'js'), { recursive: true })
+    .filter((name) => String(name).endsWith('.ts'))
+    .map((name) => fs.readFileSync(path.join(src, 'js', String(name)), 'utf8')).join('\n');
+  assert.ok(scripts.length > 100000, 'the scripts were read');
+  const stray = [...read].filter((name) => !defined.has(name) && !scripts.includes("'" + name + "'")).sort();
+  assert.deepEqual(stray, [], 'read but never defined');
+  assert.deepEqual(Object.keys(THEMES.light).sort(), Object.keys(THEMES.dark).sort(),
+    'the light theme defines what the dark one does');
+});
+
 test('the quiet pill is what group counts wear, everywhere they show', () => {
   const rule = /([^{}]+)\{[^{}]*background:\s*var\(--pill-quiet-bg\)[^{}]*\}/.exec(CSS);
   assert.ok(rule, 'one rule paints the quiet pill');
