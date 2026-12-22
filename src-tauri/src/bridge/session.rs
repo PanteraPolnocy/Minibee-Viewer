@@ -3915,7 +3915,9 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                 json!({ "position": { "x": px, "y": py, "z": pz }, "region": region_obj(state), "source": "movement" }),
             ));
             actions.push(Action::InterestList360);
-            actions.extend(stand_up_on_arrival(state));
+            // No standing up here: this also follows a region crossing, and
+            // whoever rides a vehicle over the border is still sitting on it.
+            // A teleport stands the avatar up where it finishes.
             // Belt and braces for the landing clip: the sim drops us slightly
             // above ground on arrival and plays land/soft-land, and if that
             // AvatarAnimation packet is lost our FINISH_ANIM reply never fires.
@@ -4916,6 +4918,8 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
             // Consumed: the name must never outlive its own trip (a landmark
             // or lure arrival carries no target of its own to overwrite it).
             state.tp_target = None;
+            // Nobody arrives by teleport still sitting on what they left.
+            actions.extend(stand_up_on_arrival(state));
             // The old region's objects and neighbours are gone whatever the
             // body says about the destination: a missing RegionHandle must not
             // leave them haunting the new region (the UDP arm clears likewise).
@@ -6099,6 +6103,38 @@ mod tests {
         }));
         assert!(!st.sitting, "arriving anywhere means we're on our feet");
         assert_eq!(emit_of(&a, "sit-state").expect("sit-state")["sitting"], false);
+        // A teleport to another region finishes over the event queue.
+        let mut st = SessionState { agent_id: "me".into(), sitting: true, sit_object: "sofa".into(), ..Default::default() };
+        let a = route_eq(&mut st, "TeleportFinish", &json!({
+            "Info": [{ "SimIP": [10, 0, 0, 2], "SimPort": 13001, "SeedCapability": "https://sim.example/cap/1", "RegionHandle": [0, 3, 232, 0, 0, 3, 232, 0] }]
+        }));
+        assert!(!st.sitting);
+        assert!(st.sit_object.is_empty());
+        assert_eq!(emit_of(&a, "sit-state").expect("sit-state")["sitting"], false);
+        assert!(emit_of(&a, "teleport-finish").is_some());
+    }
+
+    #[test]
+    fn a_region_crossing_keeps_the_seat() {
+        // Riding a vehicle over the border: the new region confirms the
+        // arrival like any other, and the rider is still on the vehicle.
+        let mut st = SessionState { agent_id: "me".into(), sitting: true, sit_object: "boat".into(), ..Default::default() };
+        let a = route_eq(&mut st, "CrossedRegion", &json!({
+            "RegionData": [{ "SimIP": [10, 0, 0, 3], "SimPort": 13002, "SeedCapability": "https://sim.example/cap/2", "RegionHandle": [0, 3, 233, 0, 0, 3, 232, 0] }],
+            "Info": [{ "Position": [2.0, 100.0, 21.0], "LookAt": [1.0, 0.0, 0.0] }],
+        }));
+        assert!(emit_of(&a, "sit-state").is_none());
+        let a = route(&mut st, &json!({
+            "name": "AgentMovementComplete",
+            "blocks": {
+                "AgentData": [{ "AgentID": "me", "SessionID": "s" }],
+                "Data": [{ "Position": [2.0, 100.0, 21.0], "LookAt": [1.0, 0.0, 0.0], "RegionHandle": "0", "Timestamp": 0 }],
+            }
+        }));
+        assert!(st.sitting, "the arrival is no reason to be on one's feet");
+        assert_eq!(st.sit_object, "boat");
+        assert!(emit_of(&a, "sit-state").is_none());
+        assert!(emit_of(&a, "position").is_some());
     }
 
     #[test]
