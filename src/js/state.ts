@@ -128,22 +128,24 @@ const BeeState = (function () {
     return true;
   }
 
+  // The parts of a message that are objects of their own. A patch names the
+  // fields of one that change - an answered card says only that it was
+  // answered, and how - and the rest of the part stays as it was.
+  const MESSAGE_PARTS = ['dialog', 'permission', 'prompt', 'payment'];
+  function applyMessagePatch(msg, partial) {
+    const next = Object.assign({}, partial || {});
+    MESSAGE_PARTS.forEach(function (part) {
+      if (next[part] && typeof next[part] === 'object') {
+        next[part] = Object.assign({}, msg[part], next[part]);
+      }
+    });
+    Object.assign(msg, next);
+  }
+
   function patchEventMessage(id, partial) {
     const msg = state.eventMessages.find(function (m) { return m.id === id; });
     if (!msg) return false;
-    Object.assign(msg, partial || {});
-    if (partial && partial.dialog) {
-      msg.dialog = Object.assign({}, msg.dialog, partial.dialog);
-    }
-    if (partial && partial.permission) {
-      msg.permission = Object.assign({}, msg.permission, partial.permission);
-    }
-    if (partial && partial.prompt) {
-      msg.prompt = Object.assign({}, msg.prompt, partial.prompt);
-    }
-    if (partial && partial.payment) {
-      msg.payment = Object.assign({}, msg.payment, partial.payment);
-    }
+    applyMessagePatch(msg, partial);
     emit('event-updated', msg);
     return true;
   }
@@ -434,16 +436,7 @@ const BeeState = (function () {
   function patchChatMessage(id, partial) {
     const msg = state.chatMessages.find(function (m) { return m.id === id; });
     if (!msg) return false;
-    Object.assign(msg, partial || {});
-    if (partial && partial.dialog) {
-      msg.dialog = Object.assign({}, msg.dialog, partial.dialog);
-    }
-    if (partial && partial.permission) {
-      msg.permission = Object.assign({}, msg.permission, partial.permission);
-    }
-    if (partial && partial.prompt) {
-      msg.prompt = Object.assign({}, msg.prompt, partial.prompt);
-    }
+    applyMessagePatch(msg, partial);
     emit('chat-updated', msg);
     return true;
   }
