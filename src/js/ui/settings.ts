@@ -22,127 +22,144 @@ const BeeSettingsUI = (function () {
     license: 'settings-pane-license'
   };
 
-  // Interactive preference controls, grouped for display. Numeric bounds and
-  // steps come from BeeSettings.SCHEMA, so this list stays in sync with the
-  // schema. The table exists before the dictionary is loaded, so its wording
-  // sits in functions that translate as the controls are built.
-  const GROUPS = [
-    { section: function () { return t('settings.sectionAppearance'); }, items: [
-      // The language names stay in their own language (BeeI18n.languages),
-      // so this one list is a plain array.
-      { key: 'language', label: function () { return t('settings.language'); }, kind: 'select',
-        options: BeeI18n.languages() },
-      { key: 'theme', label: function () { return t('settings.theme'); }, kind: 'select',
-        options: function () {
-          return [['dark', t('settings.themeDark')], ['light', t('settings.themeLight')],
-            ['system', t('settings.themeSystem')]];
-        } }
+  // Interactive preference controls: categories, each a few titled sections
+  // of controls. Numeric bounds and steps come from BeeSettings.SCHEMA, so
+  // this list stays in sync with the schema. The table exists before the
+  // dictionary is loaded, so its wording sits in functions that translate as
+  // the controls are built.
+  const CATEGORIES = [
+    { id: 'general', label: function () { return t('settings.catGeneral'); }, groups: [
+      { section: function () { return t('settings.sectionAppearance'); }, items: [
+        // The language names stay in their own language (BeeI18n.languages),
+        // so this one list is a plain array.
+        { key: 'language', label: function () { return t('settings.language'); }, kind: 'select',
+          options: BeeI18n.languages() },
+        { key: 'theme', label: function () { return t('settings.theme'); }, kind: 'select',
+          options: function () {
+            return [['dark', t('settings.themeDark')], ['light', t('settings.themeLight')],
+              ['system', t('settings.themeSystem')]];
+          } }
+      ] },
+      { section: function () { return t('settings.sectionConnection'); }, items: [
+        { key: 'autoReconnect', kind: 'toggle',
+          label: function () { return t('settings.autoReconnect'); } },
+        { key: 'dataSaver', kind: 'toggle',
+          label: function () { return t('settings.dataSaver'); } }
+      ] },
+      { section: function () { return t('settings.sectionAvatar'); }, items: [
+        { key: 'autoSitAfterLogin', kind: 'toggle',
+          label: function () { return t('settings.autoSitAfterLogin'); } }
+      ] }
     ] },
-    { section: function () { return t('settings.sectionConnection'); }, items: [
-      { key: 'autoReconnect', kind: 'toggle',
-        label: function () { return t('settings.autoReconnect'); } },
-      { key: 'dataSaver', kind: 'toggle',
-        label: function () { return t('settings.dataSaver'); } }
+    { id: 'chat', label: function () { return t('settings.catChat'); }, groups: [
+      { section: function () { return t('settings.sectionNotifications'); }, items: [
+        { key: 'imSound', kind: 'toggle',
+          label: function () { return t('settings.imSound'); } },
+        { key: 'imSoundGroups', kind: 'toggle',
+          label: function () { return t('settings.imSoundGroups'); } }
+      ] },
+      { section: function () { return t('settings.sectionMessages'); }, items: [
+        { key: 'imOfflineMessages', kind: 'toggle',
+          label: function () { return t('settings.imOfflineMessages'); } }
+      ] },
+      { section: function () { return t('settings.sectionNearbyChat'); }, items: [
+        { key: 'chatRadarPanel', kind: 'toggle',
+          label: function () { return t('settings.chatRadarPanel'); } }
+      ] },
+      { section: function () { return t('settings.sectionChatLogs'); }, items: [
+        { key: 'chatLogsAvatars', kind: 'toggle',
+          label: function () { return t('settings.chatLogsAvatars'); } },
+        { key: 'chatLogsGroups', kind: 'toggle',
+          label: function () { return t('settings.chatLogsGroups'); } },
+        { key: 'chatLogsLocal', kind: 'toggle',
+          label: function () { return t('settings.chatLogsLocal'); } }
+      ] }
     ] },
-    { section: function () { return t('settings.sectionNotifications'); }, items: [
-      { key: 'imSound', kind: 'toggle',
-        label: function () { return t('settings.imSound'); } },
-      { key: 'imSoundGroups', kind: 'toggle',
-        label: function () { return t('settings.imSoundGroups'); } }
+    { id: 'people', label: function () { return t('settings.catPeople'); }, groups: [
+      { section: function () { return t('settings.sectionRadar'); }, items: [
+        { key: 'radarRange', label: function () { return t('radar.range'); }, kind: 'range', unit: 'm' },
+        { key: 'radarAlerts', label: function () { return t('settings.radarAlerts'); }, kind: 'toggle' },
+        // The sound belongs to the alerts: with those off there is nothing to hear.
+        { key: 'radarSound', label: function () { return t('settings.radarSound'); }, kind: 'toggle',
+          enabledBy: 'radarAlerts' }
+      ] },
+      { section: function () { return t('settings.sectionBuddies'); }, items: [
+        { key: 'buddiesOnlineOnly', kind: 'toggle',
+          label: function () { return t('settings.buddiesOnlineOnly'); } }
+      ] }
     ] },
-    { section: function () { return t('settings.sectionMessages'); }, items: [
-      { key: 'imOfflineMessages', kind: 'toggle',
-        label: function () { return t('settings.imOfflineMessages'); } }
+    { id: 'world', label: function () { return t('settings.catWorld'); }, groups: [
+      { section: function () { return t('settings.sectionSearch'); }, items: [
+        { key: 'maturity', kind: 'select',
+          label: function () { return t('settings.maturity'); },
+          options: function () {
+            return [['general', t('settings.maturityGeneral')],
+              ['moderate', t('settings.maturityModerate')],
+              ['adult', t('settings.maturityAdult')]];
+          } }
+      ] },
+      { section: function () { return t('settings.sectionDestinations'); }, items: [
+        { key: 'destFeed', label: function () { return t('settings.destFeed'); }, kind: 'select',
+          options: function () {
+            return [['mobile', t('settings.feedMobile')], ['popular', t('settings.feedPopular')],
+              ['new', t('settings.feedNew')], ['editor', t('settings.feedEditor')],
+              ['events', t('settings.feedEvents')]];
+          } }
+      ] },
+      { section: function () { return t('settings.sectionInteract'); }, items: [
+        { key: 'objectsRange', kind: 'select',
+          label: function () { return t('settings.objectsRange'); },
+          options: function () {
+            return ['16', '32', '48', '64', '96', '128', '256', '384'].map(function (v) {
+              return [v, t('units.metres', { value: v })];
+            });
+          } },
+        { key: 'objectsIncludeAttachments', kind: 'toggle',
+          label: function () { return t('interact.includeAttachments'); } },
+        { key: 'objectsIncludePhysical', kind: 'toggle',
+          label: function () { return t('interact.includePhysical'); } }
+      ] }
     ] },
-    { section: function () { return t('settings.sectionNearbyChat'); }, items: [
-      { key: 'chatRadarPanel', kind: 'toggle',
-        label: function () { return t('settings.chatRadarPanel'); } }
-    ] },
-    { section: function () { return t('settings.sectionAvatar'); }, items: [
-      { key: 'autoSitAfterLogin', kind: 'toggle',
-        label: function () { return t('settings.autoSitAfterLogin'); } }
-    ] },
-    { section: function () { return t('settings.sectionRadar'); }, items: [
-      { key: 'radarRange', label: function () { return t('radar.range'); }, kind: 'range', unit: 'm' },
-      { key: 'radarAlerts', label: function () { return t('settings.radarAlerts'); }, kind: 'toggle' },
-      { key: 'radarSound', label: function () { return t('settings.radarSound'); }, kind: 'toggle' }
-    ] },
-    { section: function () { return t('settings.sectionBuddies'); }, items: [
-      { key: 'buddiesOnlineOnly', kind: 'toggle',
-        label: function () { return t('settings.buddiesOnlineOnly'); } }
-    ] },
-    { section: function () { return t('settings.sectionSearch'); }, items: [
-      { key: 'maturity', kind: 'select',
-        label: function () { return t('settings.maturity'); },
-        options: function () {
-          return [['general', t('settings.maturityGeneral')],
-            ['moderate', t('settings.maturityModerate')],
-            ['adult', t('settings.maturityAdult')]];
-        } }
-    ] },
-    { section: function () { return t('settings.sectionDestinations'); }, items: [
-      { key: 'destFeed', label: function () { return t('settings.destFeed'); }, kind: 'select',
-        options: function () {
-          return [['mobile', t('settings.feedMobile')], ['popular', t('settings.feedPopular')],
-            ['new', t('settings.feedNew')], ['editor', t('settings.feedEditor')],
-            ['events', t('settings.feedEvents')]];
-        } }
-    ] },
-    { section: function () { return t('settings.sectionVoice'); }, items: [
-      { key: 'voiceEnabled', kind: 'toggle',
-        label: function () { return t('settings.voiceEnabled'); } },
-      { key: 'voiceVolume', label: function () { return t('settings.volume'); }, kind: 'range', unit: '%' },
-      { key: 'voiceMicVolume', kind: 'range', unit: '%',
-        label: function () { return t('settings.voiceMicVolume'); } },
-      { key: 'voiceReleaseMic', kind: 'toggle',
-        label: function () { return t('settings.voiceReleaseMic'); } },
-      { key: 'voiceMicDevice', label: function () { return t('settings.voiceMicDevice'); }, kind: 'select',
-        missingLabel: function () { return t('settings.savedMicUnavailable'); },
-        optionsFn: function () {
-          return (typeof window.BeeVoice !== 'undefined' && window.BeeVoice)
-            ? window.BeeVoice.listDevices('audioinput')
-            : Promise.resolve([['', t('voice.systemDefault')]]);
-        } },
-      { key: 'voiceOutputDevice', kind: 'select',
-        label: function () { return t('settings.voiceOutputDevice'); },
-        missingLabel: function () { return t('settings.savedOutputUnavailable'); },
-        optionsFn: function () {
-          return (typeof window.BeeVoice !== 'undefined' && window.BeeVoice)
-            ? window.BeeVoice.listDevices('audiooutput')
-            : Promise.resolve([['', t('voice.systemDefault')]]);
-        } }
-    ] },
-    { section: function () { return t('settings.sectionChatLogs'); }, items: [
-      { key: 'chatLogsAvatars', kind: 'toggle',
-        label: function () { return t('settings.chatLogsAvatars'); } },
-      { key: 'chatLogsGroups', kind: 'toggle',
-        label: function () { return t('settings.chatLogsGroups'); } },
-      { key: 'chatLogsLocal', kind: 'toggle',
-        label: function () { return t('settings.chatLogsLocal'); } }
-    ] },
-    { section: function () { return t('settings.sectionParcelMusic'); }, items: [
-      { key: 'parcelMusicEnabled', kind: 'toggle',
-        label: function () { return t('settings.parcelMusicEnabled'); } },
-      { key: 'parcelMusicVolume', label: function () { return t('settings.volume'); }, kind: 'range', unit: '%' }
-    ] },
-    { section: function () { return t('settings.sectionInteract'); }, items: [
-      { key: 'objectsRange', kind: 'select',
-        label: function () { return t('settings.objectsRange'); },
-        options: function () {
-          return ['16', '32', '48', '64', '96', '128', '256', '384'].map(function (v) {
-            return [v, t('units.metres', { value: v })];
-          });
-        } },
-      { key: 'objectsIncludeAttachments', kind: 'toggle',
-        label: function () { return t('interact.includeAttachments'); } },
-      { key: 'objectsIncludePhysical', kind: 'toggle',
-        label: function () { return t('interact.includePhysical'); } }
+    { id: 'audio', label: function () { return t('settings.catAudio'); }, groups: [
+      { section: function () { return t('settings.sectionVoice'); }, items: [
+        { key: 'voiceEnabled', kind: 'toggle',
+          label: function () { return t('settings.voiceEnabled'); } },
+        { key: 'voiceVolume', label: function () { return t('settings.volume'); }, kind: 'range', unit: '%' },
+        { key: 'voiceMicVolume', kind: 'range', unit: '%',
+          label: function () { return t('settings.voiceMicVolume'); } },
+        { key: 'voiceReleaseMic', kind: 'toggle',
+          label: function () { return t('settings.voiceReleaseMic'); } },
+        { key: 'voiceMicDevice', label: function () { return t('settings.voiceMicDevice'); }, kind: 'select',
+          missingLabel: function () { return t('settings.savedMicUnavailable'); },
+          optionsFn: function () {
+            return (typeof window.BeeVoice !== 'undefined' && window.BeeVoice)
+              ? window.BeeVoice.listDevices('audioinput')
+              : Promise.resolve([['', t('voice.systemDefault')]]);
+          } },
+        { key: 'voiceOutputDevice', kind: 'select',
+          label: function () { return t('settings.voiceOutputDevice'); },
+          missingLabel: function () { return t('settings.savedOutputUnavailable'); },
+          optionsFn: function () {
+            return (typeof window.BeeVoice !== 'undefined' && window.BeeVoice)
+              ? window.BeeVoice.listDevices('audiooutput')
+              : Promise.resolve([['', t('voice.systemDefault')]]);
+          } }
+      ] },
+      { section: function () { return t('settings.sectionParcelMusic'); }, items: [
+        { key: 'parcelMusicEnabled', kind: 'toggle',
+          label: function () { return t('settings.parcelMusicEnabled'); } },
+        { key: 'parcelMusicVolume', label: function () { return t('settings.volume'); }, kind: 'range', unit: '%' }
+      ] }
     ] }
   ];
+  const DEFAULT_CATEGORY = CATEGORIES[0].id;
 
+  let activeCategory = DEFAULT_CATEGORY;
+  let query = '';       // what the search field holds; any text shows matches from every category
+  let sections = [];    // the built sections: { el, keys }
   let activeTab = DEFAULT_TAB;
   const loaded = { about: false, help: false, license: false, readme: false, privacy: false };
-  const rendered = {}; // per-control state, keyed by setting: { item, input, valueEl }
+  const rendered = {}; // per-control state, keyed by setting: { item, input, valueEl, row }
   let aboutInfo = null; // cached app_about payload, kept around for the Copy-all button
   let memTimer = null;  // refreshes the memory figure every 5s while About is open
 
@@ -183,29 +200,104 @@ const BeeSettingsUI = (function () {
     return String(value) + ' ' + item.unit;
   }
 
+  // Lower case with the accents off, so a word typed without them still
+  // finds its setting. The few letters that do not come apart into a letter
+  // and a mark get their plain form by hand.
+  const PLAIN_LETTERS = {
+    '\u0142': 'l', '\u00f8': 'o', '\u0111': 'd', '\u00df': 'ss',
+    '\u00e6': 'ae', '\u0153': 'oe', '\u0131': 'i'
+  };
+
+  function fold(text) {
+    return String(text === undefined || text === null ? '' : text)
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[\u0142\u00f8\u0111\u00df\u00e6\u0153\u0131]/g, function (c) { return PLAIN_LETTERS[c]; });
+  }
+
+  // What a search finds a control by: its label, the choices of a fixed
+  // list, its section and its category.
+  function searchText(cat, group, item) {
+    const parts = [item.label(), group.section(), cat.label()];
+    const options = typeof item.options === 'function' ? item.options() : item.options;
+    (options || []).forEach(function (opt) { parts.push(opt[1]); });
+    return fold(parts.join(' '));
+  }
+
+  // The settings on the page, in page order: those of one category, or -
+  // while the search field holds something - those of every category that
+  // carry each word typed.
+  function visibleKeys(text, categoryId) {
+    const words = fold(text).split(/\s+/).filter(Boolean);
+    const keys = [];
+    CATEGORIES.forEach(function (cat) {
+      if (!words.length && cat.id !== categoryId) return;
+      cat.groups.forEach(function (group) {
+        group.items.forEach(function (item) {
+          if (words.length) {
+            const hay = searchText(cat, group, item);
+            if (!words.every(function (word) { return hay.indexOf(word) !== -1; })) return;
+          }
+          keys.push(item.key);
+        });
+      });
+    });
+    return keys;
+  }
+
+  // The page's plan as plain data (ids, wording, keys), for the tests.
+  function layout() {
+    return CATEGORIES.map(function (cat) {
+      return {
+        id: cat.id,
+        label: cat.label(),
+        sections: cat.groups.map(function (group) {
+          return {
+            title: group.section(),
+            keys: group.items.map(function (item) { return item.key; })
+          };
+        })
+      };
+    });
+  }
+
   function buildRow(item) {
-    const row = document.createElement('div');
-    row.className = 'settings-control';
     const id = 'set-' + item.key;
-    const label = document.createElement('label');
-    label.className = 'settings-control__label';
-    label.textContent = item.label();
-    label.setAttribute('for', id);
     const current = BeeSettings.get(item.key);
 
     if (item.kind === 'toggle') {
+      // The row itself is the label, so a click or a tap anywhere on it
+      // flips the switch.
+      const row = document.createElement('label');
+      row.className = 'settings-control settings-control--toggle';
+      row.setAttribute('for', id);
+      const text = document.createElement('span');
+      text.className = 'settings-control__label';
+      text.textContent = item.label();
       const input = document.createElement('input');
       input.type = 'checkbox';
       input.id = id;
-      input.className = 'settings-control__toggle';
+      input.className = 'settings-switch';
+      input.setAttribute('role', 'switch');
       input.checked = !!current;
       input.addEventListener('change', function () {
         BeeSettings.set(item.key, input.checked);
       });
-      row.appendChild(label);
+      row.appendChild(text);
       row.appendChild(input);
-      rendered[item.key] = { item: item, input: input, valueEl: null };
-    } else if (item.kind === 'select') {
+      rendered[item.key] = { item: item, input: input, valueEl: null, row: row };
+      return row;
+    }
+
+    const row = document.createElement('div');
+    row.className = 'settings-control';
+    const label = document.createElement('label');
+    label.className = 'settings-control__label';
+    label.textContent = item.label();
+    label.setAttribute('for', id);
+
+    if (item.kind === 'select') {
       const select = document.createElement('select');
       select.id = id;
       select.className = 'settings-control__select';
@@ -242,9 +334,10 @@ const BeeSettingsUI = (function () {
       select.addEventListener('change', function () {
         BeeSettings.set(item.key, select.value);
       });
+      row.classList.add('settings-control--select');
       row.appendChild(label);
       row.appendChild(select);
-      rendered[item.key] = { item: item, input: select, valueEl: null };
+      rendered[item.key] = { item: item, input: select, valueEl: null, row: row };
     } else if (item.kind === 'range') {
       const spec = schemaOf(item.key);
       const input = document.createElement('input');
@@ -269,28 +362,148 @@ const BeeSettingsUI = (function () {
       row.classList.add('settings-control--stacked');
       row.appendChild(head);
       row.appendChild(input);
-      rendered[item.key] = { item: item, input: input, valueEl: valueEl };
+      rendered[item.key] = { item: item, input: input, valueEl: valueEl, row: row };
     }
     return row;
+  }
+
+  // The categories: a rail of buttons beside the page, and the same list as
+  // one select where there is no room for a rail (the stylesheet shows one
+  // or the other).
+  function buildCategories() {
+    const rail = document.getElementById('settings-cats');
+    if (rail) {
+      const active = document.activeElement as HTMLElement | null;
+      const had = active && rail.contains(active) ? active.dataset.settingsCat : '';
+      rail.innerHTML = '';
+      CATEGORIES.forEach(function (cat) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'settings-cat';
+        btn.dataset.settingsCat = cat.id;
+        btn.textContent = cat.label();
+        btn.addEventListener('click', function () { setCategory(cat.id); });
+        rail.appendChild(btn);
+        if (had === cat.id) btn.focus();
+      });
+    }
+    const select = document.getElementById('settings-cat-select') as HTMLSelectElement | null;
+    if (select) {
+      select.innerHTML = '';
+      CATEGORIES.forEach(function (cat) {
+        const o = document.createElement('option');
+        o.value = cat.id;
+        o.textContent = cat.label();
+        select.appendChild(o);
+      });
+    }
   }
 
   function buildControls() {
     const root = document.getElementById('settings-controls');
     if (!root || typeof BeeSettings === 'undefined') return;
+    // A rebuild (the tab opened again, another language) must not take the
+    // focus away from the control in hand.
+    const active = document.activeElement as HTMLElement | null;
+    const focusId = active && root.contains(active) ? active.id : '';
     root.innerHTML = '';
     Object.keys(rendered).forEach(function (k) { delete rendered[k]; });
-    GROUPS.forEach(function (group) {
-      const section = document.createElement('section');
-      section.className = 'settings-group';
-      const title = document.createElement('h3');
-      title.className = 'settings-group__title';
-      title.textContent = group.section();
-      section.appendChild(title);
-      group.items.forEach(function (item) {
-        if (schemaOf(item.key)) section.appendChild(buildRow(item));
+    sections = [];
+    CATEGORIES.forEach(function (cat) {
+      cat.groups.forEach(function (group) {
+        const section = document.createElement('section');
+        section.className = 'settings-group';
+        const title = document.createElement('h3');
+        title.className = 'settings-group__title';
+        title.textContent = group.section();
+        const card = document.createElement('div');
+        card.className = 'settings-card';
+        group.items.forEach(function (item) { card.appendChild(buildRow(item)); });
+        section.appendChild(title);
+        section.appendChild(card);
+        root.appendChild(section);
+        sections.push({ el: section, keys: group.items.map(function (item) { return item.key; }) });
       });
-      root.appendChild(section);
     });
+    buildCategories();
+    applyDependants();
+    applyFilter();
+    if (focusId) {
+      const again = document.getElementById(focusId);
+      if (again) again.focus();
+    }
+  }
+
+  // A control that only matters while another setting is on is greyed out
+  // with it; its own value is kept.
+  function applyDependants() {
+    if (typeof BeeSettings === 'undefined') return;
+    Object.keys(rendered).forEach(function (key) {
+      const entry = rendered[key];
+      if (!entry.item.enabledBy) return;
+      const off = !BeeSettings.get(entry.item.enabledBy);
+      entry.input.disabled = off;
+      entry.row.classList.toggle('settings-control--off', off);
+    });
+  }
+
+  // Show what visibleKeys() names: rows, the sections that still hold one,
+  // the category in view, and a line when a search finds nothing.
+  function applyFilter() {
+    const keys = visibleKeys(query, activeCategory);
+    const shown = {};
+    keys.forEach(function (key) { shown[key] = true; });
+    sections.forEach(function (section) {
+      let any = false;
+      section.keys.forEach(function (key) {
+        const on = shown[key] === true;
+        if (rendered[key]) rendered[key].row.hidden = !on;
+        if (on) any = true;
+      });
+      section.el.hidden = !any;
+    });
+    const searching = fold(query).trim() !== '';
+    document.querySelectorAll<HTMLElement>('.settings-cat').forEach(function (btn) {
+      const on = !searching && btn.dataset.settingsCat === activeCategory;
+      btn.classList.toggle('settings-cat--active', on);
+      if (on) btn.setAttribute('aria-current', 'true');
+      else btn.removeAttribute('aria-current');
+    });
+    const select = document.getElementById('settings-cat-select') as HTMLSelectElement | null;
+    if (select) {
+      // While a search is on no category is in view, and the select says so.
+      let searchOption = null;
+      Array.from(select.options).forEach(function (o) { if (o.value === '') searchOption = o; });
+      if (searching && !searchOption) {
+        searchOption = document.createElement('option');
+        searchOption.value = '';
+        searchOption.textContent = t('common.search');
+        select.insertBefore(searchOption, select.firstChild);
+      } else if (!searching && searchOption) {
+        select.removeChild(searchOption);
+      }
+      select.value = searching ? '' : activeCategory;
+    }
+    const none = document.getElementById('settings-search-none');
+    if (none) none.hidden = keys.length > 0;
+  }
+
+  // Choosing a category ends a search: the page shows that category from
+  // its top.
+  function setCategory(id) {
+    if (!CATEGORIES.some(function (cat) { return cat.id === id; })) return;
+    activeCategory = id;
+    query = '';
+    const search = document.getElementById('settings-search') as HTMLInputElement | null;
+    if (search) search.value = '';
+    applyFilter();
+    const pane = document.getElementById('settings-pane-prefs');
+    if (pane) pane.scrollTop = 0;
+  }
+
+  function setQuery(text) {
+    query = String(text || '');
+    applyFilter();
   }
 
   // Mirror an external settings change (e.g. the top-bar theme toggle, or the
@@ -805,10 +1018,21 @@ const BeeSettingsUI = (function () {
         BeeUpdater.checkManual(document.getElementById('about-update-status'));
       });
     }
+    const search = document.getElementById('settings-search') as HTMLInputElement | null;
+    if (search) {
+      search.addEventListener('input', function () { setQuery(search.value); });
+    }
+    const catSelect = document.getElementById('settings-cat-select') as HTMLSelectElement | null;
+    if (catSelect) {
+      catSelect.addEventListener('change', function () {
+        if (catSelect.value) setCategory(catSelect.value);
+      });
+    }
     buildControls();
     if (typeof BeeSettings !== 'undefined' && typeof BeeSettings.onChange === 'function') {
       BeeSettings.onChange(function (key) {
         syncControl(key);
+        applyDependants();
       });
     }
     // A language switch: the controls are rebuilt in the new words, and the
@@ -825,6 +1049,9 @@ const BeeSettingsUI = (function () {
 
   return {
     init: init,
-    activate: activate
+    activate: activate,
+    layout: layout,
+    visibleKeys: visibleKeys,
+    fold: fold
   };
 })();

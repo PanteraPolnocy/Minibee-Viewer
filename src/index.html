@@ -1201,8 +1201,18 @@
           </div>
 
           <div id="settings-pane-prefs" class="settings-pane" role="tabpanel" data-i18n-aria-label="settings.viewerSettings">
-            <p class="settings-note" data-i18n="settings.note"></p>
-            <div id="settings-controls" class="settings-controls"></div>
+            <div class="settings-prefs">
+              <div class="settings-side">
+                <input type="search" id="settings-search" class="toolbar-search settings-search" data-i18n-placeholder="settings.search" data-i18n-aria-label="common.search" autocomplete="off">
+                <select id="settings-cat-select" class="toolbar-select settings-cat-select" data-i18n-aria-label="settings.category"></select>
+                <div id="settings-cats" class="settings-cats" role="group" data-i18n-aria-label="settings.category"></div>
+                <p class="settings-note" data-i18n="settings.note"></p>
+              </div>
+              <div class="settings-main">
+                <div id="settings-controls" class="settings-controls"></div>
+                <p id="settings-search-none" class="settings-note settings-search-none" data-i18n="settings.searchNone" hidden></p>
+              </div>
+            </div>
           </div>
 
           <div id="settings-pane-about" class="settings-pane" role="tabpanel" data-i18n-aria-label="about.tab" hidden>
