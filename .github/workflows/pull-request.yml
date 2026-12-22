@@ -5,6 +5,8 @@ name: Pull Request check
 
 on:
   pull_request:
+  # By hand, for the same checks on a branch that has no pull request.
+  workflow_dispatch:
 
 # A new push to the same pull request makes the previous run pointless.
 concurrency:
