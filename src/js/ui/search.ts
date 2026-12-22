@@ -443,7 +443,7 @@ const BeeSearch = (function () {
     li.className = 'search-load-more';
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'btn btn--sm search-load-more__btn';
+    btn.className = 'btn btn--secondary btn--sm search-load-more__btn';
     btn.textContent = t('search.loadMore');
     btn.addEventListener('click', function () {
       if (searching) return;

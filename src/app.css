@@ -637,6 +637,21 @@ html.remote-nav [data-remote-adjust]:focus {
   border: 1px solid var(--border);
 }
 
+/* The quiet one: neither the main action nor the way out. Its outline is
+   drawn inside, so it stands no taller than a filled button beside it. */
+.btn--secondary {
+  background: var(--bg-input);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.btn--secondary:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--accent); }
+
+.btn--secondary:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .btn--danger {
   background: var(--danger);
   color: #fff;
