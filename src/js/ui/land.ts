@@ -66,6 +66,7 @@ const BeeLand = (function () {
 
   function clearDisplay() {
     formBaseline = null;
+    forgetPanes();
     const form = document.getElementById('land-form') as HTMLFormElement | null;
     if (form) form.reset();
     const snapshot = document.getElementById('land-snapshot') as HTMLImageElement | null;
@@ -118,14 +119,13 @@ const BeeLand = (function () {
       el.disabled = false;
       el.readOnly = true;
     });
-    // List editors and the landing-point buttons follow the same permission.
-    [
-      'land-allow-add-id', 'land-allow-add', 'land-ban-add-id', 'land-ban-hours',
-      'land-ban-add', 'land-landing-set', 'land-landing-clear'
-    ].forEach(function (id) {
+    // The landing-point buttons follow the same permission; the list editors
+    // also wait for their list (see syncListEditors).
+    ['land-landing-set', 'land-landing-clear'].forEach(function (id) {
       const el = document.getElementById(id) as HTMLInputElement | null;
       if (el) el.disabled = !canEdit;
     });
+    syncListEditors();
     // The avatar visibility/sound trio can only travel in the capability body.
     // Where the region offers no capability the save falls back to UDP, which
     // cannot carry them - so show them, but don't invite an edit that would
@@ -218,9 +218,9 @@ const BeeLand = (function () {
   // ParcelProperties) and each used to rewrite every control, wiping the edit.
   let formBaseline = null; // { key, values }
 
+  // Region and local id together: see BeeState.parcelKey.
   function parcelKey(parcel) {
-    if (!parcel) return '';
-    return parcel.localId ? 'local:' + parcel.localId : 'id:' + BeeUtils.normUuid(parcel.parcelId || '');
+    return BeeState.parcelKey(parcel);
   }
 
   function readEditable(id) {
@@ -548,9 +548,24 @@ const BeeLand = (function () {
   // set and sends it entire after every add/remove. The core chunks it.
 
   const lists = { access: [], ban: [], allowExp: [], blockExp: [] };
+  // Which of the two editable lists the parcel has reported. A list goes out
+  // whole and replaces the parcel's own, so one that was never read from this
+  // parcel is never sent to it.
+  const reported = { access: false, ban: false };
   let ownersLoaded = false;
-  let covenantLoaded = false;
   let envLoaded = false;
+
+  // The parcel the panes were last filled for. The lists, the owner census
+  // and the environment are that one parcel's and no other's.
+  let paneKey = '';
+
+  function panesAreOf(parcel) {
+    return !!parcel && !parcel.stub && parcelKey(parcel) === paneKey;
+  }
+
+  function listKnown(which, parcel) {
+    return reported[which] === true && panesAreOf(parcel);
+  }
 
   function flagsOf() { return BeeTransport.accessListFlags(); }
 
@@ -572,6 +587,8 @@ const BeeLand = (function () {
     const ul = document.getElementById(listId);
     if (!ul) return;
     ul.innerHTML = '';
+    // Not reported yet: a line saying "nobody" would be a guess.
+    if (!entries) return;
     if (!entries.length) {
       const li = document.createElement('li');
       li.className = 'land-owners-list__empty';
@@ -611,17 +628,36 @@ const BeeLand = (function () {
   }
 
   function renderAccessLists() {
-    renderEntryList('land-allow-list', lists.access, function (entry) {
+    renderEntryList('land-allow-list', reported.access ? lists.access : null, function (entry) {
       saveList('access', lists.access.filter(function (e) { return e.id !== entry.id; }));
     });
-    renderEntryList('land-ban-list', lists.ban, function (entry) {
+    renderEntryList('land-ban-list', reported.ban ? lists.ban : null, function (entry) {
       saveList('ban', lists.ban.filter(function (e) { return e.id !== entry.id; }));
     }, banLabel);
   }
 
+  // The controls that add to a list are live once the parcel stood on has
+  // reported that list: until then there is nothing to add to.
+  const LIST_EDITORS = {
+    access: ['land-allow-add-id', 'land-allow-add'],
+    ban: ['land-ban-add-id', 'land-ban-hours', 'land-ban-add']
+  };
+
+  function syncListEditors() {
+    const parcel = BeeState.get().parcel;
+    const canEdit = parcelCanEdit(parcel);
+    Object.keys(LIST_EDITORS).forEach(function (which) {
+      const live = canEdit && listKnown(which, parcel);
+      LIST_EDITORS[which].forEach(function (id) {
+        const el = document.getElementById(id) as HTMLInputElement | null;
+        if (el) el.disabled = !live;
+      });
+    });
+  }
+
   function saveList(which, entries) {
     const parcel = BeeState.get().parcel;
-    if (!parcel || !parcelCanEdit(parcel)) return;
+    if (!parcel || !parcelCanEdit(parcel) || !listKnown(which, parcel)) return;
     const f = flagsOf();
     const flags = which === 'access' ? f.access : f.ban;
     lists[which] = entries;
@@ -634,6 +670,8 @@ const BeeLand = (function () {
       requestAccessLists();
     }).catch(function (err) {
       BeeUtils.showToast(BeeUtils.errText(err) || t('land.listSaveFailed'), 'error');
+      // The parcel did not take the change: show what it does hold.
+      requestAccessLists();
     });
   }
 
@@ -670,6 +708,9 @@ const BeeLand = (function () {
   function requestAccessLists() {
     const parcel = BeeState.get().parcel;
     if (!parcel || parcel.stub || !parcel.localId) return;
+    // What comes back is this parcel's: a save can finish, and ask from here,
+    // after the avatar has moved on with another tab on screen.
+    syncPanes(parcel);
     const f = flagsOf();
     BeeTransport.requestParcelAccess(parcel.localId,
       f.access | f.ban | f.allowExperience | f.blockExperience).catch(function () {});
@@ -713,9 +754,14 @@ const BeeLand = (function () {
     });
   }
 
+  // The census on screen is the one of the parcel stood on.
+  function censusIsCurrent() {
+    return ownersPainted && panesAreOf(BeeState.get().parcel);
+  }
+
   async function returnOwnerObjects(owner, who) {
-    const parcel = BeeState.get().parcel;
-    if (!parcel) return;
+    if (!censusIsCurrent()) return;
+    const asked = paneKey;
     const args = { who: who, count: owner.count };
     const ok = await BeeUtils.confirm({
       title: t('land.returnTitle'),
@@ -726,6 +772,13 @@ const BeeLand = (function () {
       danger: true
     });
     if (!ok) return;
+    // The question can stay up while the avatar is carried on: the return acts
+    // on the parcel stood on, and that has to be the one the question was about.
+    if (paneKey !== asked || !censusIsCurrent()) {
+      BeeUtils.showToast(t('land.returnFailed'), 'error');
+      return;
+    }
+    const parcel = BeeState.get().parcel;
     const RT_LIST = 16;
     BeeTransport.parcelReturnObjects(parcel.localId, RT_LIST, [owner.id]).then(function () {
       BeeUtils.showToast(t('land.objectsReturned'), 'success');
@@ -739,6 +792,8 @@ const BeeLand = (function () {
   function requestObjectOwners(force) {
     const parcel = BeeState.get().parcel;
     if (!parcel || parcel.stub || !parcel.localId) return;
+    // As with the lists: the count that comes back is this parcel's.
+    syncPanes(parcel);
     if (ownersLoaded && !force) return;
     ownersLoaded = true;
     const status = document.getElementById('land-owners-status');
@@ -750,23 +805,39 @@ const BeeLand = (function () {
 
   // --- Covenant / environment / experiences -------------------------------
 
-  function requestCovenant(force) {
-    if (covenantLoaded && !force) return;
-    covenantLoaded = true;
+  // The covenant is the estate's, so it follows the region and not the parcel:
+  // the one on screen is dropped when it was another region's.
+  let covenantRegion = null; // region the covenant on screen was asked in
+
+  function forgetCovenant() {
+    covenantRegion = null;
+    lastCovenant = null;
+    lastCovenantText = null;
+    ['land-estate-name', 'land-estate-owner', 'land-covenant-date', 'land-estate-rules',
+      'land-covenant-text'].forEach(function (id) { setFieldValue(id, ''); });
+  }
+
+  function requestCovenant() {
+    const region = BeeState.parcelRegion(BeeState.get().parcel);
+    if (covenantRegion === region) return;
+    forgetCovenant();
+    covenantRegion = region;
     BeeTransport.requestCovenant().catch(function () {});
     BeeTransport.fetchCovenantText().catch(function () {});
   }
 
   // What the panes last drew from the sim, kept so a language switch can
   // redraw them without asking again: the covenant reply and the covenant
-  // text, the environment summary, and whether the access lists and the
-  // owner census have been drawn from real data yet (a redraw before that
-  // would show an empty list as "nobody").
+  // text, the environment summary, and the owner census once it has been
+  // drawn from real data (a redraw before that would show an empty list as
+  // "nobody"; the access lists keep that themselves, in `reported`).
   let lastCovenant = null;
   let lastCovenantText = null;
   let lastEnv = null;
-  let accessPainted = false;
   let ownersPainted = false;
+  // Counts the environment requests: an answer to any but the last one is
+  // about a parcel the pane has moved on from.
+  let envRequest = 0;
 
   function renderCovenant(data) {
     setFieldValue('land-estate-name', data.estateName || '');
@@ -824,12 +895,15 @@ const BeeLand = (function () {
     const parcel = BeeState.get().parcel;
     if (!box || !parcel || parcel.stub) return;
     lastEnv = null;
+    const request = ++envRequest;
     box.innerHTML = '<p class="field-hint">' + BeeUtils.escapeHtml(t('land.envLoading')) + '</p>';
     BeeTransport.parcelEnvironment(parcel.localId || 0).then(function (env) {
+      if (request !== envRequest) return;
       if (!env || !env.ok) throw new Error(t('land.envNoData'));
       lastEnv = env;
       renderEnvironment(env);
     }).catch(function (err) {
+      if (request !== envRequest) return;
       box.innerHTML = '<p class="field-hint">' +
         BeeUtils.escapeHtml(BeeUtils.errText(err) || t('land.envUnavailable')) +
         '</p>';
@@ -859,14 +933,19 @@ const BeeLand = (function () {
   }
   const expNames = {};
 
-  function setLandTab(tab) {
-    activeLandTab = tab || 'general';
-    // Panes fetch their data the first time they're opened.
-    if (activeLandTab === 'covenant') requestCovenant(false);
+  // The pane on screen asks for what it shows. The covenant, the environment
+  // and the census are asked for once and kept; the lists are read again.
+  function fillActivePane() {
+    if (activeLandTab === 'covenant') requestCovenant();
     if (activeLandTab === 'environment') requestEnvironment(false);
     if (activeLandTab === 'objects') requestObjectOwners(false);
     if (activeLandTab === 'access' || activeLandTab === 'experiences') requestAccessLists();
     if (activeLandTab === 'experiences') renderExperiences();
+  }
+
+  function setLandTab(tab) {
+    activeLandTab = tab || 'general';
+    fillActivePane();
     document.querySelectorAll<HTMLElement>('.land-tab').forEach(function (btn) {
       const active = btn.getAttribute('data-land-tab') === activeLandTab;
       btn.classList.toggle('land-tab--active', active);
@@ -933,22 +1012,12 @@ const BeeLand = (function () {
     }
   }
 
-  let lastLocalId = 0;
-
   // `force` rewrites the editable controls even over an unsaved edit - only
   // the explicit Refresh button asks for that.
   function applyParcel(parcel, force?) {
     if (parcelNeedsLoad(parcel)) return;
-    // A different parcel invalidates the pane caches (lists, owners, env).
-    if (parcel.localId && parcel.localId !== lastLocalId) {
-      lastLocalId = parcel.localId;
-      resetPaneCaches();
-      if (BeeNavigation.isTabActive('land')) {
-        if (activeLandTab === 'access' || activeLandTab === 'experiences') requestAccessLists();
-        if (activeLandTab === 'objects') requestObjectOwners(true);
-        if (activeLandTab === 'environment') requestEnvironment(true);
-      }
-    }
+    // A different parcel empties the panes; the one on screen asks again.
+    if (syncPanes(parcel) && BeeNavigation.isTabActive('land')) fillActivePane();
     refreshForm(parcel, force);
     hideLoading();
   }
@@ -1005,8 +1074,13 @@ const BeeLand = (function () {
       clearDisplay();
       showLoading();
     } else {
-      // Coming back to the tab must not discard what was typed before leaving.
+      // Coming back to the tab must not discard what was typed before leaving -
+      // unless the avatar has moved on to another parcel meanwhile: then the
+      // form and the panes are that parcel's, not the one left. Either way the
+      // pane on screen asks: it may have been emptied while the tab was away.
+      syncPanes(parcel);
       refreshForm(parcel);
+      fillActivePane();
     }
 
     if (!BeeState.get().sessionLost && typeof BeeTransport.refreshParcel === 'function') {
@@ -1195,13 +1269,17 @@ const BeeLand = (function () {
       if (!key) return;
       lists[key] = (data.entries || []).slice();
       if (key === 'access' || key === 'ban') {
-        accessPainted = true;
+        reported[key] = true;
         renderAccessLists();
+        syncListEditors();
       } else {
         renderExperiences();
       }
     });
     BeeTransport.on('parcel-object-owners', function (data) {
+      // The answer names no parcel: it is the one to the question asked last,
+      // and without a question there is nothing it could be about.
+      if (!ownersLoaded) return;
       lastOwners = (data && data.owners) || [];
       ownersPainted = true;
       renderOwners(lastOwners);
@@ -1219,20 +1297,48 @@ const BeeLand = (function () {
     BeeTransport.on('names-updated', function () {
       if (!BeeNavigation.isTabActive('land')) return;
       if (activeLandTab === 'access') renderAccessLists();
-      if (activeLandTab === 'objects') renderOwners(lastOwners);
+      // Before the census has arrived an empty one would read as "no objects".
+      if (activeLandTab === 'objects' && ownersPainted) renderOwners(lastOwners);
     });
   }
   let lastOwners = [];
 
-  // A new parcel under our feet invalidates every cached pane.
+  // A new parcel under our feet invalidates every pane: what it holds and
+  // what it shows. Rows left on screen would keep their buttons, and those
+  // act on the parcel stood on - with the list of the one walked off.
   function resetPaneCaches() {
     ownersLoaded = false;
     ownersPainted = false;
-    accessPainted = false;
-    covenantLoaded = false;
     envLoaded = false;
+    envRequest += 1;
     lastEnv = null;
     lists.access = []; lists.ban = []; lists.allowExp = []; lists.blockExp = [];
+    reported.access = false; reported.ban = false;
+    renderAccessLists();
+    renderExperiences();
+    const owners = document.getElementById('land-owners-list');
+    if (owners) owners.innerHTML = '';
+    const status = document.getElementById('land-owners-status');
+    if (status) status.textContent = '';
+    const env = document.getElementById('land-env-summary');
+    if (env) env.innerHTML = '';
+  }
+
+  // The panes follow the parcel stood on: for any other than the one they
+  // were filled for they start empty. True when that happened.
+  function syncPanes(parcel) {
+    const key = parcelKey(parcel);
+    if (key === paneKey) return false;
+    paneKey = key;
+    resetPaneCaches();
+    return true;
+  }
+
+  // Nothing on screen is any parcel's: the panes belong to none.
+  function forgetPanes() {
+    paneKey = '';
+    resetPaneCaches();
+    forgetCovenant();
   }
 
   function init() {
@@ -1349,7 +1455,7 @@ const BeeLand = (function () {
       const parcel = BeeState.get().parcel;
       if (parcelNeedsLoad(parcel)) return;
       populateDerivedFields(parcel);
-      if (accessPainted) renderAccessLists();
+      renderAccessLists();
       if (ownersPainted) renderOwners(lastOwners);
       renderExperiences();
       if (lastEnv) renderEnvironment(lastEnv);

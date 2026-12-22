@@ -107,6 +107,20 @@ const BeeState = (function () {
     return state.connected && !state.sessionLost;
   }
 
+  // The region a parcel lies in, as an id that compares whatever its case.
+  function parcelRegion(parcel) {
+    return String((parcel && parcel.regionId) || '').toLowerCase();
+  }
+
+  // What names a parcel. Its local id is only unique within its region, so
+  // the region is part of the name: two parcels numbered alike on either side
+  // of a border, or of a teleport, are two parcels.
+  function parcelKey(parcel) {
+    if (!parcel) return '';
+    if (parcel.localId) return parcelRegion(parcel) + ':' + parcel.localId;
+    return 'id:' + String(parcel.parcelId || '').toLowerCase();
+  }
+
   function isEventUnread(msg) {
     if (!msg) return false;
     if (msg.kind === 'script-dialog' && msg.dialog && msg.dialog.resolved) return false;
@@ -857,6 +871,8 @@ const BeeState = (function () {
     refreshImSessionPresence: refreshImSessionPresence,
     resolveParticipantPresence: resolveParticipantPresence,
     get: get,
-    gridOnline: gridOnline
+    gridOnline: gridOnline,
+    parcelRegion: parcelRegion,
+    parcelKey: parcelKey
   };
 })();
