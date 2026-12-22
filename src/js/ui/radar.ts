@@ -516,6 +516,11 @@ const BeeRadar = (function () {
     const rangeInput = document.getElementById('radar-range') as HTMLInputElement | null;
     const rangeLabel = document.getElementById('radar-range-label');
     const alertInput = document.getElementById('radar-alert') as HTMLInputElement | null;
+    const soundInput = document.getElementById('radar-sound') as HTMLInputElement | null;
+    // The sound belongs to the alerts: with those off there is nothing to hear.
+    const syncSoundInput = function () {
+      if (soundInput) soundInput.disabled = !!alertInput && !alertInput.checked;
+    };
 
     if (typeof BeeSettings !== 'undefined') {
       const savedRange = BeeSettings.get('radarRange');
@@ -523,7 +528,9 @@ const BeeRadar = (function () {
       if (rangeInput) rangeInput.value = String(savedRange);
       if (rangeLabel) rangeLabel.textContent = metres(savedRange);
       if (alertInput) alertInput.checked = !!savedAlerts;
+      if (soundInput) soundInput.checked = !!BeeSettings.get('radarSound');
     }
+    syncSoundInput();
 
     rangeInput.addEventListener('input', function () {
       const val = parseInt(rangeInput.value, 10);
@@ -551,8 +558,15 @@ const BeeRadar = (function () {
       } else {
         BeeState.patch({ radarAlerts: (e.target as HTMLInputElement).checked });
       }
+      syncSoundInput();
       render();
     });
+
+    if (soundInput) {
+      soundInput.addEventListener('change', function () {
+        if (typeof BeeSettings !== 'undefined') BeeSettings.set('radarSound', soundInput.checked);
+      });
+    }
 
     document.addEventListener('click', function (e) {
       const menu = document.getElementById('context-menu');
@@ -593,8 +607,11 @@ const BeeRadar = (function () {
           sidebarChanged();
         } else if (key === 'radarAlerts') {
           if (alertInput) alertInput.checked = !!value;
+          syncSoundInput();
           if (BeeNavigation.isTabActive('radar')) scheduleRender();
           sidebarChanged();
+        } else if (key === 'radarSound') {
+          if (soundInput) soundInput.checked = !!value;
         } else if (key === 'chatRadarPanel') {
           applySidebar();
         }

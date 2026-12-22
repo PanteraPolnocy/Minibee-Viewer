@@ -10,6 +10,10 @@ const BeeSettings = (function () {
   const SCHEMA = {
     radarRange: { type: 'number', default: 96, min: 16, max: 256, step: 8 },
     radarAlerts: { type: 'boolean', default: true },
+    // Two notes when the radar reports someone entering or leaving its range
+    // (the reports themselves are radarAlerts). Off by default: in a busy
+    // place people cross the range all the time.
+    radarSound: { type: 'boolean', default: false },
     buddiesOnlineOnly: { type: 'boolean', default: false },
     destFeed: { type: 'string', default: 'mobile' },
     // Reconnect on an unexpected disconnect (on by default). The Rust core

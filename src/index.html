@@ -513,10 +513,16 @@
               <input type="range" id="radar-range" min="16" max="256" value="96" step="8">
               <output id="radar-range-label" for="radar-range">96m</output>
             </label>
-            <label class="toggle">
-              <input type="checkbox" id="radar-alert" checked>
-              <span data-i18n="radar.alerts"></span>
-            </label>
+            <div class="toolbar-toggles">
+              <label class="toggle">
+                <input type="checkbox" id="radar-alert" checked>
+                <span data-i18n="radar.alerts"></span>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="radar-sound">
+                <span data-i18n="radar.sound"></span>
+              </label>
+            </div>
           </div>
           <div class="radar-stats">
             <span id="radar-count" class="badge" data-i18n="radar.countInitial"></span>

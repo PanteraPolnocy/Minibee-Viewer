@@ -64,7 +64,8 @@ const BeeSettingsUI = (function () {
     ] },
     { section: function () { return t('settings.sectionRadar'); }, items: [
       { key: 'radarRange', label: function () { return t('radar.range'); }, kind: 'range', unit: 'm' },
-      { key: 'radarAlerts', label: function () { return t('settings.radarAlerts'); }, kind: 'toggle' }
+      { key: 'radarAlerts', label: function () { return t('settings.radarAlerts'); }, kind: 'toggle' },
+      { key: 'radarSound', label: function () { return t('settings.radarSound'); }, kind: 'toggle' }
     ] },
     { section: function () { return t('settings.sectionBuddies'); }, items: [
       { key: 'buddiesOnlineOnly', kind: 'toggle',

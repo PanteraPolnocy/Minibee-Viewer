@@ -1,5 +1,6 @@
 /**
- * Message sounds: a short ding for a new IM the user is not looking at.
+ * Message sounds: a short ding for a new IM the user is not looking at, and
+ * two notes for somebody crossing the radar's alert range.
  *
  * Synthesised through Web Audio (no asset to ship, same in every shell).
  * Which messages deserve a sound at all is one rule, wantsSound(), that the
@@ -11,17 +12,21 @@
  * alert twice).
  *
  * Settings: imSound (private threads), imSoundGroups (group and conference
- * chats), both read live so a change in the Settings tab applies at once.
+ * chats), radarSound (the radar's range reports), all read live so a change
+ * in the Settings tab applies at once.
  */
 const BeeSounds = (function () {
   'use strict';
 
   // A burst of messages (a group waking up) is one ding, not a carillon.
   const DING_INTERVAL_MS = 1500;
+  // The same for the radar: a party teleporting in together is one sound.
+  const RADAR_INTERVAL_MS = 1500;
 
   let ctx = null;
   let armed = false;
   let lastDing = 0;
+  let lastRadar = 0;
 
   function context() {
     if (ctx) return ctx;
@@ -88,6 +93,26 @@ const BeeSounds = (function () {
     } catch (_e) { /* silent */ }
   }
 
+  // Somebody crossed the radar's alert range: C5 up to G5 for an arrival, the
+  // same two notes coming down for a departure. Lower than the IM ding and a
+  // wider step, so the two are not mistaken for each other. Which crossings
+  // are reported at all is the core's business (its "radar" chat lines); this
+  // only gives a reported one a sound.
+  function playRadarAlert(event) {
+    try {
+      const now = Date.now();
+      if (now - lastRadar < RADAR_INTERVAL_MS) return;
+      lastRadar = now;
+      const c = context();
+      if (!c) return;
+      unlock(c);
+      const t0 = c.currentTime;
+      const leaving = event === 'leave';
+      note(c, leaving ? 784 : 523, t0, 0.09);
+      note(c, leaving ? 523 : 784, t0 + 0.09, 0.14);
+    } catch (_e) { /* silent */ }
+  }
+
   // Whether a message deserves a sound at all, regardless of what is on
   // screen: incoming, live (not a history line), non-empty, in an unmuted
   // conversation whose kind the settings allow. A group or conference chat
@@ -122,9 +147,22 @@ const BeeSounds = (function () {
       if (window.MinibeeAndroid && document.visibilityState !== 'visible') return;
       playImDing();
     });
+    // The radar's range reports arrive as nearby chat lines of their own kind.
+    BeeState.on('chat', function (msg) {
+      if (!msg || msg.kind !== 'radar' || !msg.radar) return;
+      if (msg.radar.event !== 'enter' && msg.radar.event !== 'leave') return;
+      if (!BeeSettings.get('radarSound')) return;
+      playRadarAlert(msg.radar.event);
+    });
+    // Switching the radar sound on plays it once: this is what it sounds
+    // like, and the switch being a gesture, the audio is awake for the first
+    // report.
+    BeeSettings.onChange(function (key, value) {
+      if (key === 'radarSound' && value) playRadarAlert('enter');
+    });
   }
 
-  return { init: init, playImDing: playImDing, wantsSound: wantsSound };
+  return { init: init, playImDing: playImDing, playRadarAlert: playRadarAlert, wantsSound: wantsSound };
 })();
 
 window.BeeSounds = BeeSounds;

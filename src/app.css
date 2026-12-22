@@ -1204,6 +1204,19 @@ button.bee-menu__value--action:disabled {
 
 .toggle input { accent-color: var(--accent); }
 
+/* Switches that belong together move to the next row as one. */
+.toolbar-toggles {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+@media (max-width: 640px) {
+  /* On a phone the slider takes a row of its own, its switches under it. */
+  .panel-toolbar--wrap > .field--inline { flex: 1 1 100%; }
+}
+
 /* Messages */
 
 .message-list {
