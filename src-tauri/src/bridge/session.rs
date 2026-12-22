@@ -340,11 +340,23 @@ pub struct ParcelSnapshot {
     pub sell_passes: bool,
 }
 
+/// The SequenceID our own parcel requests carry, and their answers with it.
+pub(crate) const PARCEL_SEQ_OWN_REQUEST: i64 = -50000;
+
 /// Gate a decoded parcel against staleness before it may repaint the UI.
 /// `seq` is the reply's SequenceID (>= 0 are sim-initiated agent-parcel pushes,
-/// negatives answer our own requests); `aabb` is the parcel's bounding box.
-/// Returns false when the parcel must be dropped.
+/// PARCEL_SEQ_OWN_REQUEST answers our own requests); `aabb` is the parcel's
+/// bounding box. Returns false when the parcel must be dropped.
 fn parcel_fresh(state: &mut SessionState, seq: i64, aabb: Option<([f64; 3], [f64; 3])>) -> bool {
+    // Any other negative number is a parcel the agent does not stand on: one
+    // it ran into and may not enter (-20000 not in the group, -30000 not on
+    // the list, -40000 banned), or a selected one (-10000). The box test
+    // below would let it through - the agent is at its edge - and the land
+    // pane, and what Buy acts on, would then be the neighbour's.
+    if seq < 0 && seq != PARCEL_SEQ_OWN_REQUEST {
+        crate::dlog!("parcel: dropped one the agent does not stand on (seq {seq})");
+        return false;
+    }
     // Sim pushes carry an increasing sequence; anything older than what we
     // already applied is a late duplicate.
     if seq > 0 {
@@ -3900,7 +3912,7 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                     json!({
                         "AgentData": [{ "AgentID": state.agent_id, "SessionID": state.session_uuid }],
                         "ParcelData": [{
-                            "SequenceID": -50000, "West": west, "South": south,
+                            "SequenceID": PARCEL_SEQ_OWN_REQUEST, "West": west, "South": south,
                             "East": west + 4.0, "North": south + 4.0, "SnapSelection": false,
                         }],
                     }),
@@ -9389,6 +9401,29 @@ mod tests {
         // No AABB in the packet (or no known position) means no gating.
         let mut st2 = SessionState { agent_id: "owner-1".into(), ..Default::default() };
         assert!(emit_of(&route(&mut st2, &minimal_parcel_pkt(-50000, 3, "NoBox", None)), "parcel").is_some());
+    }
+
+    #[test]
+    fn a_parcel_the_agent_ran_into_is_not_where_it_stands() {
+        // At a ban line the agent is within the pad around the parcel that
+        // refuses it, and the sim describes that parcel under one of three
+        // numbers of its own (a selected parcel has a fourth).
+        let own = minimal_parcel_pkt(PARCEL_SEQ_OWN_REQUEST, 2, "Home", Some(([196.0, 196.0, 0.0], [256.0, 256.0, 0.0])));
+        for seq in [-20000, -30000, -40000, -10000] {
+            let mut st = SessionState { agent_id: "owner-1".into(), last_pos: Some([200.0, 200.0, 25.0]), ..Default::default() };
+            assert!(emit_of(&route(&mut st, &own), "parcel").is_some());
+            let stood_on = st.parcel_snapshot.clone();
+            assert_eq!(stood_on.as_ref().map(|s| s.local_id), Some(2));
+            let next_door = minimal_parcel_pkt(seq, 9, "No Entry", Some(([128.0, 196.0, 0.0], [196.0, 256.0, 0.0])));
+            assert!(emit_of(&route(&mut st, &next_door), "parcel").is_none(), "seq {seq}");
+            // Over the event queue the same holds.
+            assert!(parcel_from_eq(&mut st, &next_door["blocks"]).is_none(), "seq {seq}, event queue");
+            assert_eq!(st.parcel_snapshot, stood_on, "seq {seq}: Buy still acts on the parcel stood on");
+        }
+        // The answer to our own request for that very spot is taken as before.
+        let mut st = SessionState { agent_id: "owner-1".into(), last_pos: Some([200.0, 200.0, 25.0]), ..Default::default() };
+        let asked = minimal_parcel_pkt(PARCEL_SEQ_OWN_REQUEST, 9, "Next Door", Some(([128.0, 196.0, 0.0], [196.0, 256.0, 0.0])));
+        assert!(emit_of(&route(&mut st, &asked), "parcel").is_some());
     }
 
     #[test]

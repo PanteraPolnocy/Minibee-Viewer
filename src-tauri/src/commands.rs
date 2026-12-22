@@ -2333,7 +2333,10 @@ pub async fn sl_request_parcel(state: State<'_, Arc<AppState>>, x: Option<f64>, 
         "ParcelPropertiesRequest",
         &json!({
             "AgentData": [{ "AgentID": agent, "SessionID": sess }],
-            "ParcelData": [{ "SequenceID": -50000, "West": west, "South": south, "East": west + 4.0, "North": south + 4.0, "SnapSelection": false }],
+            "ParcelData": [{
+                "SequenceID": crate::bridge::session::PARCEL_SEQ_OWN_REQUEST,
+                "West": west, "South": south, "East": west + 4.0, "North": south + 4.0, "SnapSelection": false,
+            }],
         }),
         true,
     )
