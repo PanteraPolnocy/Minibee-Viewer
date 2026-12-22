@@ -7899,6 +7899,11 @@ mod tests {
         // Something else asked, or another script asking, is a card of its own.
         assert!(emit_of(&route(&mut st, &script_question(item, 16 | 32)), "event").is_some());
         assert!(emit_of(&route(&mut st, &script_question("d0000000-0000-0000-0000-000000000004", 16)), "event").is_some());
+        // So is the same script in a second copy of the object.
+        let mut twin = script_question(item, 16);
+        twin["blocks"]["Data"][0]["TaskID"] = json!("d0000000-0000-0000-0000-000000000002");
+        assert!(emit_of(&route(&mut st, &twin), "event").is_some());
+        assert!(route(&mut st, &twin).is_empty());
         // Asked again once it has been quiet for a while, it is shown again.
         st.now_ms += 60_000;
         assert!(emit_of(&route(&mut st, &script_question(item, 16)), "event").is_some());
@@ -7957,6 +7962,12 @@ mod tests {
         assert_eq!(emit_of(&a, "event").expect("card")["prompt"]["ownerIsGroup"], false);
         assert!(a.iter().any(|x| matches!(x, Action::ResolveNames(ids) if ids.len() == 1 && ids[0] == OTHER)));
         assert!(!a.iter().any(|x| matches!(x, Action::Send { .. })));
+        // No owner named at all: the card, and nobody to ask about.
+        for is_group in [false, true] {
+            let a = route(&mut st, &load_url("00000000-0000-0000-0000-000000000000", is_group));
+            assert!(emit_of(&a, "event").is_some());
+            assert_eq!(a.len(), 1, "owner is a group: {is_group}");
+        }
     }
 
     #[test]
