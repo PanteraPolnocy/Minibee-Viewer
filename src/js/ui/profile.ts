@@ -50,6 +50,14 @@ const BeeProfile = (function () {
     return raw ? BeeSlurl.linkify(raw, BeeUtils.escapeHtml).replace(/\n/g, '<br>') : '';
   }
 
+  // A profile is often opened from inside a profile - a partner, a group in
+  // the list, a founder - and then the dialog is up already. Asked to open
+  // again, an older WebView throws instead of doing nothing, and the profile
+  // that was asked for would never be fetched.
+  function showDialog() {
+    if (typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
+  }
+
   function setLoading(loading) {
     const loadingEl = el('profile-loading');
     const contentEl = el('profile-content');
@@ -2483,7 +2491,7 @@ const BeeProfile = (function () {
     // the shared context menu.
     dialog.dataset.agentId = id;
     delete dialog.dataset.groupId;
-    if (typeof dialog.showModal === 'function') dialog.showModal();
+    showDialog();
     if (nameHint) {
       updateProfileHeader(enrichAvatarProfile({ avatarId: id }));
     }
@@ -2553,7 +2561,7 @@ const BeeProfile = (function () {
     clearActions();
     dialog.dataset.groupId = id;
     delete dialog.dataset.agentId;
-    if (typeof dialog.showModal === 'function') dialog.showModal();
+    showDialog();
     if (nameHint && nameHint.name) {
       updateGroupHeader(enrichGroupProfile({ groupId: id, name: nameHint.name }));
     }
