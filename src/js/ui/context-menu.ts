@@ -52,6 +52,21 @@ const BeeContextMenu = (function () {
     return isTextField(node) || !!(node && node.isContentEditable);
   }
 
+  // An Android WebView lets a page write to the clipboard and never read it,
+  // so this menu's Paste can do nothing there - and a menu that answers a
+  // long press in a text field keeps the system's own bar (Paste, Select all,
+  // Autofill) from opening, which left no way to paste at all. There a press
+  // the system reports in a text field is the system's to answer. A menu the
+  // page asks for itself (the Menu key of a remote) is no such event: it gets
+  // this menu still, without the Paste it cannot do.
+  function onAndroid() {
+    return !!window.MinibeeAndroid;
+  }
+
+  function leftToSystem(e) {
+    return onAndroid() && e.isTrusted && isEditable(e.target);
+  }
+
   function pageSelection() {
     try {
       return String(window.getSelection ? window.getSelection() : '');
@@ -215,7 +230,7 @@ const BeeContextMenu = (function () {
     if (editable) {
       addItem(t('menu.cut'), !!selection && inField, function () { cut(target); });
       addItem(t('common.copy'), !!selection, function () { copyText(selection); });
-      addItem(t('menu.paste'), true, function () { paste(target); });
+      if (!onAndroid()) addItem(t('menu.paste'), true, function () { paste(target); });
       addItem(t('menu.selectAll'), true, function () {
         target.focus();
         if (target.select) target.select();
@@ -289,6 +304,10 @@ const BeeContextMenu = (function () {
       // Something closer to the click already handled it - radar rows, for
       // instance, open their own entity menu - so stay out of the way.
       if (e.defaultPrevented) return;
+      if (leftToSystem(e)) {
+        hide();
+        return;
+      }
       e.preventDefault();
       if (!build(e.target)) {
         hide();
