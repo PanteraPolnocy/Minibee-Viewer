@@ -1359,6 +1359,12 @@ fn tp_target_region_name(state: &SessionState) -> Option<String> {
         .map(|s| s.to_string())
 }
 
+/// Whether an IM carries the grid's own name where a resident's would stand:
+/// "Second Life" on the main grid, "System" on others.
+fn grid_signed(from_name: &str) -> bool {
+    matches!(from_name.trim(), "Second Life" | "System")
+}
+
 /// A system chat line; the IO layer stamps in the id and timestamp. For the
 /// grid's own words - a line the core phrases itself goes through
 /// `system_line`, so it carries its key. The sender is the "System" stand-in,
@@ -5143,7 +5149,10 @@ fn route_im(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
     // user's own vendor, rental box or security orb that owner is the user,
     // and such a line is no echo either.
     let object_im = matches!(dialog, 9 | 19 | 31);
-    if !is_group_notice && !object_im && same_uuid(&from_id, &state.agent_id) {
+    // A message box (1) and a link to follow (28) are the grid's own, whoever
+    // AgentID names.
+    let grid_box = matches!(dialog, 1 | 28);
+    if !is_group_notice && !object_im && !grid_box && same_uuid(&from_id, &state.agent_id) {
         return actions;
     }
     let is_session = from_group || dialog == 15 || dialog == 16 || dialog == 17;
@@ -5194,13 +5203,41 @@ fn route_im(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
     // named, the group is AgentID). Filing those under the id labelled the
     // owner with the object's name (or the group with the inviter's) for the
     // rest of the session, so they are shown as sent and neither cached nor
-    // looked up as an avatar.
-    let wire_named = notice_from_group || object_im || dialog == 3;
-    // A plain IM from nobody (AgentID null) is the grid speaking. It gets
-    // the system chat line, never an IM tab under a null resident.
-    if dialog == 0 && is_zero_uuid(&from_id) {
+    // looked up as an avatar. The same goes for a packet the grid signs with
+    // its own name under a resident's id.
+    let grid_named = grid_signed(&from_name);
+    let wire_named = notice_from_group || object_im || dialog == 3 || grid_named;
+    // The grid speaking to the user, in no conversation: a message box, a
+    // link to follow (its address rides in the bucket), or a plain IM from
+    // nobody (AgentID null). It gets the system chat line, never an IM tab,
+    // and the name on the packet is not filed under the id. A box that does
+    // name a resident says whose it is.
+    let from_nobody = is_zero_uuid(&from_id);
+    if grid_box || (from_nobody && matches!(dialog, 0 | 21)) {
+        let mut line = text.trim().to_string();
+        if dialog == 28 && !bucket.trim().is_empty() {
+            line = format!("{line} {}", bucket.trim()).trim().to_string();
+        }
+        if !line.is_empty() {
+            let signer = from_name.trim();
+            if !from_nobody && !signer.is_empty() && !same_uuid(&from_id, &state.agent_id) {
+                line = format!("{signer}: {line}");
+            }
+            actions.push(system_chat(&line));
+        }
+        return actions;
+    }
+    // The grid's word about the conversation with a resident - that they are
+    // not online and the message is kept for them - comes under that
+    // resident's id: as dialog 21, or as a plain IM to the user signed with
+    // the grid's own name. It is a notice in that conversation, not a line the
+    // resident said: no unread count, no log line.
+    if dialog == 21 || (dialog == 0 && !from_group && grid_named && same_uuid(&to_id, &state.agent_id)) {
         if !text.trim().is_empty() {
-            actions.push(system_chat(text.trim()));
+            actions.push(Action::emit(
+                "im-session-notice",
+                json!({ "sessionId": xor_session_id(&state.agent_id, &from_id), "text": text.trim() }),
+            ));
         }
         return actions;
     }
@@ -7100,6 +7137,97 @@ mod tests {
         assert_eq!(c["text"], "Your object was returned.");
         // The null id never enters the name cache under the packet's name.
         assert!(st.cached_name(ZERO_ID).is_none());
+    }
+
+    /// The same packet under another name in FromAgentName.
+    fn im_signed(mut packet: Value, name: &str) -> Value {
+        packet["blocks"]["MessageBlock"][0]["FromAgentName"] = json!(B64.encode(format!("{name}\0").as_bytes()));
+        packet
+    }
+
+    #[test]
+    fn a_message_box_is_a_system_line() {
+        const ZERO_ID: &str = "00000000-0000-0000-0000-000000000000";
+        let said = "Your object 'Bench' has been returned to your Lost and Found folder.";
+        // From nobody, and under the user's own id: the grid's words as they are.
+        for from in [ZERO_ID, ME] {
+            let mut st = me_state();
+            let a = route(&mut st, &im_signed(im_packet(1, from, ME, false, ZERO_ID, said, ""), "Second Life"));
+            assert_eq!(a.len(), 1, "{from}: one line and nothing else");
+            let c = emit_of(&a, "chat").expect("system chat line");
+            assert_eq!(c["source"], "system", "{from}");
+            assert_eq!(c["text"], said, "{from}");
+            assert!(st.cached_name(from).is_none(), "{from}: the grid's name is no resident's");
+        }
+        // Under a resident's id the line says whose it is, and is still no IM.
+        let mut st = me_state();
+        let a = route(&mut st, &im_packet(1, OTHER, ME, false, ZERO_ID, " Mind the gap. ", ""));
+        assert!(emit_of(&a, "im").is_none(), "no IM tab for a message box");
+        assert_eq!(emit_of(&a, "chat").expect("line")["text"], "Ruth Resident: Mind the gap.");
+        assert!(st.cached_name(OTHER).is_none());
+        // Nothing said, nothing shown.
+        assert!(route(&mut st, &im_packet(1, ZERO_ID, ME, false, ZERO_ID, "  ", "")).is_empty());
+        // A blocked resident stays silent in a box as anywhere else.
+        st.muted.insert(OTHER.into(), 0);
+        assert!(route(&mut st, &im_packet(1, OTHER, ME, false, ZERO_ID, "Psst.", "")).is_empty());
+    }
+
+    #[test]
+    fn a_link_the_grid_points_to_is_a_system_line() {
+        const ZERO_ID: &str = "00000000-0000-0000-0000-000000000000";
+        let mut st = me_state();
+        let a = route(&mut st, &im_packet(28, ZERO_ID, ME, false, ZERO_ID, "Please read the new terms.", "https://example.org/terms"));
+        assert!(emit_of(&a, "im").is_none());
+        let c = emit_of(&a, "chat").expect("system chat line");
+        assert_eq!(c["source"], "system");
+        assert_eq!(c["text"], "Please read the new terms. https://example.org/terms");
+        // The address alone is still worth a line; nothing at all is not.
+        let a = route(&mut st, &im_packet(28, ZERO_ID, ME, false, ZERO_ID, "", "https://example.org/"));
+        assert_eq!(emit_of(&a, "chat").expect("line")["text"], "https://example.org/");
+        assert!(route(&mut st, &im_packet(28, ZERO_ID, ME, false, ZERO_ID, "", "")).is_empty());
+    }
+
+    #[test]
+    fn the_grids_word_about_a_conversation_is_a_notice_in_it() {
+        const ZERO_ID: &str = "00000000-0000-0000-0000-000000000000";
+        let said = "User not online - message will be stored and delivered later.";
+        let cases = [
+            ("dialog 21", im_packet(21, OTHER, ME, false, ZERO_ID, said, "")),
+            ("signed by the main grid", im_signed(im_packet(0, OTHER, ME, false, ZERO_ID, said, ""), "Second Life")),
+            ("signed by another grid", im_signed(im_packet(0, OTHER, ME, false, ZERO_ID, said, ""), " System ")),
+        ];
+        for (what, packet) in cases {
+            let mut st = me_state();
+            let a = route(&mut st, &packet);
+            assert_eq!(a.len(), 1, "{what}: the notice and nothing else");
+            assert!(emit_of(&a, "im").is_none(), "{what}: the resident did not say it");
+            let n = emit_of(&a, "im-session-notice").expect("notice");
+            assert_eq!(n["sessionId"], xor_session_id(ME, OTHER), "{what}");
+            assert_eq!(n["text"], said, "{what}");
+            assert!(st.cached_name(OTHER).is_none(), "{what}: the grid's name is not the resident's");
+        }
+        // Dialog 21 from nobody belongs to no conversation: a system line.
+        let mut st = me_state();
+        let a = route(&mut st, &im_packet(21, ZERO_ID, ME, false, ZERO_ID, said, ""));
+        assert!(emit_of(&a, "im-session-notice").is_none());
+        assert_eq!(emit_of(&a, "chat").expect("line")["text"], said);
+        // A resident's own plain IM is an IM as before, whatever it says.
+        let a = route(&mut st, &im_packet(0, OTHER, ME, false, ZERO_ID, said, ""));
+        assert!(emit_of(&a, "im").is_some());
+        assert!(emit_of(&a, "im-session-notice").is_none());
+        // And a name that only starts like the grid's is a resident's.
+        let a = route(&mut st, &im_signed(im_packet(0, OTHER, ME, false, ZERO_ID, "hello", ""), "System Resident"));
+        assert!(emit_of(&a, "im").is_some());
+        // Signed by the grid but said to everyone, it is the framed line any
+        // message to everyone gets, under the name it came with - and that
+        // name is still not the resident's.
+        let mut st = me_state();
+        let a = route(&mut st, &im_signed(im_packet(0, OTHER, ZERO_ID, false, ZERO_ID, "Rolling restart in 5 minutes.", ""), "Second Life"));
+        assert!(emit_of(&a, "im-session-notice").is_none());
+        let c = emit_of(&a, "chat").expect("the framed line");
+        assert_eq!(c["kind"], "region-message");
+        assert_eq!(c["fromName"], "Second Life");
+        assert!(st.cached_name(OTHER).is_none());
     }
 
     #[test]
