@@ -10,9 +10,11 @@ import { loadBeeModule } from './load-module.mjs';
 
 const handlers = {};
 const requests = [];
+const stateHandlers = {};
 
 const BeeProfiles = loadBeeModule('js/core/sl-profiles.ts', 'BeeProfiles', {
   window: {},
+  BeeState: { on: (name, fn) => { (stateHandlers[name] = stateHandlers[name] || []).push(fn); } },
   document: undefined,
   // The module arms long timers (fetch timeouts, in-flight guards). Real ones,
   // but unref'd, so a test file does not sit around for 30s after its last
@@ -31,10 +33,10 @@ const BeeProfiles = loadBeeModule('js/core/sl-profiles.ts', 'BeeProfiles', {
   BeeBridge: {
     listen: (name, fn) => { handlers[name] = fn; },
     // Record sl_request_* calls into whichever collector is on top, so tests
-    // can assert that a thumbnail actually got requested.
+    // can assert that a thumbnail (or a group's name) actually got requested.
     invoke: (cmd, args) => {
       const sink = requests[requests.length - 1];
-      if (sink && cmd === 'sl_request_avatar_properties') sink.push(args || {});
+      if (sink && (cmd === 'sl_request_avatar_properties' || cmd === 'sl_request_group_profile')) sink.push(args || {});
       return Promise.resolve();
     },
   },
@@ -336,4 +338,66 @@ test('avatar-profile: the cap answer about online survives a later UDP reply', (
   emit('avatar-profile', { avatarId: other, source: 'cap', online: false });
   assert.equal(BeeProfiles.getAvatarProfile(other).online, false);
   assert.equal(BeeProfiles.onlineStatus(BeeProfiles.getAvatarProfile(other), {}), 'offline');
+});
+
+// --- what one account was told is not shown to the next ---------------------
+
+test('a logout forgets what this account was told', () => {
+  const who = '41414141-3434-5656-7878-909090909090';
+  const group = '42424242-3434-5656-7878-909090909090';
+  const notice = '43434343-3434-5656-7878-909090909090';
+  const pick = '44444444-3434-5656-7878-909090909090';
+  const classified = '45454545-3434-5656-7878-909090909090';
+  emit('avatar-profile', { avatarId: who, imageId: PORTRAIT, source: 'cap' });
+  emit('avatar-notes', { targetId: who, notes: 'owes me a hat' });
+  emit('group-profile', { groupId: group, name: 'Hat Makers', insigniaId: INSIGNIA, powers: '1' });
+  emit('group-membership', { groups: [{ id: group, name: 'Hat Makers' }] });
+  emit('active-group', { id: group, name: 'Hat Makers', title: 'Milliner' });
+  emit('group-titles', { groupId: group, titles: [{ title: 'Milliner', selected: true }] });
+  emit('group-notices', { groupId: group, notices: [{ id: notice, subject: 'Sale', timestamp: 1 }] });
+  emit('group-notice-detail', { noticeId: notice, subject: 'Sale', text: 'Half price.' });
+  emit('pick-info', { pickId: pick, name: 'The shop' });
+  emit('classified-info', { classifiedId: classified, name: 'Hats' });
+  const asked = [];
+  requests.push(asked);
+  const stranger = '46464646-3434-5656-7878-909090909090';
+  const unnamed = '49494949-3434-5656-7878-909090909090';
+  BeeProfiles.queueAvatarThumb(stranger);
+  BeeProfiles.queueAvatarThumb(stranger);
+  BeeProfiles.queueGroupName(unnamed);
+  BeeProfiles.queueGroupName([unnamed]);
+  assert.deepEqual(asked, [{ avatarId: stranger }, { groupId: unnamed }], 'each asked once while the answer is awaited');
+  // A notice asked for and never answered before the logout.
+  const stale = '47474747-3434-5656-7878-909090909090';
+  void BeeProfiles.fetchGroupNotice(stale);
+
+  assert.equal(stateHandlers.reset.length, 1, 'one listener, however often the module is started');
+  BeeProfiles.init();
+  assert.equal(stateHandlers.reset.length, 1);
+  stateHandlers.reset[0]();
+
+  assert.equal(BeeProfiles.getAvatarProfile(who), null, 'the notes went with the profile');
+  assert.equal(BeeProfiles.getImageId(who), '');
+  assert.equal(BeeProfiles.getGroupProfile(group), null);
+  assert.equal(BeeProfiles.getGroupName(group), '');
+  assert.equal(BeeProfiles.getGroupInsigniaId(group), '');
+  assert.equal(BeeProfiles.isAgentInGroup(group), false);
+  assert.deepEqual(BeeProfiles.getAgentGroups(), []);
+  assert.equal(BeeProfiles.getActiveGroupInfo(), null);
+  assert.equal(BeeProfiles.isActiveGroup(group), false);
+  assert.equal(BeeProfiles.getGroupTitles(group), null);
+  assert.equal(BeeProfiles.hasGroupTitlesCache(group), false);
+  assert.equal(BeeProfiles.getGroupNotices(group), null);
+  assert.equal(BeeProfiles.getGroupNoticeDetail(notice), null);
+  assert.equal(BeeProfiles.getPickDetail(pick), null);
+  assert.equal(BeeProfiles.getClassifiedDetail(classified), null);
+  // The next account asks for itself, and its first notice is its own.
+  BeeProfiles.queueAvatarThumb(stranger);
+  BeeProfiles.queueGroupName(unnamed);
+  assert.deepEqual(asked.slice(2), [{ avatarId: stranger }, { groupId: unnamed }], 'what was awaited before the logout is asked for again');
+  requests.pop();
+  const fresh = '48484848-3434-5656-7878-909090909090';
+  emit('group-notice-detail', { noticeId: fresh, subject: 'Welcome' });
+  assert.equal(BeeProfiles.getGroupNoticeDetail(fresh).subject, 'Welcome');
+  assert.equal(BeeProfiles.getGroupNoticeDetail(stale), null, 'not filed under a read of the last session');
 });

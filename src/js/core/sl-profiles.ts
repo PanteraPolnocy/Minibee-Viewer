@@ -144,11 +144,23 @@ const BeeProfiles = (function () {
     });
   }
 
+  // What one account was told is not shown to the next one that logs in:
+  // its notes about people, its groups and the group it wears, the titles
+  // and notices it may see. A read still waiting is forgotten too, or the
+  // first notice of the new session would be filed under it.
+  function forget() {
+    [profiles, groupProfiles, groupNames, groupTitlesMap, groupNotices, noticeDetails, membership,
+      pickDetails, classifiedDetails, pendingThumbs, pendingGroups].forEach(function (kept) { kept.clear(); });
+    pendingNoticeReads.length = 0;
+    active = { id: '', name: '', title: '' };
+  }
+
   // --- ingesting events (the structured data coming from Rust) ---
 
   function attach() {
     if (attached || typeof BeeBridge === 'undefined' || !BeeBridge.listen) return;
     attached = true;
+    if (typeof BeeState !== 'undefined') BeeState.on('reset', forget);
 
     BeeBridge.listen('minibee-viewer://avatar-profile', function (p) {
       if (!p || isZero(p.avatarId)) return;
