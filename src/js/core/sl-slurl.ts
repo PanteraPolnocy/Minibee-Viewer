@@ -20,7 +20,11 @@ const BeeSlurl = (function () {
     'secondlife-status.statuspage.io', 'lindenlab.com', 'tilia-inc.com',
     'phoenixviewer.com', 'firestormviewer.org', 'slurl.com'
   ];
-  const LINK_BRACKET = /\[\s*((?:secondlife:\/\/|https?:\/\/)[^\s\]]+)[ \t]+([^\]]*?)\s*\]/gi;
+  // After the address: one blank, then everything up to the closing bracket
+  // (trimmed where it is used). Written with a run of blanks, a label and
+  // more blanks, the same grammar can be matched in many ways, and a line
+  // of blanks with no closing bracket had the page try every one of them.
+  const LINK_BRACKET = /\[\s*((?:secondlife:\/\/|https?:\/\/)[^\s\]]+)[ \t]([^\]]*)\]/gi;
   const LINK_SLURL = /(?:secondlife:\/\/[^\s<>\]"]+|https?:\/\/(?:maps\.secondlife\.com|slurl\.com)\/secondlife\/[^\s<>\]"]+)/gi;
   const LINK_HTTP = /https?:\/\/[^\s<>\]"]+/gi;
   const LINK_EMAIL = /\b[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}\b/gi;

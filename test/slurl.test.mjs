@@ -125,6 +125,42 @@ test('scanLinks: bracket label masks the URL', () => {
   assert.equal(link.bracketed, true);
 });
 
+test('scanLinks: a bracket label is whatever stands between the address and the bracket', () => {
+  const label = (text) => {
+    const link = BeeSlurl.scanLinks(text).find((s) => s.type === 'link');
+    return [link.bracketed, link.url, link.label];
+  };
+  const url = 'http://www.example.org/x';
+  assert.deepEqual(label('[' + url + ' Click me]'), [true, url, 'Click me']);
+  assert.deepEqual(label('[' + url + '   Click   me   ]'), [true, url, 'Click   me']);
+  assert.deepEqual(label('[' + url + '\tClick me\t]'), [true, url, 'Click me']);
+  assert.deepEqual(label('[ ' + url + ' Click\nme ]'), [true, url, 'Click\nme']);
+  // No label at all: the address is shown.
+  assert.deepEqual(label('[' + url + ' ]'), [true, url, url]);
+  assert.deepEqual(label('[' + url + '    ]'), [true, url, url]);
+  // The whole bracket is the link: nothing of it is left over as text.
+  assert.deepEqual(BeeSlurl.scanLinks('a [' + url + '  Click me  ] b').map((s) => s.type === 'text' ? s.text : '*'), ['a ', '*', ' b']);
+  // Without a blank after the address it is no label link.
+  assert.deepEqual(label('[' + url + ']'), [false, url, url]);
+  assert.deepEqual(label('[' + url + '\nClick me]'), [false, url, url]);
+});
+
+test('scanLinks: a long run of blanks in an open bracket costs no time', () => {
+  const lines = [
+    '[http://x' + ' '.repeat(3000),
+    '[http://x' + ' \t'.repeat(1500) + 'label',
+    '[http://x '.repeat(300),
+    '[' + ' '.repeat(3000) + 'http://x',
+  ];
+  for (const line of lines) {
+    const began = process.hrtime.bigint();
+    const segs = BeeSlurl.scanLinks(line);
+    const ms = Number(process.hrtime.bigint() - began) / 1e6;
+    assert.ok(ms < 500, `${ms.toFixed(0)} ms for a line of ${line.length} characters`);
+    assert.ok(segs.some((s) => s.type === 'link' && s.url === 'http://x' && !s.bracketed));
+  }
+});
+
 test('scanLinks: unterminated bracket keeps [ as text but still links URL', () => {
   const segs = BeeSlurl.scanLinks('[http://www.example.org/x');
   assert.equal(segs[0].type, 'text');
