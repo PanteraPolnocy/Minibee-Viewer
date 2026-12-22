@@ -727,9 +727,35 @@ fn message_pieces(text: &str, max: usize) -> Vec<&str> {
     pieces
 }
 
+/// The longest label the answer to a dialog carries, in bytes: its field
+/// holds 255, the NUL that ends it among them.
+const MAX_LABEL_BYTES: usize = 254;
+
+/// The answer to a script's dialog: the button pressed, or what was typed
+/// into its text box, said on the dialog's channel. A label longer than its
+/// field holds is cut off between two characters.
+fn dialog_reply(agent: &str, sess: &str, object_id: &str, channel: i64, index: i64, label: &str) -> Value {
+    json!({
+        "AgentData": [{ "AgentID": agent, "SessionID": sess }],
+        "Data": [{
+            "ObjectID": object_id, "ChatChannel": channel, "ButtonIndex": index,
+            "ButtonLabel": vstr(front_within(label, MAX_LABEL_BYTES)),
+        }],
+    })
+}
+
 /// What goes out for one line of nearby chat, message by message: a line
-/// longer than one message holds is said in several.
+/// longer than one message holds is said in several. On a negative channel
+/// the grid takes nothing a person says as chat, only as the answer to a
+/// dialog, so there the line goes out as the answer to a dialog of the
+/// speaker's own.
 fn chat_messages(agent: &str, sess: &str, text: &str, channel: i64, chat_type: i64) -> Vec<(&'static str, Value)> {
+    if channel < 0 {
+        return message_pieces(text, MAX_LABEL_BYTES)
+            .into_iter()
+            .map(|piece| ("ScriptDialogReply", dialog_reply(agent, sess, agent, channel, 0, piece)))
+            .collect();
+    }
     message_pieces(text, MAX_MESSAGE_BYTES)
         .into_iter()
         .map(|piece| {
@@ -2817,15 +2843,8 @@ pub async fn sl_reply_script_dialog(
     button_label: String,
 ) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
-    s.send_encoded(
-        "ScriptDialogReply",
-        &json!({
-            "AgentData": [{ "AgentID": agent, "SessionID": sess }],
-            "Data": [{ "ObjectID": object_id, "ChatChannel": chat_channel, "ButtonIndex": button_index, "ButtonLabel": vstr(&button_label) }],
-        }),
-        true,
-    )
-    .await;
+    let reply = dialog_reply(&agent, &sess, &object_id, chat_channel, button_index, &button_label);
+    s.send_encoded("ScriptDialogReply", &reply, true).await;
     Ok(json!({ "ok": true }))
 }
 
@@ -3434,6 +3453,70 @@ mod tests {
         let nothing = chat_messages(AGENT, SESSION, "", 0, 1);
         assert_eq!(nothing.len(), 1);
         assert_eq!(sent_text(&nothing[0].1["ChatData"][0]["Message"]), "");
+    }
+
+    #[test]
+    fn a_line_on_a_negative_channel_goes_out_as_the_answer_to_a_dialog_of_ones_own() {
+        const AGENT: &str = "11111111-1111-1111-1111-111111111111";
+        const SESSION: &str = "22222222-2222-2222-2222-222222222222";
+        let sent = chat_messages(AGENT, SESSION, "open sesame", -77, 2);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].0, "ScriptDialogReply");
+        assert_eq!(sent[0].1["AgentData"], json!([{ "AgentID": AGENT, "SessionID": SESSION }]));
+        let data = &sent[0].1["Data"][0];
+        assert_eq!(data["ObjectID"], AGENT);
+        assert_eq!((data["ChatChannel"].as_i64(), data["ButtonIndex"].as_i64()), (Some(-77), Some(0)));
+        assert_eq!(sent_text(&data["ButtonLabel"]), "open sesame");
+        // Channel 0 and every channel above it is plain chat.
+        for channel in [0, 1, 77] {
+            assert_eq!(chat_messages(AGENT, SESSION, "open sesame", channel, 2)[0].0, "ChatFromViewer", "channel {channel}");
+        }
+
+        // A label holds less than a chat line does, so a long line takes
+        // more answers - and each is handed to the grid whole, with the NUL
+        // that ends it.
+        let line = "lorem ipsum ".repeat(60);
+        let line = line.trim_end();
+        let sent = chat_messages(AGENT, SESSION, line, -1, 1);
+        assert_eq!(sent.len(), 3);
+        let reg = crate::codec::template::build_registry();
+        let mut said = String::new();
+        for (name, body) in &sent {
+            assert_eq!(*name, "ScriptDialogReply");
+            let label = &body["Data"][0]["ButtonLabel"];
+            assert!(sent_text(label).len() <= 254, "{} bytes in one label", sent_text(label).len());
+            let packet = crate::codec::encode(&reg, name, body, 1, 0).unwrap();
+            let arrived = crate::codec::decode(&reg, &packet).unwrap();
+            assert_eq!(&arrived["blocks"]["Data"][0]["ButtonLabel"], label);
+            said.push_str(&sent_text(label));
+        }
+        assert_eq!(said, line);
+    }
+
+    #[test]
+    fn the_answer_to_a_dialog_fits_the_label_it_travels_in() {
+        const AGENT: &str = "11111111-1111-1111-1111-111111111111";
+        const SESSION: &str = "22222222-2222-2222-2222-222222222222";
+        const OBJECT: &str = "33333333-3333-3333-3333-333333333333";
+        assert_eq!(
+            dialog_reply(AGENT, SESSION, OBJECT, -1234, 3, "Yes"),
+            json!({
+                "AgentData": [{ "AgentID": AGENT, "SessionID": SESSION }],
+                "Data": [{ "ObjectID": OBJECT, "ChatChannel": -1234, "ButtonIndex": 3, "ButtonLabel": vstr("Yes") }],
+            })
+        );
+        // What was typed into a text box can be longer than the label holds:
+        // it is cut where it still fits, between two characters.
+        let label = |typed: &str| sent_text(&dialog_reply(AGENT, SESSION, OBJECT, 5, 0, typed)["Data"][0]["ButtonLabel"]);
+        assert_eq!(label(&"x".repeat(254)), "x".repeat(254));
+        assert_eq!(label(&"x".repeat(300)), "x".repeat(254));
+        assert_eq!(label(&format!("{}{}", "x".repeat(253), "\u{105}".repeat(40))), "x".repeat(253));
+        // The longest label arrives with the NUL that ends it.
+        let reg = crate::codec::template::build_registry();
+        let reply = dialog_reply(AGENT, SESSION, OBJECT, 5, 0, &"x".repeat(300));
+        let packet = crate::codec::encode(&reg, "ScriptDialogReply", &reply, 1, 0).unwrap();
+        let arrived = crate::codec::decode(&reg, &packet).unwrap();
+        assert_eq!(arrived["blocks"]["Data"][0]["ButtonLabel"], vstr(&"x".repeat(254)));
     }
 
     #[test]
