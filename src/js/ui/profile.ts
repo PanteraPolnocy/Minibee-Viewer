@@ -41,41 +41,13 @@ const BeeProfile = (function () {
     return document.getElementById(id) as T | null;
   }
 
-  function sanitizeProfileHtml(text) {
+  // An about text, a charter, the description of a pick: plain text on the
+  // grid, so every character is shown as it was written - an angle bracket
+  // is an angle bracket - a line break stays one, and what reads as an
+  // address is the same kind of link chat shows (BeeSlurl.bindLinks routes it).
+  function profileTextHtml(text) {
     const raw = String(text || '').trim();
-    if (!raw) return '';
-    const allowed = /^(b|i|u|br|a|p|div|span|ul|ol|li|strong|em)$/i;
-    const template = document.createElement('template');
-    template.innerHTML = raw.replace(/\n/g, '<br>');
-    template.content.querySelectorAll<HTMLElement>('*').forEach(function (node) {
-      if (!allowed.test(node.tagName)) {
-        const textNode = document.createTextNode(node.textContent || '');
-        node.replaceWith(textNode);
-        return;
-      }
-      Array.from(node.attributes).forEach(function (attr) {
-        if (node.tagName.toLowerCase() === 'a' && attr.name === 'href') return;
-        node.removeAttribute(attr.name);
-      });
-      if (node.tagName.toLowerCase() === 'a') {
-        // Links become the same kind of anchor chat renders, so BeeSlurl.bindLinks
-        // routes them: SLURLs open in the viewer, web links go through the
-        // "open external link?" confirmation instead of straight to the browser.
-        const href = node.getAttribute('href') || '';
-        node.removeAttribute('href');
-        if (/^https?:\/\//i.test(href)) {
-          node.setAttribute('href', '#');
-          node.setAttribute('class', 'chat-link chat-link--external');
-          node.setAttribute('data-url', href);
-          node.setAttribute('data-trusted', '0');
-        } else if (/^secondlife:/i.test(href)) {
-          node.setAttribute('href', '#');
-          node.setAttribute('class', 'slurl-link');
-          node.setAttribute('data-slurl', href);
-        }
-      }
-    });
-    return template.innerHTML;
+    return raw ? BeeSlurl.linkify(raw, BeeUtils.escapeHtml).replace(/\n/g, '<br>') : '';
   }
 
   function setLoading(loading) {
@@ -695,7 +667,7 @@ const BeeProfile = (function () {
 
   function renderItemDetail(detail, kind) {
     const name = detail.name || t('profile.item');
-    const descHtml = sanitizeProfileHtml(detail.description || '');
+    const descHtml = profileTextHtml(detail.description || '');
     let snap = '';
     if (detail.snapshotId && !BeeProfiles.isZero(detail.snapshotId)) {
       snap = '<button type="button" class="profile-detail__snapshot-btn" data-image-id="' +
@@ -828,7 +800,7 @@ const BeeProfile = (function () {
 
   function renderResidentTab(profile) {
     const aboutText = profileAboutForDisplay(profile);
-    const aboutHtml = aboutText === null ? null : sanitizeProfileHtml(aboutText);
+    const aboutHtml = aboutText === null ? null : profileTextHtml(aboutText);
     const paymentText = formatPaymentInfo(profile);
     return '<div class="profile-pane profile-pane--resident">' +
       '<div class="profile-resident__columns">' +
@@ -952,7 +924,7 @@ const BeeProfile = (function () {
   }
 
   function renderMoreTab(profile) {
-    const flAboutHtml = sanitizeProfileHtml(profile.flAbout || '');
+    const flAboutHtml = profileTextHtml(profile.flAbout || '');
     const hasFlImage = profile.flImageId && profile.flImageId !== ZERO_UUID;
     return '<div class="profile-pane profile-pane--more">' +
       (hasFlImage
@@ -1282,7 +1254,7 @@ const BeeProfile = (function () {
 
     bindSplitList(root.querySelector('[data-profile-panel="places"]'), profile.picks || [], 'pick', profile);
     bindSplitList(root.querySelector('[data-profile-panel="classifieds"]'), profile.classifieds || [], 'classified', profile);
-    // Links in the about texts and the Web tab (see sanitizeProfileHtml).
+    // Links in the about texts and the Web tab (see profileTextHtml).
     BeeSlurl.bindLinks(root);
   }
 
@@ -1706,7 +1678,7 @@ const BeeProfile = (function () {
   }
 
   function renderGroupTab(profile) {
-    const charterHtml = sanitizeProfileHtml(profile.charter || '');
+    const charterHtml = profileTextHtml(profile.charter || '');
     return '<div class="profile-pane profile-pane--group">' +
       '<div class="profile-resident__columns">' +
       '<div class="profile-resident__side profile-group__side">' +
@@ -2047,7 +2019,7 @@ const BeeProfile = (function () {
       if (tabId === 'notices') ensureGroupNotices(profile);
     });
     bindGroupNotices(root, profile);
-    // Links in the charter (see sanitizeProfileHtml).
+    // Links in the charter (see profileTextHtml).
     BeeSlurl.bindLinks(root);
     if (current && current.tab === 'notices') ensureGroupNotices(profile);
   }
