@@ -63,6 +63,10 @@ const BeeSettings = (function () {
     // default: a busy group would ding all day.
     imSound: { type: 'boolean', default: true },
     imSoundGroups: { type: 'boolean', default: false },
+    // The alarm for a region about to restart: long and loud, with every
+    // warning the region sends. On by default - staying means being logged
+    // out, and the warning on screen helps nobody who is looking elsewhere.
+    regionRestartSound: { type: 'boolean', default: true },
     // Ask the grid at login for the messages it kept while the account was
     // offline (on by default). The Rust core does the asking; it is told at
     // startup and on change, and a switch-on in mid-session fetches at once.

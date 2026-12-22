@@ -1648,6 +1648,7 @@
   "settings.privacy": "Integritet",
   "settings.radarAlerts": "Närhetsvarningar",
   "settings.radarSound": "Ljud för närhetsvarningar",
+  "settings.regionRestartSound": "Ljud för varningar om att regionen startar om",
   "settings.savedChoiceUnavailable": "Sparat val (inte tillgängligt)",
   "settings.savedMicUnavailable": "Sparad mikrofon (inte tillgänglig)",
   "settings.savedOutputUnavailable": "Sparad utgång (inte tillgänglig)",

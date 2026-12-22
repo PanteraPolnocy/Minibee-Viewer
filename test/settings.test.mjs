@@ -117,3 +117,13 @@ test('without matchMedia, system means dark', () => {
   BeeSettings.init();
   assert.equal(attrs['data-theme'], 'dark');
 });
+
+test('the restart alarm is on until somebody switches it off', () => {
+  const fresh = load(null, makeMediaQuery(true));
+  assert.equal(fresh.BeeSettings.get('regionRestartSound'), true);
+  assert.equal(fresh.saved.value.regionRestartSound, true);
+  const off = load({ regionRestartSound: false }, makeMediaQuery(true));
+  assert.equal(off.BeeSettings.get('regionRestartSound'), false, 'a choice made is kept');
+  off.BeeSettings.set('regionRestartSound', true);
+  assert.equal(off.saved.value.regionRestartSound, true);
+});

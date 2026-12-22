@@ -1677,6 +1677,7 @@
   "settings.privacy": "פרטיות",
   "settings.radarAlerts": "התראות קרבה",
   "settings.radarSound": "צליל להתראות קרבה",
+  "settings.regionRestartSound": "צליל לאזהרות על עלייה מחדש של האזור",
   "settings.savedChoiceUnavailable": "בחירה שמורה (לא זמינה)",
   "settings.savedMicUnavailable": "מיקרופון שמור (לא זמין)",
   "settings.savedOutputUnavailable": "פלט שמור (לא זמין)",

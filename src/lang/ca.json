@@ -1677,6 +1677,7 @@
   "settings.privacy": "Privadesa",
   "settings.radarAlerts": "Alertes de proximitat",
   "settings.radarSound": "So per a les alertes de proximitat",
+  "settings.regionRestartSound": "So per als avisos de reinici de la regió",
   "settings.savedChoiceUnavailable": "Opció desada (no disponible)",
   "settings.savedMicUnavailable": "Micròfon desat (no disponible)",
   "settings.savedOutputUnavailable": "Sortida desada (no disponible)",

@@ -149,7 +149,7 @@ Open **Bee** in the nav. Sub-tabs:
 
 | Sub-tab | What |
 |---------|------|
-| Settings | Language (applied at once; Arabic lays the shell out right to left), theme, auto-reconnect, data saver, IM sounds, messages sent while you were offline, nearby-people strip beside chat, sit after login, radar, buddies, search content ratings, voice, chat logs, guide feed, parcel music |
+| Settings | Language (applied at once; Arabic lays the shell out right to left), theme, auto-reconnect, data saver, the region restart alarm, IM sounds, messages sent while you were offline, nearby-people strip beside chat, sit after login, radar, buddies, search content ratings, voice, chat logs, guide feed, parcel music |
 | About | Version and edition (the Google Play build says so under the name), updates, chat-log disk usage, **Copy all** for bug reports (includes the package list) |
 | Packages | Everything this build was compiled from: Linden Lab's message template, every Rust crate, the build tools |
 | Help | This guide |
@@ -170,6 +170,8 @@ Closing the window while logged in asks you to confirm.
 **Mobile data** - **Data saver** (**Bee -> Settings**) asks the sim for objects within 48 m only and slows the object stream; busy regions cost far less. The **Bee** menu shows the traffic since launch (voice and parcel music are not counted).
 
 **IM sounds** - a short ding for a new IM unless that conversation is on screen (**Bee -> Settings -> Notifications**; group chats have their own switch). On Android a hidden viewer alerts through a notification instead.
+
+**Region restart** - when the region you are in is about to restart, a warning with a countdown opens and an alarm sounds with it: about five seconds, loud on purpose, and again with every reminder the region sends. **Understood**, **Open map** or leaving the region quiets it. Its switch is **Sound for region restart warnings** (**Bee -> Settings**, under **Connection**), on by default.
 
 Yellow banner about region features? Try relogging.
 

@@ -1706,6 +1706,7 @@
   "settings.privacy": "Prywatność",
   "settings.radarAlerts": "Alerty zbliżeniowe",
   "settings.radarSound": "Dźwięk alertów zbliżeniowych",
+  "settings.regionRestartSound": "Dźwięk ostrzeżeń o restarcie regionu",
   "settings.savedChoiceUnavailable": "Zapisany wybór (niedostępny)",
   "settings.savedMicUnavailable": "Zapisany mikrofon (niedostępny)",
   "settings.savedOutputUnavailable": "Zapisane wyjście (niedostępne)",

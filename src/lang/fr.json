@@ -1677,6 +1677,7 @@
   "settings.privacy": "Confidentialité",
   "settings.radarAlerts": "Alertes de proximité",
   "settings.radarSound": "Son pour les alertes de proximité",
+  "settings.regionRestartSound": "Son pour les avertissements de redémarrage de la région",
   "settings.savedChoiceUnavailable": "Choix enregistré (indisponible)",
   "settings.savedMicUnavailable": "Microphone enregistré (indisponible)",
   "settings.savedOutputUnavailable": "Sortie enregistrée (indisponible)",

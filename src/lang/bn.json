@@ -1648,6 +1648,7 @@
   "settings.privacy": "গোপনীয়তা",
   "settings.radarAlerts": "কাছাকাছি সতর্কতা",
   "settings.radarSound": "কাছাকাছি সতর্কতার শব্দ",
+  "settings.regionRestartSound": "রিজন আবার চালু হওয়ার সতর্কতার শব্দ",
   "settings.savedChoiceUnavailable": "সেভ করা পছন্দ (নেই)",
   "settings.savedMicUnavailable": "সেভ করা মাইক্রোফোন (নেই)",
   "settings.savedOutputUnavailable": "সেভ করা আউটপুট (নেই)",

@@ -1706,6 +1706,7 @@
   "settings.privacy": "Конфіденційність",
   "settings.radarAlerts": "Сповіщення про близькість",
   "settings.radarSound": "Звук сповіщень про близькість",
+  "settings.regionRestartSound": "Звук попереджень про перезапуск регіону",
   "settings.savedChoiceUnavailable": "Збережений вибір (недоступний)",
   "settings.savedMicUnavailable": "Збережений мікрофон (недоступний)",
   "settings.savedOutputUnavailable": "Збережений вихід (недоступний)",

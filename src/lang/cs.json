@@ -1706,6 +1706,7 @@
   "settings.privacy": "Soukromí",
   "settings.radarAlerts": "Upozornění na blízkost",
   "settings.radarSound": "Zvuk upozornění na blízkost",
+  "settings.regionRestartSound": "Zvuk upozornění na restart regionu",
   "settings.savedChoiceUnavailable": "Uložená volba (není dostupná)",
   "settings.savedMicUnavailable": "Uložený mikrofon (není dostupný)",
   "settings.savedOutputUnavailable": "Uložený výstup (není dostupný)",

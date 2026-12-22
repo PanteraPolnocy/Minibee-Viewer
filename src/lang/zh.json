@@ -1619,6 +1619,7 @@
   "settings.privacy": "隱私",
   "settings.radarAlerts": "接近警示",
   "settings.radarSound": "接近警示的音效",
+  "settings.regionRestartSound": "區域重新啟動警示的音效",
   "settings.savedChoiceUnavailable": "已儲存的選擇（無法使用）",
   "settings.savedMicUnavailable": "已儲存的麥克風（無法使用）",
   "settings.savedOutputUnavailable": "已儲存的輸出（無法使用）",

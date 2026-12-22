@@ -1648,6 +1648,7 @@
   "settings.privacy": "Datenschutz",
   "settings.radarAlerts": "Nähehinweise",
   "settings.radarSound": "Ton bei Nähehinweisen",
+  "settings.regionRestartSound": "Ton bei Warnungen vor einem Regionsneustart",
   "settings.savedChoiceUnavailable": "Gespeicherte Wahl (nicht verfügbar)",
   "settings.savedMicUnavailable": "Gespeichertes Mikrofon (nicht verfügbar)",
   "settings.savedOutputUnavailable": "Gespeicherte Ausgabe (nicht verfügbar)",

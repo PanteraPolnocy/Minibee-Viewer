@@ -1764,6 +1764,7 @@
   "settings.privacy": "الخصوصية",
   "settings.radarAlerts": "تنبيهات القرب",
   "settings.radarSound": "صوت لتنبيهات القرب",
+  "settings.regionRestartSound": "صوت لتحذيرات إعادة تشغيل المنطقة",
   "settings.savedChoiceUnavailable": "الاختيار المحفوظ (غير متاح)",
   "settings.savedMicUnavailable": "الميكروفون المحفوظ (غير متاح)",
   "settings.savedOutputUnavailable": "المخرج المحفوظ (غير متاح)",

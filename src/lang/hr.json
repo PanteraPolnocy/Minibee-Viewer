@@ -1677,6 +1677,7 @@
   "settings.privacy": "Privatnost",
   "settings.radarAlerts": "Upozorenja blizine",
   "settings.radarSound": "Zvuk za upozorenja blizine",
+  "settings.regionRestartSound": "Zvuk za upozorenja o ponovnom pokretanju regije",
   "settings.savedChoiceUnavailable": "Spremljeni odabir (nije dostupan)",
   "settings.savedMicUnavailable": "Spremljeni mikrofon (nije dostupan)",
   "settings.savedOutputUnavailable": "Spremljeni izlaz (nije dostupan)",

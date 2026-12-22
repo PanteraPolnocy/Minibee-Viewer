@@ -1648,6 +1648,7 @@
   "settings.privacy": "Gizlilik",
   "settings.radarAlerts": "Yakınlık uyarıları",
   "settings.radarSound": "Yakınlık uyarıları için ses",
+  "settings.regionRestartSound": "Bölge yeniden başlama uyarıları için ses",
   "settings.savedChoiceUnavailable": "Kayıtlı seçim (yok)",
   "settings.savedMicUnavailable": "Kayıtlı mikrofon (yok)",
   "settings.savedOutputUnavailable": "Kayıtlı çıkış (yok)",

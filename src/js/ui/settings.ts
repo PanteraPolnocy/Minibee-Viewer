@@ -44,7 +44,9 @@ const BeeSettingsUI = (function () {
         { key: 'autoReconnect', kind: 'toggle',
           label: function () { return t('settings.autoReconnect'); } },
         { key: 'dataSaver', kind: 'toggle',
-          label: function () { return t('settings.dataSaver'); } }
+          label: function () { return t('settings.dataSaver'); } },
+        { key: 'regionRestartSound', kind: 'toggle',
+          label: function () { return t('settings.regionRestartSound'); } }
       ] },
       { section: function () { return t('settings.sectionAvatar'); }, items: [
         { key: 'autoSitAfterLogin', kind: 'toggle',

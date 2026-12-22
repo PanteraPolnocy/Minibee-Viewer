@@ -1,6 +1,7 @@
 /**
- * Message sounds: a short ding for a new IM the user is not looking at, and
- * two notes for somebody crossing the radar's alert range.
+ * The viewer's sounds: a short ding for a new IM the user is not looking at,
+ * two notes for somebody crossing the radar's alert range, and a long, loud
+ * alarm for a region that is about to restart.
  *
  * Synthesised through Web Audio (no asset to ship, same in every shell).
  * Which messages deserve a sound at all is one rule, wantsSound(), that the
@@ -12,8 +13,9 @@
  * alert twice).
  *
  * Settings: imSound (private threads), imSoundGroups (group and conference
- * chats), radarSound (the radar's range reports), all read live so a change
- * in the Settings tab applies at once.
+ * chats), radarSound (the radar's range reports), regionRestartSound (the
+ * restart alarm), all read live so a change in the Settings tab applies at
+ * once.
  */
 const BeeSounds = (function () {
   'use strict';
@@ -22,11 +24,21 @@ const BeeSounds = (function () {
   const DING_INTERVAL_MS = 1500;
   // The same for the radar: a party teleporting in together is one sound.
   const RADAR_INTERVAL_MS = 1500;
+  // The restart alarm at the output. The dings peak at 0.12; this is the one
+  // sound that has to carry across a room.
+  const ALARM_LEVEL = 0.6;
+  // One alarm at a time, however often the region repeats its warning: the
+  // next may begin once this one has run its length and this rest on top.
+  const ALARM_REST_MS = 1000;
 
   let ctx = null;
   let armed = false;
   let lastDing = 0;
   let lastRadar = 0;
+  // The alarm in progress ({ out, oscs }), kept so that it can be cut short,
+  // and the moment before which another would sound over it.
+  let alarm = null;
+  let alarmUntil = 0;
 
   function context() {
     if (ctx) return ctx;
@@ -113,6 +125,101 @@ const BeeSounds = (function () {
     } catch (_e) { /* silent */ }
   }
 
+  // The restart alarm as a score: tones of { from, to, at, dur } - a pitch in
+  // hertz, held or slid to another, a start and a length in seconds. Four
+  // falling calls, A5 to D5, then one long slide down two octaves: something
+  // winding down. A little over five seconds in all.
+  function restartScore() {
+    const tones = [];
+    for (let i = 0; i < 4; i++) {
+      const at = i * 0.8;
+      tones.push({ from: 880, to: 880, at: at, dur: 0.28 });
+      tones.push({ from: 587.33, to: 587.33, at: at + 0.3, dur: 0.42 });
+    }
+    tones.push({ from: 880, to: 220, at: 3.2, dur: 1.9 });
+    return tones;
+  }
+
+  // One voice of an alarm tone: held at its level and let go quickly, where a
+  // ding rings off; a slide fades over its second half instead.
+  function alarmVoice(c, out, wave, level, from, to, at, dur) {
+    const osc = c.createOscillator();
+    const gain = c.createGain();
+    const end = at + dur;
+    osc.type = wave;
+    osc.frequency.setValueAtTime(from, at);
+    if (to !== from) osc.frequency.exponentialRampToValueAtTime(to, end);
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.linearRampToValueAtTime(level, at + 0.02);
+    gain.gain.setValueAtTime(level, to !== from ? at + dur / 2 : end - 0.06);
+    gain.gain.linearRampToValueAtTime(0.0001, end);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(at);
+    osc.stop(end + 0.02);
+    return { osc: osc, gain: gain };
+  }
+
+  // The region is about to restart: the alarm, once per warning the region
+  // sends, unless one is still sounding. Each tone is a triangle with a
+  // quieter sine an octave above - full and clear, without a buzzer's rasp.
+  // It plays whatever is on screen and however the page is shown: nothing
+  // else brings this news to somebody who is not looking.
+  function playRestartAlarm() {
+    try {
+      if (!BeeSettings.get('regionRestartSound')) return;
+      const now = Date.now();
+      if (now < alarmUntil) return;
+      const c = context();
+      if (!c) return;
+      unlock(c);
+      const t0 = c.currentTime + 0.03;
+      const out = c.createGain();
+      out.gain.setValueAtTime(ALARM_LEVEL, c.currentTime);
+      out.connect(c.destination);
+      const voices = [];
+      let length = 0;
+      restartScore().forEach(function (tone) {
+        voices.push(alarmVoice(c, out, 'triangle', 0.8, tone.from, tone.to, t0 + tone.at, tone.dur));
+        voices.push(alarmVoice(c, out, 'sine', 0.25, tone.from * 2, tone.to * 2, t0 + tone.at, tone.dur));
+        length = Math.max(length, tone.at + tone.dur);
+      });
+      const mine = { out: out, oscs: voices.map(function (v) { return v.osc; }) };
+      let sounding = voices.length;
+      voices.forEach(function (v) {
+        v.osc.onended = function () {
+          try { v.osc.disconnect(); v.gain.disconnect(); } catch (_e) { /* already gone */ }
+          sounding -= 1;
+          if (sounding > 0) return;
+          try { out.disconnect(); } catch (_e) { /* already gone */ }
+          if (alarm === mine) alarm = null;
+        };
+      });
+      alarm = mine;
+      alarmUntil = now + Math.round(length * 1000) + ALARM_REST_MS;
+    } catch (_e) { /* silent */ }
+  }
+
+  // The warning was answered, or no longer applies: the alarm fades out in a
+  // blink instead of ringing on, and the next warning may sound at once.
+  function stopRestartAlarm() {
+    const a = alarm;
+    alarm = null;
+    alarmUntil = 0;
+    if (!a || !ctx) return;
+    try {
+      const now = ctx.currentTime;
+      a.out.gain.cancelScheduledValues(now);
+      a.out.gain.setValueAtTime(ALARM_LEVEL, now);
+      a.out.gain.linearRampToValueAtTime(0.0001, now + 0.08);
+      a.oscs.forEach(function (osc) {
+        try { osc.stop(now + 0.1); } catch (_e) { /* ended already */ }
+      });
+      // A context still waiting for a gesture would play that fade-out late.
+      if (ctx.state !== 'running') a.out.disconnect();
+    } catch (_e) { /* silent */ }
+  }
+
   // Whether a message deserves a sound at all, regardless of what is on
   // screen: incoming, live (not a history line), non-empty, in an unmuted
   // conversation whose kind the settings allow. A group or conference chat
@@ -159,10 +266,22 @@ const BeeSounds = (function () {
     // report.
     BeeSettings.onChange(function (key, value) {
       if (key === 'radarSound' && value) playRadarAlert('enter');
+      // The alarm the same way, and switching it off silences one that sounds.
+      if (key === 'regionRestartSound') {
+        if (value) playRestartAlarm();
+        else stopRestartAlarm();
+      }
     });
   }
 
-  return { init: init, playImDing: playImDing, playRadarAlert: playRadarAlert, wantsSound: wantsSound };
+  return {
+    init: init,
+    playImDing: playImDing,
+    playRadarAlert: playRadarAlert,
+    playRestartAlarm: playRestartAlarm,
+    stopRestartAlarm: stopRestartAlarm,
+    wantsSound: wantsSound
+  };
 })();
 
 window.BeeSounds = BeeSounds;

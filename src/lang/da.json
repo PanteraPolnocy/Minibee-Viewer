@@ -1648,6 +1648,7 @@
   "settings.privacy": "Privatliv",
   "settings.radarAlerts": "Nærhedsadvarsler",
   "settings.radarSound": "Lyd ved nærhedsadvarsler",
+  "settings.regionRestartSound": "Lyd ved advarsler om genstart af regionen",
   "settings.savedChoiceUnavailable": "Gemt valg (ikke tilgængeligt)",
   "settings.savedMicUnavailable": "Gemt mikrofon (ikke tilgængelig)",
   "settings.savedOutputUnavailable": "Gemt udgang (ikke tilgængelig)",

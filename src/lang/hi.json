@@ -1648,6 +1648,7 @@
   "settings.privacy": "गोपनीयता",
   "settings.radarAlerts": "नज़दीकी अलर्ट",
   "settings.radarSound": "नज़दीकी अलर्ट पर आवाज़",
+  "settings.regionRestartSound": "रीजन रीस्टार्ट की चेतावनी पर आवाज़",
   "settings.savedChoiceUnavailable": "सहेजा विकल्प (उपलब्ध नहीं)",
   "settings.savedMicUnavailable": "सहेजा माइक्रोफ़ोन (उपलब्ध नहीं)",
   "settings.savedOutputUnavailable": "सहेजा आउटपुट (उपलब्ध नहीं)",

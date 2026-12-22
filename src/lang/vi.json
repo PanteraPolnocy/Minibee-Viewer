@@ -1619,6 +1619,7 @@
   "settings.privacy": "Quyền riêng tư",
   "settings.radarAlerts": "Cảnh báo khoảng cách",
   "settings.radarSound": "Âm thanh cho cảnh báo khoảng cách",
+  "settings.regionRestartSound": "Âm thanh cho cảnh báo khu vực khởi động lại",
   "settings.savedChoiceUnavailable": "Lựa chọn đã lưu (không khả dụng)",
   "settings.savedMicUnavailable": "Micrô đã lưu (không khả dụng)",
   "settings.savedOutputUnavailable": "Đầu ra đã lưu (không khả dụng)",

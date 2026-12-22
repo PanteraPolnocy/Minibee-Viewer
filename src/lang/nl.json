@@ -1648,6 +1648,7 @@
   "settings.privacy": "Privacy",
   "settings.radarAlerts": "Nabijheidsmeldingen",
   "settings.radarSound": "Geluid bij nabijheidsmeldingen",
+  "settings.regionRestartSound": "Geluid bij waarschuwingen voor een regioherstart",
   "settings.savedChoiceUnavailable": "Opgeslagen keuze (niet beschikbaar)",
   "settings.savedMicUnavailable": "Opgeslagen microfoon (niet beschikbaar)",
   "settings.savedOutputUnavailable": "Opgeslagen uitgang (niet beschikbaar)",

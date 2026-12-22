@@ -1619,6 +1619,7 @@
   "settings.privacy": "Privasi",
   "settings.radarAlerts": "Peringatan kedekatan",
   "settings.radarSound": "Suara untuk peringatan kedekatan",
+  "settings.regionRestartSound": "Suara untuk peringatan mulai ulang wilayah",
   "settings.savedChoiceUnavailable": "Pilihan tersimpan (tidak tersedia)",
   "settings.savedMicUnavailable": "Mikrofon tersimpan (tidak tersedia)",
   "settings.savedOutputUnavailable": "Keluaran tersimpan (tidak tersedia)",

@@ -1677,6 +1677,7 @@
   "settings.privacy": "Privacidade",
   "settings.radarAlerts": "Alertas de proximidade",
   "settings.radarSound": "Som para alertas de proximidade",
+  "settings.regionRestartSound": "Som para avisos de reinício da região",
   "settings.savedChoiceUnavailable": "Escolha salva (indisponível)",
   "settings.savedMicUnavailable": "Microfone salvo (indisponível)",
   "settings.savedOutputUnavailable": "Saída salva (indisponível)",

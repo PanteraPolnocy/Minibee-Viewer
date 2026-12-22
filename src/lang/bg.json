@@ -1648,6 +1648,7 @@
   "settings.privacy": "Поверителност",
   "settings.radarAlerts": "Сигнали за близост",
   "settings.radarSound": "Звук за сигналите за близост",
+  "settings.regionRestartSound": "Звук за предупрежденията за рестарт на региона",
   "settings.savedChoiceUnavailable": "Запазен избор (неналичен)",
   "settings.savedMicUnavailable": "Запазен микрофон (неналичен)",
   "settings.savedOutputUnavailable": "Запазен изход (неналичен)",

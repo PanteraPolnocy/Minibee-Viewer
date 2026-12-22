@@ -1648,6 +1648,7 @@
   "settings.privacy": "Adatvédelem",
   "settings.radarAlerts": "Közelségi riasztások",
   "settings.radarSound": "Hang a közelségi riasztásokra",
+  "settings.regionRestartSound": "Hang a régió újraindulási figyelmeztetéseire",
   "settings.savedChoiceUnavailable": "Mentett választás (nem érhető el)",
   "settings.savedMicUnavailable": "Mentett mikrofon (nem érhető el)",
   "settings.savedOutputUnavailable": "Mentett kimenet (nem érhető el)",

@@ -1648,6 +1648,7 @@
   "settings.privacy": "Tietosuoja",
   "settings.radarAlerts": "Läheisyyshälytykset",
   "settings.radarSound": "Ääni läheisyyshälytyksistä",
+  "settings.regionRestartSound": "Ääni alueen uudelleenkäynnistyksen varoituksista",
   "settings.savedChoiceUnavailable": "Tallennettu valinta (ei käytettävissä)",
   "settings.savedMicUnavailable": "Tallennettu mikrofoni (ei käytettävissä)",
   "settings.savedOutputUnavailable": "Tallennettu toisto (ei käytettävissä)",

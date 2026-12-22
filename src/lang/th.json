@@ -1619,6 +1619,7 @@
   "settings.privacy": "ความเป็นส่วนตัว",
   "settings.radarAlerts": "การแจ้งเตือนเมื่อมีคนเข้าใกล้",
   "settings.radarSound": "มีเสียงเมื่อมีการแจ้งเตือนคนเข้าใกล้",
+  "settings.regionRestartSound": "มีเสียงเมื่อมีคำเตือนว่าภูมิภาคจะรีสตาร์ต",
   "settings.savedChoiceUnavailable": "ตัวเลือกที่บันทึกไว้ (ไม่พร้อมใช้งาน)",
   "settings.savedMicUnavailable": "ไมโครโฟนที่บันทึกไว้ (ไม่พร้อมใช้งาน)",
   "settings.savedOutputUnavailable": "เอาต์พุตที่บันทึกไว้ (ไม่พร้อมใช้งาน)",

@@ -1648,6 +1648,7 @@
   "settings.privacy": "Personvern",
   "settings.radarAlerts": "Nærhetsvarsler",
   "settings.radarSound": "Lyd for nærhetsvarsler",
+  "settings.regionRestartSound": "Lyd for varsler om at regionen starter på nytt",
   "settings.savedChoiceUnavailable": "Lagret valg (ikke tilgjengelig)",
   "settings.savedMicUnavailable": "Lagret mikrofon (ikke tilgjengelig)",
   "settings.savedOutputUnavailable": "Lagret utgang (ikke tilgjengelig)",

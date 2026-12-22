@@ -348,11 +348,16 @@ const BeeApp = (function () {
     });
 
     // A region restart is impending doom: modal, not a chat line, with a live
-    // countdown so nobody misreads how long they have.
+    // countdown so nobody misreads how long they have, and an alarm for
+    // whoever is not looking (BeeSounds; its switch is regionRestartSound).
     let restartTimer = null;
     let restartDeadline = 0;
     let restartRegion = '';
     let restartBound = false;
+
+    function quietRestartAlarm() {
+      if (typeof BeeSounds !== 'undefined') BeeSounds.stopRestartAlarm();
+    }
 
     function paintRestartCountdown() {
       const textEl = document.getElementById('region-restart-text');
@@ -380,10 +385,19 @@ const BeeApp = (function () {
       if (!restartBound) {
         restartBound = true;
         const ok = document.getElementById('region-restart-ok');
-        if (ok) ok.addEventListener('click', function () { BeeUtils.dismissDialog(dlg); });
+        if (ok) {
+          ok.addEventListener('click', function () {
+            quietRestartAlarm();
+            BeeUtils.dismissDialog(dlg);
+          });
+        }
+        // Put away some other way (Escape, Back): the alarm goes with it. A
+        // late event for a warning that has opened again is not that.
+        dlg.addEventListener('close', function () { if (!dlg.open) quietRestartAlarm(); });
         const map = document.getElementById('region-restart-map');
         if (map) {
           map.addEventListener('click', function () {
+            quietRestartAlarm();
             BeeUtils.dismissDialog(dlg);
             // The navigation module exposes switchTab (there is no setTab) -
             // calling the wrong name left this button doing nothing at all.
@@ -397,6 +411,8 @@ const BeeApp = (function () {
       if (restartTimer) window.clearInterval(restartTimer);
       restartTimer = window.setInterval(paintRestartCountdown, 1000);
       if (typeof dlg.showModal === 'function' && !dlg.open) dlg.showModal();
+      // With every warning the region sends, as the countdown is renewed.
+      if (typeof BeeSounds !== 'undefined') BeeSounds.playRestartAlarm();
     });
 
     // Leaving the doomed region - a teleport of our own, being teleported, or
@@ -404,6 +420,7 @@ const BeeApp = (function () {
     // change. Same when the session ends.
     function clearRestartWarning() {
       const dlg = document.getElementById('region-restart-dialog') as HTMLDialogElement | null;
+      quietRestartAlarm();
       if (dlg && dlg.open) BeeUtils.dismissDialog(dlg);
       if (restartTimer) { window.clearInterval(restartTimer); restartTimer = null; }
       restartRegion = '';

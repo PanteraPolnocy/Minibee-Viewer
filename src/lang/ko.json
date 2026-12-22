@@ -1619,6 +1619,7 @@
   "settings.privacy": "개인정보",
   "settings.radarAlerts": "접근 알림",
   "settings.radarSound": "접근 알림 소리",
+  "settings.regionRestartSound": "리전 재시작 경고 소리",
   "settings.savedChoiceUnavailable": "저장된 선택 (사용할 수 없음)",
   "settings.savedMicUnavailable": "저장된 마이크 (사용할 수 없음)",
   "settings.savedOutputUnavailable": "저장된 출력 (사용할 수 없음)",

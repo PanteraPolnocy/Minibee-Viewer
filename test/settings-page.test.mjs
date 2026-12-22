@@ -19,8 +19,8 @@ const ON_THE_PAGE = [
   'chatLogsLocal', 'chatRadarPanel', 'dataSaver', 'destFeed', 'imOfflineMessages', 'imSound',
   'imSoundGroups', 'language', 'maturity', 'objectsIncludeAttachments', 'objectsIncludePhysical',
   'objectsRange', 'parcelMusicEnabled', 'parcelMusicVolume', 'radarAlerts', 'radarRange',
-  'radarSound', 'theme', 'voiceEnabled', 'voiceMicDevice', 'voiceMicVolume', 'voiceOutputDevice',
-  'voiceReleaseMic', 'voiceVolume'
+  'radarSound', 'regionRestartSound', 'theme', 'voiceEnabled', 'voiceMicDevice', 'voiceMicVolume',
+  'voiceOutputDevice', 'voiceReleaseMic', 'voiceVolume'
 ];
 // What the viewer stores without a control here: the two first-login answers,
 // a panel the script editor folds itself, and the diagnostics flag.
@@ -186,7 +186,7 @@ test('no setting was lost: the page carries each of them exactly once', () => {
   const keys = pageKeys(ui);
   assert.equal(new Set(keys).size, keys.length, 'no setting is on the page twice');
   assert.deepEqual(keys.slice().sort(), ON_THE_PAGE.slice().sort());
-  assert.equal(keys.length, 29);
+  assert.equal(keys.length, 30);
 });
 
 test('each control is a setting the viewer keeps, and what it keeps without one is a short known list', () => {
@@ -216,7 +216,8 @@ test('a category shows its own settings and no other', () => {
   const { ui } = boot();
   assert.deepEqual(ui.visibleKeys('', 'people'), ['radarRange', 'radarAlerts', 'radarSound', 'buddiesOnlineOnly']);
   assert.deepEqual(ui.visibleKeys('   ', 'general'),
-    ['language', 'theme', 'autoReconnect', 'dataSaver', 'autoSitAfterLogin'], 'blanks are no search');
+    ['language', 'theme', 'autoReconnect', 'dataSaver', 'regionRestartSound', 'autoSitAfterLogin'],
+    'blanks are no search');
   const all = ui.layout().flatMap((cat) => ui.visibleKeys('', cat.id));
   assert.deepEqual(all, pageKeys(ui), 'the categories together are the whole page, in page order');
   assert.deepEqual(ui.visibleKeys('', 'nowhere'), []);
@@ -271,6 +272,21 @@ test('the page is built once with every control, and shows the first category', 
   assert.deepEqual(select.options.map((o) => o.value), ['general', 'chat', 'people', 'world', 'audio']);
   assert.equal(select.value, 'general');
   assert.equal(byId('settings-search-none').hidden, true);
+});
+
+test('the restart alarm has its switch with the connection settings, on from the start', () => {
+  const { control, rowOf, sectionOf, BeeSettings, saved } = boot();
+  const sw = control('regionRestartSound');
+  assert.equal(sw.attributes.role, 'switch');
+  assert.equal(sw.checked, true);
+  assert.equal(sw.disabled, false);
+  assert.equal(sectionOf('regionRestartSound'), sectionOf('autoReconnect'));
+  // The stand-in dictionary reads a label back as its key.
+  assert.equal(rowOf('regionRestartSound').textContent, 'settings.regionRestartSound');
+  sw.checked = false;
+  sw.fire('change');
+  assert.equal(BeeSettings.get('regionRestartSound'), false);
+  assert.equal(saved.value.regionRestartSound, false);
 });
 
 test('a switch, a list and a slider each write through to the settings', () => {
@@ -379,7 +395,7 @@ test('typing in the search field shows the matches of every category, and a cate
   assert.equal(byId('settings-search-none').hidden, true);
   assert.equal(select.options.length, 5, 'the search entry of the select is gone again');
   assert.equal(select.value, 'general');
-  assert.equal(onPage().length, 5);
+  assert.equal(onPage().length, 6);
 
   // Emptying the field by hand goes back to the category that was in view.
   search.value = 'radar';
@@ -387,7 +403,7 @@ test('typing in the search field shows the matches of every category, and a cate
   search.value = '';
   search.fire('input');
   assert.equal(select.value, 'general');
-  assert.equal(onPage().length, 5);
+  assert.equal(onPage().length, 6);
 });
 
 test('a rebuild keeps the category, the search and the focus', () => {

@@ -1648,6 +1648,7 @@
   "settings.privacy": "Yer secrets",
   "settings.radarAlerts": "Lookout cries",
   "settings.radarSound": "Sound fer lookout cries",
+  "settings.regionRestartSound": "Sound fer sea restart warnin's",
   "settings.savedChoiceUnavailable": "Stashed pick (out o' reach)",
   "settings.savedMicUnavailable": "Stashed horn (out o' reach)",
   "settings.savedOutputUnavailable": "Stashed output (out o' reach)",

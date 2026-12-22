@@ -1619,6 +1619,7 @@
   "settings.privacy": "プライバシー",
   "settings.radarAlerts": "接近アラート",
   "settings.radarSound": "接近アラートの音",
+  "settings.regionRestartSound": "リージョン再起動の警告音",
   "settings.savedChoiceUnavailable": "保存した選択（利用できません）",
   "settings.savedMicUnavailable": "保存したマイク（利用できません）",
   "settings.savedOutputUnavailable": "保存した出力（利用できません）",

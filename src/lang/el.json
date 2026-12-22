@@ -1648,6 +1648,7 @@
   "settings.privacy": "Απόρρητο",
   "settings.radarAlerts": "Ειδοποιήσεις εγγύτητας",
   "settings.radarSound": "Ήχος για τις ειδοποιήσεις εγγύτητας",
+  "settings.regionRestartSound": "Ήχος για τις προειδοποιήσεις επανεκκίνησης της περιοχής",
   "settings.savedChoiceUnavailable": "Αποθηκευμένη επιλογή (μη διαθέσιμη)",
   "settings.savedMicUnavailable": "Αποθηκευμένο μικρόφωνο (μη διαθέσιμο)",
   "settings.savedOutputUnavailable": "Αποθηκευμένη έξοδος (μη διαθέσιμη)",
