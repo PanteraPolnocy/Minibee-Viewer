@@ -48,6 +48,12 @@ if (entryPoints.length > 0) {
     minify: true,
     sourcemap: false,
     target: 'es2024',
+    // The scripts are written without `??` and `?.`, so that a WebView older
+    // than Chrome 80 (an Android 7 device can still carry one) reads them.
+    // With this target the minifier would put the two in by itself -
+    // `a == null ? b : a` becomes `a ?? b` - and such a WebView drops a whole
+    // file for one of them, with everything that needs it.
+    supported: { 'nullish-coalescing': false, 'optional-chain': false },
     drop: ['console', 'debugger'],
   });
 }
