@@ -1,7 +1,8 @@
 // Tests for scripts/android-start-check.mjs, which the "Android start check"
 // workflow runs against an emulator: it installs an APK, starts it, and fails
-// when the app does not stay up. The device's answers below are in the layouts
-// adb gives them in, Android 7's (where the check matters most) and a later one's.
+// when the app does not stay up. The device's answers below are what the
+// emulators gave (shortened): Android 7.1's, where the check matters most, and
+// Android 14's, which words most of them differently.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,77 +21,93 @@ import {
 } from '../scripts/android-start-check.mjs';
 
 const APP = 'com.pantera.minibee_viewer';
+const HOME = 'com.google.android.apps.nexuslauncher/.NexusLauncherActivity';
 
 const PS_ANDROID_7 = `USER     PID   PPID  VSIZE  RSS     WCHAN    PC         NAME
 root      1     0     16056  1532  SyS_epoll_ 0000000000 S /init
-system    1503  1220  1737192 139344 SyS_epoll_ 0000000000 S system_server
-u0_a34    2990  1220  1100000 40000 SyS_epoll_ 0000000000 S ${APP}:voice
-u0_a34    2861  1220  1291380 101536 SyS_epoll_ 0000000000 S ${APP}
+system    1593  1298  1737192 139344 SyS_epoll_ 0000000000 S system_server
+u0_a84    3702  1298  1100000 40000 SyS_epoll_ 0000000000 S ${APP}:voice
+u0_a84    3679  1298  1291380 101536 SyS_epoll_ 0000000000 S ${APP}
 `;
 const PS_ANDROID_7_WITHOUT_IT = PS_ANDROID_7.split('\n').filter((l) => !l.includes(APP)).join('\n');
 // What Android 7 answers to `ps -A`: it looks for a process named "-A".
 const PS_HEADING_ONLY = 'USER     PID   PPID  VSIZE  RSS     WCHAN    PC         NAME\n';
-const PS_LATER = `USER           PID  PPID     VSZ    RSS WCHAN            ADDR S NAME
+const PS_ANDROID_14 = `USER           PID  PPID     VSZ    RSS WCHAN            ADDR S NAME
 root             1     0 10902536   5204 0                   0 S init
-u0_a190       6021   357 15364996 181204 0                   0 S ${APP}
-u0_a191       6090   357 15000000 100000 0                   0 S ${APP}.debug
+u0_a192       3391   357 15364996 181204 0                   0 S ${APP}
+u0_a193       3460   357 15000000 100000 0                   0 S ${APP}.debug
 `;
 
-// The crash 0.15.2 closed with on Android 7.1, after an unrelated one of
-// another app's.
+// 0.15.2 on Android 7.1, after an unrelated crash of another app's.
 const CRASH_JAVA = `--------- beginning of crash
-12-22 08:10:01.100  1811  1811 E AndroidRuntime: FATAL EXCEPTION: main
-12-22 08:10:01.100  1811  1811 E AndroidRuntime: Process: com.example.other, PID: 1811
-12-22 08:10:01.100  1811  1811 E AndroidRuntime: java.lang.IllegalStateException: not ours
-12-22 08:10:05.711  2861  2861 E AndroidRuntime: FATAL EXCEPTION: main
-12-22 08:10:05.711  2861  2861 E AndroidRuntime: Process: ${APP}, PID: 2861
-12-22 08:10:05.711  2861  2861 E AndroidRuntime: java.lang.NoClassDefFoundError: Failed resolution of: Ljava/lang/BootstrapMethodError;
-12-22 08:10:05.711  2861  2861 E AndroidRuntime: \tat ${APP}.MainActivity.onCreate(MainActivity.kt:170)
-12-22 08:10:05.711  2861  2861 E AndroidRuntime: Caused by: java.lang.ClassNotFoundException: Didn't find class "java.lang.BootstrapMethodError"
+12-22 06:59:31.100  1811  1811 E AndroidRuntime: FATAL EXCEPTION: main
+12-22 06:59:31.100  1811  1811 E AndroidRuntime: Process: com.example.other, PID: 1811
+12-22 06:59:31.100  1811  1811 E AndroidRuntime: java.lang.IllegalStateException: not ours
+12-22 06:59:33.621  3806  3806 E AndroidRuntime: FATAL EXCEPTION: main
+12-22 06:59:33.621  3806  3806 E AndroidRuntime: Process: ${APP}, PID: 3806
+12-22 06:59:33.621  3806  3806 E AndroidRuntime: java.lang.NoClassDefFoundError: Failed resolution of: Ljava/lang/BootstrapMethodError;
+12-22 06:59:33.621  3806  3806 E AndroidRuntime: \tat app.tauri.plugin.PluginManager.<clinit>(r8-map-id-e80a0a0ae3c8:22)
+12-22 06:59:33.621  3806  3806 E AndroidRuntime: \tat ${APP}.TauriActivity.onCreate(r8-map-id-e80a0a0ae3c8:4)
+12-22 06:59:33.621  3806  3806 E AndroidRuntime: Caused by: java.lang.ClassNotFoundException: Didn't find class "java.lang.BootstrapMethodError" on path: DexPathList[[zip file "/data/app/${APP}-1/base.apk"]]
 `;
+// A crash in native code, as Android 14 reports one.
 const CRASH_NATIVE = `--------- beginning of crash
-12-22 08:12:00.412  6021  6044 F libc    : Fatal signal 6 (SIGABRT), code -1 (SI_QUEUE) in tid 6044 (tokio-runtime-w), pid 6021 (minibee_viewer)
-12-22 08:12:00.530  6101  6101 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
-12-22 08:12:00.530  6101  6101 F DEBUG   : pid: 6021, tid: 6044, name: tokio-runtime-w  >>> ${APP} <<<
-12-22 08:12:00.530  6101  6101 F DEBUG   : uid: 10190
-12-22 08:12:00.530  6101  6101 F DEBUG   : signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------
-12-22 08:12:00.530  6101  6101 F DEBUG   : backtrace:
+12-22 06:59:44.412  3391  3420 F libc    : Fatal signal 6 (SIGABRT), code -1 (SI_QUEUE) in tid 3420 (tokio-runtime-w), pid 3391 (minibee_viewer)
+12-22 06:59:44.530  3601  3601 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+12-22 06:59:44.530  3601  3601 F DEBUG   : pid: 3391, tid: 3420, name: tokio-runtime-w  >>> ${APP} <<<
+12-22 06:59:44.530  3601  3601 F DEBUG   : uid: 10192
+12-22 06:59:44.530  3601  3601 F DEBUG   : signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------
+12-22 06:59:44.530  3601  3601 F DEBUG   : backtrace:
 `;
-const QUIET_LOG = `--------- beginning of main
-12-22 08:10:05.100  2861  2861 I MinibeeViewer: started
+
+// A start that stays up: the app loads its WebView and its screen is drawn.
+const LOG_ANDROID_7 = `--------- beginning of system
+12-22 06:59:29.381  1593  3483 I ActivityManager: Start proc 3679:${APP}/u0a84 for activity ${APP}/.AgeGateActivity
+--------- beginning of main
+12-22 06:59:29.650  3702  3702 I WebViewFactory: Loading com.example.other version 1.0 (code 1)
+12-22 06:59:29.707  3679  3679 I WebViewFactory: Loading com.android.chrome version 69.0.3497.100 (code 349710067)
+12-22 06:59:29.758  3679  3679 I cr_LibraryLoader: Expected native library version number "69.0.3497.100", actual native library version number "69.0.3497.100"
+12-22 06:59:30.304  1593  1652 I ActivityManager: Displayed ${APP}/.MainActivity: +678ms (total +933ms)
+`;
+const LOG_ANDROID_14 = `--------- beginning of main
+12-22 06:59:42.243  3391  3391 I WebViewFactory: Loading com.google.android.webview version 113.0.5672.136 (code 567263637)
 --------- beginning of system
-12-22 08:10:05.400  1503  1520 I ActivityManager: Displayed ${APP}/.MainActivity: +412ms
+12-22 06:59:43.742   521   541 I ActivityTaskManager: Displayed ${APP}/.MainActivity for user 0: +3s711ms
 `;
-const NOT_RESPONDING = `12-22 08:13:10.001  1503  1520 E ActivityManager: ANR in ${APP} (${APP}/.MainActivity)\n`;
+const NOT_RESPONDING = `12-22 07:00:10.001  1593  1614 E ActivityManager: ANR in ${APP} (${APP}/.MainActivity)\n`;
 
 const ACTIVITIES_ANDROID_7 = `ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)
 Display #0 (activities from top to bottom):
   Stack #1:
-    Task id #6
-      * Hist #0: ActivityRecord{1c1d1cb u0 ${APP}/.MainActivity t6}
-    mResumedActivity: ActivityRecord{1c1d1cb u0 ${APP}/.MainActivity t6}
-    mLastPausedActivity: ActivityRecord{9be21f0 u0 ${APP}/.AgeGateActivity t6}
+      * Hist #0: ActivityRecord{cde2c90 u0 ${APP}/.MainActivity t6}
+    mResumedActivity: ActivityRecord{cde2c90 u0 ${APP}/.MainActivity t6}
+    mLastPausedActivity: ActivityRecord{c3d15fe u0 ${APP}/.AgeGateActivity t6 f}
   Stack #0:
-    mResumedActivity: null
-  mFocusedActivity: ActivityRecord{1c1d1cb u0 ${APP}/.MainActivity t6}
+      * Hist #0: ActivityRecord{315fc77 u0 ${HOME} t5}
+    mLastPausedActivity: ActivityRecord{315fc77 u0 ${HOME} t5}
+  mFocusedActivity: ActivityRecord{cde2c90 u0 ${APP}/.MainActivity t6}
 `;
-const ACTIVITIES_LATER = `ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)
+const ACTIVITIES_ANDROID_14 = `ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)
 Display #0 (activities from top to bottom):
-  * Task{4be0a1 #12 type=standard A=10190:${APP}}
-    mLastPausedActivity: ActivityRecord{77aa01 u0 ${APP}/.AgeGateActivity t12}
-  ResumedActivity: ActivityRecord{c9a2d1 u0 ${APP}/.MainActivity t12}
-  topResumedActivity=ActivityRecord{c9a2d1 u0 ${APP}/.MainActivity t12}
-  mLastResumedActivity=ActivityRecord{5d01e7 u0 com.android.launcher3/.Launcher t5}
+  * Task{8cba60e #8 type=standard A=10192:${APP} U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}
+    mLastPausedActivity: ActivityRecord{a5d0409 u0 ${APP}/.AgeGateActivity t-1 f}}
+    topResumedActivity=ActivityRecord{c1c28e9 u0 ${APP}/.MainActivity t8}
+    * Hist  #0: ActivityRecord{c1c28e9 u0 ${APP}/.MainActivity t8}
+  ResumedActivity: ActivityRecord{c1c28e9 u0 ${APP}/.MainActivity t8}
+  mFocusedApp=ActivityRecord{c1c28e9 u0 ${APP}/.MainActivity t8}
 `;
-const ACTIVITIES_HOME = `Display #0 (activities from top to bottom):
+// After 0.15.2 closed: its two screens are still listed, the home screen is in front.
+const ACTIVITIES_AFTER_THE_CRASH = `ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)
+Display #0 (activities from top to bottom):
   Stack #0:
-    mResumedActivity: ActivityRecord{5d01e7 u0 com.android.launcher3/.Launcher t5}
-`;
-
-const WEBVIEW = `Current WebView Update Service state
-  Fallback logic enabled: true
-  Current WebView package (name, version): (com.google.android.webview, 55.0.2883.91)
-  Minimum WebView version code: 288300000
+      * Hist #0: ActivityRecord{8d7e9bb u0 ${HOME} t5}
+    mResumedActivity: ActivityRecord{8d7e9bb u0 ${HOME} t5}
+    mLastPausedActivity: ActivityRecord{8d7e9bb u0 ${HOME} t5}
+  Stack #1:
+      * Hist #1: ActivityRecord{7c047fd u0 ${APP}/.MainActivity t6 f}
+      * Hist #0: ActivityRecord{6b0e18a u0 ${APP}/.AgeGateActivity t6 f}
+    mLastPausedActivity: ActivityRecord{7c047fd u0 ${APP}/.MainActivity t6 f}
+  mFocusedActivity: ActivityRecord{8d7e9bb u0 ${HOME} t5}
 `;
 
 // A device that answers adb the way a start that stays up on Android 7.1
@@ -101,12 +118,11 @@ function device(answers = {}) {
   const said = {
     'shell getprop ro.build.version.release': '7.1.1\n',
     'shell getprop ro.build.version.sdk': '25\n',
-    'shell dumpsys webviewupdate': WEBVIEW,
     'install -r -g builds/app.apk': 'Performing Streamed Install\nSuccess\n',
     'logcat -c': '',
     [`shell monkey -p ${APP} -c android.intent.category.LAUNCHER 1`]: 'Events injected: 1\n',
     'logcat -d -b crash -v threadtime': '',
-    'logcat -d -v threadtime': QUIET_LOG,
+    'logcat -d -v threadtime': LOG_ANDROID_7,
     'shell ps -A': PS_HEADING_ONLY,
     'shell ps': PS_ANDROID_7,
     'shell dumpsys activity activities': ACTIVITIES_ANDROID_7,
@@ -132,6 +148,15 @@ function device(answers = {}) {
   };
 }
 
+const ANDROID_14 = {
+  'shell getprop ro.build.version.release': '14\n',
+  'shell getprop ro.build.version.sdk': '34\n',
+  'logcat -d -v threadtime': LOG_ANDROID_14,
+  'shell ps -A': PS_ANDROID_14,
+  'shell ps': PS_HEADING_ONLY,
+  'shell dumpsys activity activities': ACTIVITIES_ANDROID_14,
+};
+
 // Runs the check against a device: its exit code, and the lines it printed.
 async function check(t, dev, ...args) {
   const lines = [];
@@ -142,16 +167,16 @@ async function check(t, dev, ...args) {
 }
 
 test('finds the app among the processes, in the old layout and the later one', () => {
-  assert.equal(pidOf(PS_ANDROID_7, APP), 2861);
-  assert.equal(pidOf(PS_LATER, APP), 6021);
+  assert.equal(pidOf(PS_ANDROID_7, APP), 3679);
+  assert.equal(pidOf(PS_ANDROID_14, APP), 3391);
 });
 
 test('an app that is not running has no process, whatever else carries its name', () => {
   assert.equal(pidOf(PS_ANDROID_7_WITHOUT_IT, APP), null);
   assert.equal(pidOf(PS_HEADING_ONLY, APP), null);
-  assert.equal(pidOf(`u0_a191 6090 357 15000000 100000 0 0 S ${APP}.debug\n`, APP), null);
-  assert.equal(pidOf(`u0_a34 2990 1220 1100000 40000 SyS_epoll_ 0000000000 S ${APP}:voice\n`, APP), null);
-  assert.equal(pidOf(`u0_a35 3011 1220 1100000 40000 SyS_epoll_ 0000000000 S org.example.${APP}\n`, APP), null);
+  assert.equal(pidOf(`u0_a193 3460 357 15000000 100000 0 0 S ${APP}.debug\n`, APP), null);
+  assert.equal(pidOf(`u0_a84 3702 1298 1100000 40000 SyS_epoll_ 0000000000 S ${APP}:voice\n`, APP), null);
+  assert.equal(pidOf(`u0_a85 3711 1298 1100000 40000 SyS_epoll_ 0000000000 S org.example.${APP}\n`, APP), null);
   assert.equal(pidOf('', APP), null);
   assert.equal(pidOf(undefined, APP), null);
 });
@@ -159,9 +184,9 @@ test('an app that is not running has no process, whatever else carries its name'
 test('reads the cause of an uncaught exception, and only that crash', () => {
   const crash = crashOf(CRASH_JAVA, APP);
   assert.equal(crash.cause, 'java.lang.NoClassDefFoundError: Failed resolution of: Ljava/lang/BootstrapMethodError;');
-  assert.equal(crash.report.length, 5);
-  assert.match(crash.report[0], /2861 E AndroidRuntime: FATAL EXCEPTION: main$/);
-  assert.match(crash.report[4], /Caused by: java\.lang\.ClassNotFoundException/);
+  assert.equal(crash.report.length, 6);
+  assert.match(crash.report[0], /3806 E AndroidRuntime: FATAL EXCEPTION: main$/);
+  assert.match(crash.report[5], /Caused by: java\.lang\.ClassNotFoundException/);
   assert.ok(crash.report.every((line) => !line.includes('not ours')));
 });
 
@@ -170,7 +195,7 @@ test('reads the signal of a crash in native code from the report that names the 
   assert.equal(crash.cause, 'signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------');
   // The report is the crash reporter's; the line the dying process wrote itself is not part of it.
   assert.equal(crash.report.length, 5);
-  assert.ok(crash.report.every((line) => line.includes(' 6101 ')));
+  assert.ok(crash.report.every((line) => line.includes(' 3601 ')));
 });
 
 test('a crash log that names other apps only is no crash of this one', () => {
@@ -182,38 +207,48 @@ test('a crash log that names other apps only is no crash of this one', () => {
 });
 
 test('a line that names the app in another layout is still a crash, with that line for a cause', () => {
-  const crash = crashOf(`E/AndroidRuntime( 2861): Process: ${APP}, PID: 2861\n`, APP);
+  const crash = crashOf(`E/AndroidRuntime( 3806): Process: ${APP}, PID: 3806\n`, APP);
   assert.deepEqual(crash, {
-    cause: `E/AndroidRuntime( 2861): Process: ${APP}, PID: 2861`,
-    report: [`E/AndroidRuntime( 2861): Process: ${APP}, PID: 2861`],
+    cause: `E/AndroidRuntime( 3806): Process: ${APP}, PID: 3806`,
+    report: [`E/AndroidRuntime( 3806): Process: ${APP}, PID: 3806`],
   });
 });
 
 test('reads what Android wrote when the app stopped responding', () => {
-  assert.equal(notRespondingOf(QUIET_LOG + NOT_RESPONDING, APP), `ANR in ${APP} (${APP}/.MainActivity)`);
-  assert.equal(notRespondingOf(`12-22 08:13:10.001  1503  1520 E ActivityManager: ANR in ${APP}\n`, APP), `ANR in ${APP}`);
-  assert.equal(notRespondingOf(QUIET_LOG, APP), null);
+  assert.equal(notRespondingOf(LOG_ANDROID_7 + NOT_RESPONDING, APP), `ANR in ${APP} (${APP}/.MainActivity)`);
+  assert.equal(notRespondingOf(`12-22 07:00:10.001  1593  1614 E ActivityManager: ANR in ${APP}\n`, APP), `ANR in ${APP}`);
+  assert.equal(notRespondingOf(LOG_ANDROID_7, APP), null);
   assert.equal(notRespondingOf(NOT_RESPONDING.replaceAll(APP, `${APP}.debug`), APP), null);
   assert.equal(notRespondingOf(undefined, APP), null);
 });
 
 test('lists the screens in front, however that Android labels them', () => {
   assert.deepEqual(resumedActivities(ACTIVITIES_ANDROID_7), [`${APP}/.MainActivity`]);
-  assert.deepEqual(resumedActivities(ACTIVITIES_LATER), [`${APP}/.MainActivity`]);
-  assert.deepEqual(resumedActivities(ACTIVITIES_HOME), ['com.android.launcher3/.Launcher']);
-  assert.deepEqual(resumedActivities(`  topResumedActivity=ActivityRecord{c9a2d1 u0 ${APP}/.MainActivity t12}\n`), [`${APP}/.MainActivity`]);
-  assert.deepEqual(resumedActivities('  mResumedActivity: null\n'), []);
+  assert.deepEqual(resumedActivities(ACTIVITIES_ANDROID_14), [`${APP}/.MainActivity`]);
+  assert.deepEqual(resumedActivities(ACTIVITIES_AFTER_THE_CRASH), [HOME]);
+  assert.deepEqual(resumedActivities(`  topResumedActivity=ActivityRecord{c1c28e9 u0 ${APP}/.MainActivity t8}\n`), [`${APP}/.MainActivity`]);
   assert.deepEqual(resumedActivities(undefined), []);
 });
 
-test('reads the WebView a device gives its apps', () => {
-  assert.equal(webviewOf(WEBVIEW), 'com.google.android.webview 55.0.2883.91');
-  assert.equal(webviewOf('Current WebView Update Service state\n'), null);
-  assert.equal(webviewOf(undefined), null);
+test('a screen that is no longer in front is not listed', () => {
+  assert.deepEqual(resumedActivities('    mResumedActivity: null\n'), []);
+  assert.deepEqual(resumedActivities(`  mLastResumedActivity=ActivityRecord{c1c28e9 u0 ${APP}/.MainActivity t8}\n`), []);
+  assert.deepEqual(resumedActivities(`    mLastPausedActivity: ActivityRecord{7c047fd u0 ${APP}/.MainActivity t6 f}\n`), []);
+});
+
+test('reads the WebView the app loaded, not another process\'s', () => {
+  assert.equal(webviewOf(LOG_ANDROID_7, 3679), 'com.android.chrome 69.0.3497.100');
+  assert.equal(webviewOf(LOG_ANDROID_14, 3391), 'com.google.android.webview 113.0.5672.136');
+  assert.equal(webviewOf(LOG_ANDROID_7, 3702), 'com.example.other 1.0');
+  assert.equal(webviewOf(LOG_ANDROID_7, 1593), null);
+  assert.equal(webviewOf(LOG_ANDROID_7, null), null);
+  assert.equal(webviewOf(undefined, 3679), null);
+  // Only the line that says so counts, whoever else mentions a version.
+  assert.equal(webviewOf('12-22 06:59:29.758  3679  3679 I cr_LibraryLoader: Loading x version 1\n', 3679), null);
 });
 
 test('a start is judged by its cause first, then by what the cause left behind', () => {
-  const up = { appId: APP, crash: null, notResponding: null, pid: 2861, resumed: [`${APP}/.MainActivity`] };
+  const up = { appId: APP, crash: null, notResponding: null, pid: 3679, resumed: [`${APP}/.MainActivity`] };
   assert.equal(failureOf(up), null);
   assert.equal(failureOf({ ...up, resumed: [`${APP}/.AgeGateActivity`] }), null);
 
@@ -226,20 +261,20 @@ test('a start is judged by its cause first, then by what the cause left behind',
   assert.equal(failureOf({ ...up, pid: null, resumed: [] }), 'its process is gone');
   assert.equal(failureOf({ ...up, resumed: [] }), 'none of its screens is in front (in front: nothing)');
   assert.equal(
-    failureOf({ ...up, resumed: ['com.android.launcher3/.Launcher', `${APP}.debug/.MainActivity`] }),
-    `none of its screens is in front (in front: com.android.launcher3/.Launcher, ${APP}.debug/.MainActivity)`,
+    failureOf({ ...up, resumed: [HOME, `${APP}.debug/.MainActivity`] }),
+    `none of its screens is in front (in front: ${HOME}, ${APP}.debug/.MainActivity)`,
   );
 });
 
-test('a start that stays up passes, and the result names the device', async (t) => {
+test('a start that stays up passes, and the result names the device and the WebView', async (t) => {
   const dev = device();
   const { code, lines } = await check(t, dev, 'builds/app.apk', '--watch', '6');
   assert.equal(code, 0);
-  assert.equal(lines[0], 'Device: Android 7.1.1 (API 25), WebView com.google.android.webview 55.0.2883.91');
+  assert.equal(lines[0], 'Device: Android 7.1.1 (API 25)');
   assert.equal(
     lines.at(-1),
     '::notice title=Android start check::app.apk starts on Android 7.1.1 (API 25): '
-      + `still running after 6 s (process 2861), in front: ${APP}/.MainActivity`,
+      + `still running after 6 s (process 3679), in front: ${APP}/.MainActivity, WebView: com.android.chrome 69.0.3497.100`,
   );
   // Watched for all the time asked for, the crash log read every two seconds.
   assert.deepEqual(dev.waits, [2000, 2000, 2000]);
@@ -249,6 +284,13 @@ test('a start that stays up passes, and the result names the device', async (t) 
   assert.deepEqual(dev.asked.filter((a) => order.includes(a)), order);
 });
 
+test('an app that is up without a WebView passes, and the result says it loaded none', async (t) => {
+  const log = LOG_ANDROID_7.split('\n').filter((l) => !l.includes(' 3679 ')).join('\n');
+  const { code, lines } = await check(t, device({ 'logcat -d -v threadtime': log }), 'builds/app.apk', '--watch', '2');
+  assert.equal(code, 0);
+  assert.match(lines.at(-1), /, WebView: none loaded$/);
+});
+
 test('the processes are listed the way that Android lists all of them', async (t) => {
   // Android 7 answers "ps -A" with the heading alone, so plain "ps" is asked too.
   const old = device();
@@ -256,19 +298,23 @@ test('the processes are listed the way that Android lists all of them', async (t
   assert.ok(old.asked.includes('shell ps'));
 
   // A later one lists them all for "ps -A", and only its own without it.
-  const later = device({ 'shell ps -A': PS_LATER, 'shell ps': PS_HEADING_ONLY, 'shell dumpsys activity activities': ACTIVITIES_LATER });
+  const later = device(ANDROID_14);
   const { code, lines } = await check(t, later, 'builds/app.apk', '--watch', '2');
   assert.equal(code, 0);
-  assert.match(lines.at(-1), /\(process 6021\)/);
+  assert.equal(
+    lines.at(-1),
+    '::notice title=Android start check::app.apk starts on Android 14 (API 34): '
+      + `still running after 2 s (process 3391), in front: ${APP}/.MainActivity, WebView: com.google.android.webview 113.0.5672.136`,
+  );
   assert.ok(!later.asked.includes('shell ps'));
 });
 
-test('a crash ends the watch at once and fails with its cause above its report', async (t) => {
+test('a crash ends the watch at once and fails with its cause below its report', async (t) => {
   let reads = 0;
   const dev = device({
     'logcat -d -b crash -v threadtime': () => (++reads < 2 ? '' : CRASH_JAVA),
     'shell ps': PS_ANDROID_7_WITHOUT_IT,
-    'shell dumpsys activity activities': ACTIVITIES_HOME,
+    'shell dumpsys activity activities': ACTIVITIES_AFTER_THE_CRASH,
   });
   const { code, lines } = await check(t, dev, 'builds/app.apk');
   assert.equal(code, 1);
@@ -279,7 +325,7 @@ test('a crash ends the watch at once and fails with its cause above its report',
       + 'it crashed: java.lang.NoClassDefFoundError: Failed resolution of: Ljava/lang/BootstrapMethodError;',
   );
   const report = lines.slice(lines.findIndex((l) => l.includes('FATAL EXCEPTION')), -1);
-  assert.equal(report.length, 5);
+  assert.equal(report.length, 6);
   assert.ok(report.every((l) => l.startsWith('  12-22 ')), 'no line of the device starts a line of the output');
   assert.ok(lines.every((l) => !l.includes('not ours')));
 });
@@ -289,11 +335,11 @@ test('an app that is gone, in the background or not responding fails without a c
   assert.equal(gone.code, 1);
   assert.match(gone.lines.at(-1), /^::error title=Android start check::app\.apk does not start on .*: its process is gone$/);
 
-  const behind = await check(t, device({ 'shell dumpsys activity activities': ACTIVITIES_HOME }), 'builds/app.apk', '--watch', '2');
+  const behind = await check(t, device({ 'shell dumpsys activity activities': ACTIVITIES_AFTER_THE_CRASH }), 'builds/app.apk', '--watch', '2');
   assert.equal(behind.code, 1);
-  assert.match(behind.lines.at(-1), /: none of its screens is in front \(in front: com\.android\.launcher3\/\.Launcher\)$/);
+  assert.ok(behind.lines.at(-1).endsWith(`: none of its screens is in front (in front: ${HOME})`));
 
-  const stuck = await check(t, device({ 'logcat -d -v threadtime': QUIET_LOG + NOT_RESPONDING }), 'builds/app.apk', '--watch', '2');
+  const stuck = await check(t, device({ 'logcat -d -v threadtime': LOG_ANDROID_7 + NOT_RESPONDING }), 'builds/app.apk', '--watch', '2');
   assert.equal(stuck.code, 1);
   assert.match(stuck.lines.at(-1), /: Android reports it as not responding: ANR in com\.pantera\.minibee_viewer \(/);
 });
@@ -342,7 +388,7 @@ test('the device log, the screens and a screenshot are kept when a folder is giv
   const out = path.join(folder, 'kept');
   assert.equal((await check(t, device(), 'builds/app.apk', '--watch', '2', '--out', out)).code, 0);
   assert.deepEqual(fs.readdirSync(out).sort(), ['activities.txt', 'logcat.txt', 'screen.png']);
-  assert.equal(fs.readFileSync(path.join(out, 'logcat.txt'), 'utf8'), QUIET_LOG);
+  assert.equal(fs.readFileSync(path.join(out, 'logcat.txt'), 'utf8'), LOG_ANDROID_7);
   assert.equal(fs.readFileSync(path.join(out, 'activities.txt'), 'utf8'), ACTIVITIES_ANDROID_7.trim());
   assert.equal(fs.readFileSync(path.join(out, 'screen.png'), 'utf8'), 'a picture');
 
@@ -351,6 +397,12 @@ test('the device log, the screens and a screenshot are kept when a folder is giv
   const second = path.join(folder, 'blind');
   assert.equal((await check(t, blind, 'builds/app.apk', '--watch', '2', '--out', second)).code, 0);
   assert.deepEqual(fs.readdirSync(second).sort(), ['activities.txt', 'logcat.txt']);
+
+  // They are kept for a start that failed too: that is when they are read.
+  const third = path.join(folder, 'failed');
+  const failed = device({ 'logcat -d -b crash -v threadtime': CRASH_JAVA });
+  assert.equal((await check(t, failed, 'builds/app.apk', '--out', third)).code, 1);
+  assert.deepEqual(fs.readdirSync(third).sort(), ['activities.txt', 'logcat.txt', 'screen.png']);
 });
 
 test('a call that makes no sense asks the device nothing', async (t) => {

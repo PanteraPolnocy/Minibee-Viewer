@@ -10,7 +10,9 @@
  *
  * The start fails when the device's crash log names the app, when Android
  * reports it as not responding, when its process is gone at the end of the
- * watch, or when none of its screens is the one in front.
+ * watch, or when none of its screens is the one in front. Staying up is all
+ * it proves: whether the page works on that device's WebView is for the
+ * screenshot to show, and the result names the WebView it ran on.
  *
  * Usage:
  *   node scripts/android-start-check.mjs <apk> [--watch <seconds>] [--out <folder>]
@@ -31,11 +33,11 @@ const REPORT_LINES = 60;
 
 // A line of `adb logcat -v threadtime`: date, time, the process that wrote
 // it, its thread, the level, the tag, and the message (whatever it holds).
-const LOG_LINE = /^\S+\s+\S+\s+(\d+)\s+\d+\s+[A-Z]\s+[^:]*:\s?(.*)$/s;
+const LOG_LINE = /^\S+\s+\S+\s+(\d+)\s+\d+\s+[A-Z]\s+([^:]*):\s?(.*)$/s;
 
 /** @param {string} line */
 function message(line) {
-  return LOG_LINE.exec(line)?.[2] ?? line.trim();
+  return LOG_LINE.exec(line)?.[3] ?? line.trim();
 }
 
 /**
@@ -110,15 +112,21 @@ export function resumedActivities(dump) {
 }
 
 /**
- * The WebView the device gives its apps, as "package version", from
- * `dumpsys webviewupdate`. Null when the device does not say.
+ * The WebView a process loaded, as "package version", from the line Android
+ * writes when one does. Null when it has loaded none.
  *
- * @param {unknown} dump
+ * @param {unknown} log `adb logcat -v threadtime`
+ * @param {number | null} pid
  * @returns {string | null}
  */
-export function webviewOf(dump) {
-  const match = /Current WebView package \(name, version\): \(([^,()]+),\s*([^()]+)\)/.exec(String(dump ?? ''));
-  return match ? `${match[1].trim()} ${match[2].trim()}` : null;
+export function webviewOf(log, pid) {
+  for (const line of String(log ?? '').split(/\r?\n/)) {
+    const [, writer, tag, said] = LOG_LINE.exec(line) ?? [];
+    if (Number(writer) !== pid || tag.trim() !== 'WebViewFactory') continue;
+    const loaded = /^Loading (\S+) version (\S+)/.exec(said);
+    if (loaded) return `${loaded[1]} ${loaded[2]}`;
+  }
+  return null;
 }
 
 /**
@@ -231,7 +239,7 @@ export async function main(argv, device = connectedDevice()) {
 
   const shell = (/** @type {string[]} */ ...words) => device.adb(['shell', ...words]).stdout.trim();
   const android = `Android ${shell('getprop', 'ro.build.version.release')} (API ${shell('getprop', 'ro.build.version.sdk')})`;
-  console.log(`Device: ${android}, WebView ${webviewOf(shell('dumpsys', 'webviewupdate')) ?? 'unknown'}`);
+  console.log(`Device: ${android}`);
 
   // -g grants the permissions the app would ask for at its first start, so
   // Android's question about them is not the screen found in front.
@@ -274,7 +282,8 @@ export async function main(argv, device = connectedDevice()) {
     fail(`${path.basename(apk)} does not start on ${android}: ${failure}`);
     return 1;
   }
-  const up = `${path.basename(apk)} starts on ${android}: still running after ${watch} s (process ${pid}), in front: ${resumed.join(', ')}`;
+  const up = `${path.basename(apk)} starts on ${android}: still running after ${watch} s (process ${pid}), `
+    + `in front: ${resumed.join(', ')}, WebView: ${webviewOf(log, pid) ?? 'none loaded'}`;
   console.log(`::notice title=${TITLE}::${oneLine(up)}`);
   return 0;
 }

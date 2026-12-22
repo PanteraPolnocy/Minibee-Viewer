@@ -10,6 +10,12 @@ name: Android start check
 # release or of a manual Android run of the Main Code Builder. Nothing is built
 # or published; the screenshot and the device log are artifacts of the run.
 #
+# A green run says that the app stays up, not that its page works: the
+# emulators of Android 7 to 9 carry a WebView from 2018 (Chrome 69), too old
+# for the page's scripts, where a real device of that age usually has a newer
+# one from its store. The result names the WebView the page ran on, and the
+# screenshot shows the page.
+#
 # The emulator action is pinned to a commit, as the actions from outside
 # GitHub are in the Main Code Builder.
 
