@@ -727,7 +727,17 @@ mod tests {
         assert!(text("../outside").is_empty());
         assert_eq!(delete_logs(&base, AGENT, "groups", Some("../outside")).unwrap(), 0);
         assert!(logs.join("outside.txt").is_file());
-        // Deleting what is not there makes no folder for it.
+        // A folder that carries such a name is no log: it is neither read
+        // nor deleted as one.
+        std::fs::create_dir_all(dir.join("Odd..txt")).unwrap();
+        assert!(text("Odd.").is_empty());
+        assert_eq!(delete_logs(&base, AGENT, "groups", Some("Odd.")).unwrap(), 0);
+        assert!(dir.join("Odd..txt").is_dir());
+        // Reading what is not there makes no folder for it, and neither
+        // does deleting it.
+        let nobody = read_page(&base, AGENT, "avatars", "Nobody", "", Want::Newest, 20).unwrap();
+        assert!(nobody.lines.is_empty());
+        assert!(!logs.join("avatars").exists());
         assert_eq!(delete_logs(&base, AGENT, "avatars", Some("Nobody")).unwrap(), 0);
         assert!(!logs.join("avatars").exists());
         let _ = std::fs::remove_dir_all(&base);
