@@ -53,6 +53,18 @@ test('parse: maps.secondlife.com URL', () => {
   assert.equal(p.x, 1);
 });
 
+// The map host sends a plain http link on to https, so the link handed out
+// for pasting elsewhere is the https one, as the core's own is.
+test('buildMapsUrl: an https link that parses back to the same place', () => {
+  const url = BeeSlurl.buildMapsUrl('Foo Bar', { x: 1.4, y: 2.6, z: 3 });
+  assert.equal(url, 'https://maps.secondlife.com/secondlife/Foo%20Bar/1/3/3');
+  const p = BeeSlurl.parse(url);
+  assert.equal(p.type, 'maps');
+  assert.equal(p.regionName, 'Foo Bar');
+  assert.deepEqual([p.x, p.y, p.z], [1, 3, 3]);
+  assert.equal(BeeSlurl.buildMapsUrl('Natoma'), 'https://maps.secondlife.com/secondlife/Natoma/128/128/25');
+});
+
 test('parse: bare region name', () => {
   const p = BeeSlurl.parse('Da Boom');
   assert.equal(p.type, 'region');

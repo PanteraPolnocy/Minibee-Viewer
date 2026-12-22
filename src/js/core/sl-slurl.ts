@@ -298,7 +298,7 @@ const BeeSlurl = (function () {
   function buildMapsUrl(regionName, position) {
     const name = String(regionName || 'Region').trim().replace(/\s+/g, '%20');
     const pos = position || { x: 128, y: 128, z: 25 };
-    return 'http://maps.secondlife.com/secondlife/' + name + '/' +
+    return 'https://maps.secondlife.com/secondlife/' + name + '/' +
       Math.round(pos.x) + '/' + Math.round(pos.y) + '/' + Math.round(pos.z);
   }
 
