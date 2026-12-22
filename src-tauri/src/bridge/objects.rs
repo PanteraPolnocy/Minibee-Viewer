@@ -1037,15 +1037,6 @@ impl ObjectTable {
                 pid = parent.parent_id;
             }
         }
-        // Second pass: worn attachment roots whose parent link was lost on a
-        // movement-only compressed update.
-        for row in self.rows.values() {
-            let root = self.root_local_id(row.local_id);
-            if root != row.local_id || !self.is_attachment(root) {
-                continue;
-            }
-            add(root);
-        }
         out.sort_by(|a, b| distance_sq(from, a.1).total_cmp(&distance_sq(from, b.1)));
         out
     }
@@ -2027,6 +2018,34 @@ mod tests {
         );
         let pos = t.region_pos(200).expect("attachment region position");
         assert!((pos[0] - 200.1).abs() < 0.2, "attachment x, got {}", pos[0]);
+    }
+
+    #[test]
+    fn something_worn_out_of_range_is_not_listed() {
+        let mut t = ObjectTable::default();
+        let far = "aa000000-0000-0000-0000-000000000001";
+        let near = "bb000000-0000-0000-0000-000000000002";
+        // A resident 100 m away wearing a two-prim attachment, and a second
+        // attachment of theirs whose link to the avatar was never learnt.
+        t.upsert(ObjectRow { local_id: 100, pcode: PCODE_AVATAR, full_id: id_bytes(far), pos: [150.0, 50.0, 25.0], ..Default::default() });
+        t.upsert(ObjectRow { local_id: 101, parent_id: 100, attachment_state: 0x31, pos: [0.0, 0.0, 0.5], ..Default::default() });
+        t.upsert(ObjectRow { local_id: 102, parent_id: 101, pos: [0.0, 0.0, 0.1], ..Default::default() });
+        t.upsert(ObjectRow { local_id: 103, owner_id: id_bytes(far), attachment_state: 0x31, pos: [0.0, 0.0, 1.0], ..Default::default() });
+        // A resident one metre away, wearing one thing.
+        t.upsert(ObjectRow { local_id: 200, pcode: PCODE_AVATAR, full_id: id_bytes(near), pos: [51.0, 50.0, 25.0], ..Default::default() });
+        t.upsert(ObjectRow { local_id: 201, parent_id: 200, attachment_state: 0x31, pos: [0.0, 0.0, 0.5], ..Default::default() });
+        let from = [50.0, 50.0, 25.0];
+        let listed = |range: f32| {
+            let mut ids: Vec<u32> = t.nearby_for_list(from, range).iter().map(|(r, _)| r.local_id).collect();
+            ids.sort_unstable();
+            ids
+        };
+        assert_eq!(listed(10.0), vec![201], "the range holds for what is worn as for anything else");
+        assert_eq!(listed(150.0), vec![101, 102, 103, 201]);
+        let all = ListFilters { include_attachments: true, include_physical: true };
+        let (entries, _) = t.nearby_list_entries(from, 10.0, all);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["localId"], 201);
     }
 
     #[test]
