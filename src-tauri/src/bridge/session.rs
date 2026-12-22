@@ -3460,7 +3460,7 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                     // poisons everything anchored to it (parcel gating, list
                     // distances). Full self updates carry parent + position
                     // together and re-anchor us via track_self instead.
-                    if state.objects.agent_local_id(&state.agent_id) == Some(local_id)
+                    if state.objects.is_avatar_of(local_id, &state.agent_id)
                         && !state.sitting
                         && !state.sit_pending
                         && state.objects.parent_id_of(local_id) == Some(0)
@@ -6099,6 +6099,25 @@ mod tests {
         let a = route(&mut st, &terse_update(99, [0.0, 0.0, 1.1]));
         assert!(emit_of(&a, "position").is_none());
         assert_eq!(st.last_pos, Some([100.0, 50.0, 2001.0]));
+    }
+
+    #[test]
+    fn another_residents_movement_is_never_ours() {
+        let mut st = SessionState { agent_id: SELF_AGENT.into(), ..Default::default() };
+        route(&mut st, &self_update(SELF_AGENT, 0, [197.0, 171.0, 2088.0]));
+        st.objects.upsert(crate::bridge::objects::ObjectRow {
+            local_id: 77,
+            pcode: 47,
+            full_id: crate::bridge::objects::id_bytes(OTHER),
+            pos: [10.0, 10.0, 2088.0],
+            ..Default::default()
+        });
+        // Our own row holds something that is not where we are: an offset
+        // from a seat the engine has not been told about yet.
+        st.objects.update_movement(99, [0.0, 0.0, 1.0]);
+        let a = route(&mut st, &terse_update(77, [12.0, 10.0, 2088.0]));
+        assert!(emit_of(&a, "position").is_none());
+        assert_eq!(st.last_pos, Some([197.0, 171.0, 2088.0]));
     }
 
     #[test]

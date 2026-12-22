@@ -986,6 +986,14 @@ impl ObjectTable {
         self.is_attachment(self.root_local_id(local_id))
     }
 
+    /// Whether the row `local_id` is the avatar of `agent_id`. Asked for every
+    /// movement update, so it looks at that one row and never walks the table.
+    pub fn is_avatar_of(&self, local_id: u32, agent_id: &str) -> bool {
+        self.rows.get(&local_id).is_some_and(|r| {
+            r.pcode == PCODE_AVATAR && !is_zero_id(&r.full_id) && r.full_id == id_bytes(agent_id)
+        })
+    }
+
     pub fn agent_local_id(&self, agent_id: &str) -> Option<u32> {
         let want = id_bytes(agent_id);
         if is_zero_id(&want) {
@@ -1076,30 +1084,28 @@ impl ObjectTable {
         local_id == root && self.is_attachment(local_id)
     }
 
-    fn linkset_passes_type_filters(&self, root_id: u32, filters: ListFilters) -> bool {
-        let mut attachment = false;
-        let mut physical = false;
+    /// The linksets the type filters hide, by root: every worn one while
+    /// attachments are off, every one with a physical prim in it while those
+    /// are. One walk over the table however many linksets are listed - asked
+    /// root by root, each answer was a walk of its own, and in a full region
+    /// that held the engine, and every packet waiting for it, for seconds.
+    fn linksets_filtered_out(&self, filters: ListFilters) -> HashSet<u32> {
+        let mut hidden: HashSet<u32> = HashSet::new();
+        if filters.include_attachments && filters.include_physical {
+            return hidden;
+        }
         for row in self.rows.values() {
-            if self.root_local_id(row.local_id) != root_id {
+            if !row.is_listable() {
                 continue;
             }
-            if !self.is_nearby_listable(row.local_id) {
-                continue;
-            }
-            if self.is_in_attachment(row.local_id) {
-                attachment = true;
-            }
-            if row.flags & FLAGS_USE_PHYSICS != 0 {
-                physical = true;
+            let root = self.root_local_id(row.local_id);
+            if (!filters.include_attachments && self.is_attachment(root))
+                || (!filters.include_physical && row.flags & FLAGS_USE_PHYSICS != 0)
+            {
+                hidden.insert(root);
             }
         }
-        if !filters.include_attachments && attachment {
-            return false;
-        }
-        if !filters.include_physical && physical {
-            return false;
-        }
-        true
+        hidden
     }
 
     /// Nearby list as linkset roots with child rows, after type filters.
@@ -1152,9 +1158,10 @@ impl ObjectTable {
             }
         };
 
+        let hidden = self.linksets_filtered_out(filters);
         let mut entries: Vec<Value> = Vec::new();
         for root_id in root_ids {
-            if !self.linkset_passes_type_filters(root_id, filters) {
+            if hidden.contains(&root_id) {
                 continue;
             }
             let Some(root_row) = self.rows.get(&root_id) else {
@@ -2172,6 +2179,80 @@ mod tests {
             list.iter().any(|(r, _)| r.local_id == 201),
             "other resident attachment should list when avatar is in range"
         );
+    }
+
+    #[test]
+    fn the_type_filters_hide_whole_linksets() {
+        let mut t = ObjectTable::default();
+        // A plain linkset, one whose child alone is physical, a physical
+        // single prim, and a two-prim attachment on a resident.
+        t.upsert(ObjectRow { local_id: 1, pos: [1.0, 0.0, 0.0], ..Default::default() });
+        t.upsert(ObjectRow { local_id: 2, parent_id: 1, pos: [0.1, 0.0, 0.0], ..Default::default() });
+        t.upsert(ObjectRow { local_id: 10, pos: [2.0, 0.0, 0.0], ..Default::default() });
+        t.upsert(ObjectRow { local_id: 11, parent_id: 10, flags: FLAGS_USE_PHYSICS, pos: [0.1, 0.0, 0.0], ..Default::default() });
+        t.upsert(ObjectRow { local_id: 20, flags: FLAGS_USE_PHYSICS, pos: [3.0, 0.0, 0.0], ..Default::default() });
+        t.upsert(ObjectRow { local_id: 100, pcode: PCODE_AVATAR, full_id: [0xAA; 16], pos: [4.0, 0.0, 0.0], ..Default::default() });
+        t.upsert(ObjectRow { local_id: 101, parent_id: 100, attachment_state: 0x31, flags: FLAGS_USE_PHYSICS, ..Default::default() });
+        t.upsert(ObjectRow { local_id: 102, parent_id: 101, pos: [0.0, 0.0, 0.1], ..Default::default() });
+        let roots = |include_attachments: bool, include_physical: bool| {
+            let (entries, _) =
+                t.nearby_list_entries([0.0; 3], 64.0, ListFilters { include_attachments, include_physical });
+            entries.iter().map(|e| e["localId"].as_u64().unwrap()).collect::<Vec<u64>>()
+        };
+        assert_eq!(roots(true, true), vec![1, 10, 20, 101], "nearest first, nothing hidden");
+        assert_eq!(roots(false, true), vec![1, 10, 20], "what is worn goes as a whole");
+        assert_eq!(roots(true, false), vec![1], "one physical prim hides its linkset, worn or not");
+        assert_eq!(roots(false, false), vec![1]);
+        let defaults = ListFilters::default();
+        assert_eq!(roots(defaults.include_attachments, defaults.include_physical), vec![1, 10, 20]);
+        // A linkset that is listed still brings its children.
+        let (entries, _) = t.nearby_list_entries([0.0; 3], 64.0, ListFilters::default());
+        assert_eq!(entries[0]["children"][0]["localId"], 2);
+        assert_eq!(entries[1]["children"][0]["localId"], 11);
+    }
+
+    // A region can hold tens of thousands of prims, and the list is built
+    // with the engine held: every packet waits for it. One walk of the table
+    // settles the type of every linkset; a walk of its own for each linkset
+    // is what this guards against.
+    #[test]
+    fn a_full_region_is_listed_in_one_walk_not_one_for_each_linkset() {
+        let mut t = ObjectTable::default();
+        const LINKSETS: u32 = 6000;
+        for n in 0..LINKSETS {
+            let root = n * 4 + 1;
+            let at = [(n % 100) as f32, (n / 100) as f32, 20.0];
+            t.upsert(ObjectRow { local_id: root, pos: at, ..Default::default() });
+            for child in 1..4u32 {
+                t.upsert(ObjectRow { local_id: root + child, parent_id: root, pos: [0.1, 0.0, 0.0], ..Default::default() });
+            }
+        }
+        let started = std::time::Instant::now();
+        let (entries, _) = t.nearby_list_entries([50.0, 30.0, 20.0], 512.0, ListFilters::default());
+        let took = started.elapsed();
+        assert_eq!(entries.len(), LINKSETS as usize);
+        assert!(took < std::time::Duration::from_secs(5), "listing took {took:?}");
+    }
+
+    #[test]
+    fn a_row_is_a_residents_avatar_only_by_its_own_id() {
+        let mut t = ObjectTable::default();
+        let me = "aa000000-0000-0000-0000-000000000001";
+        let other = "bb000000-0000-0000-0000-000000000002";
+        t.upsert(ObjectRow { local_id: 5, pcode: PCODE_AVATAR, full_id: id_bytes(me), ..Default::default() });
+        t.upsert(ObjectRow { local_id: 6, full_id: id_bytes(me), ..Default::default() });
+        t.upsert(ObjectRow { local_id: 7, pcode: PCODE_AVATAR, full_id: id_bytes(other), ..Default::default() });
+        t.upsert(ObjectRow { local_id: 8, pcode: PCODE_AVATAR, ..Default::default() });
+        assert!(t.is_avatar_of(5, me));
+        assert!(t.is_avatar_of(5, &me.to_uppercase()));
+        assert!(!t.is_avatar_of(6, me), "a prim is nobody's avatar");
+        assert!(!t.is_avatar_of(7, me));
+        assert!(t.is_avatar_of(7, other));
+        assert!(!t.is_avatar_of(99, me), "no such row");
+        // An avatar row with no id yet is nobody's, and so is a session with none.
+        assert!(!t.is_avatar_of(8, ""));
+        assert!(!t.is_avatar_of(8, "00000000-0000-0000-0000-000000000000"));
+        assert!(!t.is_avatar_of(5, ""));
     }
 
     #[test]
