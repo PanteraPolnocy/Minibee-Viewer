@@ -1206,24 +1206,16 @@ pub async fn sl_set_max_maturity(level: String) -> Cmd {
 /// for a sim that never answers at all.
 async fn await_dir_results(s: &Arc<crate::bridge::circuit::Session>, query_id: &str) -> (Vec<Value>, u64) {
     const POLL_MS: u64 = 120;
-    const IDLE_MS: u64 = 700;
-    const DEADLINE_MS: u64 = 8_000;
     let wall = || {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0)
     };
-    let started = wall();
+    let started = std::time::Instant::now();
     loop {
-        tokio::time::sleep(std::time::Duration::from_millis(POLL_MS)).await;
-        let now = wall();
-        if let Some((rows, last_ms)) = s.dir_search_progress(query_id) {
-            if rows > DIR_PAGE || now.saturating_sub(last_ms) >= IDLE_MS {
-                break;
-            }
-        }
-        if now.saturating_sub(started) >= DEADLINE_MS {
+        tokio::time::sleep(Duration::from_millis(POLL_MS)).await;
+        if dir_wait_over(s.dir_search_progress(query_id), wall(), started.elapsed()) {
             break;
         }
     }
@@ -1231,6 +1223,21 @@ async fn await_dir_results(s: &Arc<crate::bridge::circuit::Session>, query_id: &
         Some(d) => (d.rows, d.status),
         None => (Vec::new(), 0),
     }
+}
+
+/// Whether `await_dir_results` has waited long enough. `progress` is the rows
+/// so far and the wall time of the query's last packet, as the session stamps
+/// it; `waited` comes from a clock that only runs forward, so a system clock
+/// set back in the middle of a search cannot hold the answer past the deadline.
+fn dir_wait_over(progress: Option<(usize, u64)>, wall_now: u64, waited: Duration) -> bool {
+    const IDLE_MS: u64 = 700;
+    const DEADLINE: Duration = Duration::from_millis(8_000);
+    if let Some((rows, last_ms)) = progress {
+        if rows > DIR_PAGE || wall_now.saturating_sub(last_ms) >= IDLE_MS {
+            return true;
+        }
+    }
+    waited >= DEADLINE
 }
 
 /// Trim the overflow sentinel off and shape the reply the search UI renders.
@@ -3160,6 +3167,26 @@ mod tests {
         let p = dir_result_payload("q1", rows(0), 0, 0, None);
         assert_eq!(p["results"].as_array().unwrap().len(), 0);
         assert_eq!(p["hasMore"], false);
+    }
+
+    #[test]
+    fn dir_wait_ends_on_a_full_page_on_silence_or_at_the_deadline() {
+        let ms = Duration::from_millis;
+        // No packet yet: wait, but only as long as the deadline.
+        assert!(!dir_wait_over(None, 10_000, ms(120)));
+        assert!(!dir_wait_over(None, 10_000, ms(7_999)));
+        assert!(dir_wait_over(None, 10_000, ms(8_000)));
+        // Rows still coming in: wait. Quiet for a while: that was all of it.
+        assert!(!dir_wait_over(Some((30, 9_900)), 10_000, ms(500)));
+        assert!(!dir_wait_over(Some((30, 9_301)), 10_000, ms(900)));
+        assert!(dir_wait_over(Some((30, 9_300)), 10_000, ms(900)));
+        // A full page (the overflow row included) needs no more waiting.
+        assert!(!dir_wait_over(Some((DIR_PAGE, 10_000)), 10_000, ms(240)));
+        assert!(dir_wait_over(Some((DIR_PAGE + 1, 10_000)), 10_000, ms(240)));
+        // The system clock was set back an hour in the middle of the search:
+        // silence can no longer be told, and the deadline still holds.
+        assert!(!dir_wait_over(Some((30, 3_610_000)), 10_000, ms(7_999)));
+        assert!(dir_wait_over(Some((30, 3_610_000)), 10_000, ms(8_000)));
     }
 
     #[test]
