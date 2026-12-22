@@ -576,10 +576,10 @@ html.remote-nav [data-remote-adjust]:focus {
   gap: 10px;
 }
 
-.field--checkbox input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--accent);
+.field--checkbox span {
+  font-size: 0.86rem;
+  font-weight: 400;
+  color: var(--text);
 }
 
 .field--inline {
@@ -592,7 +592,131 @@ html.remote-nav [data-remote-adjust]:focus {
 .field--inline input[type="range"] {
   flex: 1;
   min-width: 80px;
-  accent-color: var(--accent);
+}
+
+/* The sliders and the other controls the browser draws take the accent. */
+html { accent-color: var(--accent); }
+
+/* A tick box is drawn by the theme, the same in every panel and dialog:
+   the browser's own is a white square on the dark surfaces. */
+input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 0 0 auto;
+  position: relative;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--text-muted);
+  border-radius: 5px;
+  background: var(--bg-input);
+  vertical-align: middle;
+  cursor: pointer;
+  transition: background var(--transition), border-color var(--transition);
+}
+
+input[type="checkbox"]::before {
+  content: '';
+  position: absolute;
+  top: 1px;
+  left: 4.5px;
+  width: 6px;
+  height: 10px;
+  border: solid var(--stripe-dark, #1a1408);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) scale(0);
+  transition: transform var(--transition);
+}
+
+input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+input[type="checkbox"]:checked::before { transform: rotate(45deg) scale(1); }
+
+input[type="checkbox"]:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* On a television the ring goes round the box: drawn inside, as on
+   everything else, it would cover the tick. */
+html.remote-nav input[type="checkbox"]:focus {
+  outline-offset: 2px !important;
+  box-shadow: none !important;
+}
+
+/* A tick box that acts at once is drawn as a switch; one that waits for a
+   button to apply it stays a box. */
+input.switch,
+input.settings-switch {
+  width: 44px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-input);
+}
+
+input.switch::before,
+input.settings-switch::before {
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transform: none;
+  transition: transform var(--transition), background var(--transition);
+}
+
+input.switch:checked,
+input.settings-switch:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+input.switch:checked::before,
+input.settings-switch:checked::before {
+  transform: translateX(20px);
+  background: var(--bg-deep);
+}
+
+html[dir="rtl"] input.switch::before,
+html[dir="rtl"] input.settings-switch::before {
+  left: auto;
+  right: 2px;
+}
+
+html[dir="rtl"] input.switch:checked::before,
+html[dir="rtl"] input.settings-switch:checked::before { transform: translateX(-20px); }
+
+/* The smaller one, for a toolbar. */
+input.switch--sm {
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+}
+
+input.switch--sm::before {
+  width: 14px;
+  height: 14px;
+}
+
+input.switch--sm:checked::before { transform: translateX(16px); }
+
+html[dir="rtl"] input.switch--sm:checked::before { transform: translateX(-16px); }
+
+@media (prefers-reduced-motion: reduce) {
+  input[type="checkbox"],
+  input[type="checkbox"]::before { transition: none; }
 }
 
 .field-row {
@@ -1195,14 +1319,18 @@ button.bee-menu__value--action:disabled {
 .toggle {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  min-height: 28px;
   font-size: 0.8rem;
   color: var(--text-muted);
   white-space: nowrap;
   cursor: pointer;
+  transition: color var(--transition);
 }
 
-.toggle input { accent-color: var(--accent); }
+@media (hover: hover) {
+  .toggle:hover { color: var(--text); }
+}
 
 /* Switches that belong together move to the next row as one. */
 .toolbar-toggles {
@@ -1213,8 +1341,12 @@ button.bee-menu__value--action:disabled {
 }
 
 @media (max-width: 640px) {
-  /* On a phone the slider takes a row of its own, its switches under it. */
-  .panel-toolbar--wrap > .field--inline { flex: 1 1 100%; }
+  /* On a phone the switches sit beside the search field while they fit,
+     and the slider takes the row under them. */
+  .panel-toolbar--wrap > .field--inline {
+    flex: 1 1 100%;
+    order: 1;
+  }
 }
 
 /* Messages */
@@ -2453,6 +2585,19 @@ button.bee-menu__value--action:disabled {
 
 .entity-item:active { background: var(--bg-elevated); }
 
+/* The one line a list writes when it has nothing to show: centred and
+   quiet, the same in every panel. */
+.entity-item > .entity-item__sub:only-child,
+.dest-empty,
+.news-empty:not(.news-frame__note) {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 28px 8px;
+  text-align: center;
+  font-size: 0.86rem;
+  white-space: normal;
+}
+
 .entity-item__avatar {
   width: 40px;
   height: 40px;
@@ -2563,14 +2708,21 @@ button.bee-menu__value--action:disabled {
   font-size: 0.8rem;
 }
 
-.land-form--readonly input:not([type="checkbox"]):read-only,
-.land-form--readonly textarea:read-only,
-.land-form input#land-area:read-only,
-.land-form input#land-prims:read-only {
-  color: var(--text-muted);
-  opacity: 0.82;
-  cursor: default;
+/* A value that cannot be changed is written as text over a hairline, not
+   in a box that looks ready to be typed in. */
+.land-form input[readonly] {
+  padding: 2px 0 8px;
+  border-color: transparent;
+  border-bottom-color: var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.land-form input[readonly]:focus { border-bottom-color: var(--accent); }
+
+.land-form textarea[readonly] {
   background: var(--bg-deep);
+  cursor: default;
 }
 
 .land-form--readonly input[type="checkbox"]:disabled,
@@ -2641,7 +2793,8 @@ button.bee-menu__value--action:disabled {
 }
 
 .dest-loading,
-.dest-empty,
+.dest-empty { color: var(--text-muted); }
+
 .dest-error,
 .dest-note {
   margin: 12px 4px;
@@ -3636,55 +3789,45 @@ button.bee-menu__value--action:disabled {
 }
 
 @media (max-width: 640px) {
+  /* On a phone the list is what the screen is for: the filter, the range
+     and Load keep to one line as on a wide window, the two switches to the
+     next, and everything is a finger high but no higher. */
   .objects-controls {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    margin-bottom: 10px;
-  }
-
-  .objects-filter,
-  .objects-range,
-  .objects-load {
-    width: 100%;
-    box-sizing: border-box;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 8px;
+    margin-bottom: 8px;
   }
 
   .objects-filter,
   .objects-range {
-    padding: 10px 12px;
-    font-size: 0.9rem;
-  }
-
-  .objects-filters {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-
-  .objects-filters .toggle {
-    width: 100%;
-    padding: 12px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg-deep);
-    white-space: normal;
-    min-height: 44px;
-    box-sizing: border-box;
+    min-height: 40px;
+    padding: 8px 10px;
     font-size: 0.88rem;
   }
 
-  .objects-filters .toggle input {
-    width: 18px;
-    height: 18px;
-    flex-shrink: 0;
+  .objects-load {
+    min-height: 40px;
+    padding-inline: 14px;
+    font-size: 0.88rem;
   }
 
-  .objects-load {
-    min-height: 44px;
-    font-size: 0.9rem;
-    margin-top: 2px;
+  .objects-filters { gap: 2px 16px; }
+
+  .objects-filters .toggle {
+    min-height: 34px;
+    white-space: normal;
+    font-size: 0.84rem;
+  }
+
+  /* The count wraps beside the choice of list or view, not over it. */
+  .objects-bar {
+    flex-wrap: nowrap;
+    margin-bottom: 8px;
+  }
+
+  .objects-bar .objects-count {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .objects-mode__btn {
@@ -3768,19 +3911,29 @@ button.bee-menu__value--action:disabled {
   }
 
   .objects-row--item { font-size: 0.8rem; }
-  .objects-row--head { font-size: 0.66rem; }
+  .objects-row--head {
+    padding-top: 2px;
+    padding-bottom: 2px;
+    font-size: 0.66rem;
+  }
   .objects-sort { padding: 8px 2px; }
 
-  .interact-avatar-bar { flex-direction: column; align-items: stretch; gap: 8px; }
-  .interact-avatar-bar__actions {
-    margin-left: 0;
-    width: 100%;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
+  /* One line for what the avatar is doing and what it can do next. Of each
+     pair, sit or stand and fly or stop, only one can be pressed at a time,
+     and the other is left out here. */
+  .interact-avatar-bar {
+    gap: 6px 10px;
+    margin-bottom: 8px;
+    padding: 6px 10px;
   }
-  /* Grid tracks already share the width, so let the buttons fill their cell. */
-  .interact-avatar-bar__actions .btn { width: 100%; min-width: 0; }
+
+  .interact-avatar-bar__state { flex: 1 1 auto; }
+
+  .interact-avatar-bar__actions { flex-wrap: nowrap; }
+
+  .interact-avatar-bar__actions .btn { min-height: 36px; }
+
+  .interact-avatar-bar__actions .btn:disabled { display: none; }
 
   /* Full-width dialog with room for a thumb, and buttons that don't wrap oddly. */
   .objects-dialog { width: calc(100vw - 20px); max-height: 92dvh; }
@@ -3802,10 +3955,11 @@ button.bee-menu__value--action:disabled {
   gap: 10px;
 }
 
-.news-empty {
+.news-empty { color: var(--text-muted); }
+
+.news-frame__note {
   margin: 0;
   padding: 12px 0;
-  color: var(--text-muted);
   font-size: 0.85rem;
 }
 
@@ -4151,63 +4305,9 @@ button.bee-menu__value--action:disabled {
 
 .settings-control--off .settings-control__label { color: var(--text-muted); }
 
-/* A checkbox drawn as a switch. */
-.settings-switch {
-  -webkit-appearance: none;
-  appearance: none;
-  flex: 0 0 auto;
-  position: relative;
-  width: 44px;
-  height: 24px;
-  margin: 0;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-input);
-  cursor: pointer;
-  transition: background var(--transition), border-color var(--transition);
-}
-
-.settings-switch::before {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--text-muted);
-  transition: transform var(--transition), background var(--transition);
-}
-
-.settings-switch:checked {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.settings-switch:checked::before {
-  transform: translateX(20px);
-  background: var(--bg-deep);
-}
-
-html[dir="rtl"] .settings-switch::before {
-  left: auto;
-  right: 2px;
-}
-
-html[dir="rtl"] .settings-switch:checked::before { transform: translateX(-20px); }
-
-.settings-switch:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.settings-switch:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-/* On a television the ring goes round the whole row: a switch is too small
-   a thing to find from across a room. */
+/* The switch of a row is the tick box drawn as one (see input.switch). On a
+   television the ring goes round the whole row: a switch is too small a
+   thing to find from across a room. */
 html.remote-nav .settings-switch:focus {
   outline: none !important;
   box-shadow: none !important;
@@ -4781,6 +4881,22 @@ html.remote-nav .settings-control--toggle:focus-within {
   flex-wrap: wrap;
   margin-bottom: 8px;
 }
+
+.land-list-add input {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.86rem;
+  outline: none;
+  transition: border-color var(--transition);
+}
+
+.land-list-add input:focus { border-color: var(--accent); }
+
+.land-list-add input:disabled { opacity: 0.55; }
 
 .land-list-add input[type="text"] {
   flex: 1 1 200px;

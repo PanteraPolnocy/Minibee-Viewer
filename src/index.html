@@ -473,7 +473,7 @@
             <div class="panel-toolbar">
               <input type="search" id="buddies-search" class="toolbar-search" data-i18n-placeholder="people.searchPlaceholder" autocomplete="off">
               <label class="toggle">
-                <input type="checkbox" id="buddies-online-only">
+                <input type="checkbox" id="buddies-online-only" class="switch switch--sm">
                 <span data-i18n="people.onlineOnly"></span>
               </label>
             </div>
@@ -515,11 +515,11 @@
             </label>
             <div class="toolbar-toggles">
               <label class="toggle">
-                <input type="checkbox" id="radar-alert" checked>
+                <input type="checkbox" id="radar-alert" class="switch switch--sm" checked>
                 <span data-i18n="radar.alerts"></span>
               </label>
               <label class="toggle">
-                <input type="checkbox" id="radar-sound">
+                <input type="checkbox" id="radar-sound" class="switch switch--sm">
                 <span data-i18n="radar.sound"></span>
               </label>
             </div>
@@ -996,7 +996,7 @@
                   <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
                 </button>
                 <label class="script-editor__target" data-i18n-title="scripts.monoTitle">
-                  <input type="checkbox" id="script-mono" checked> Mono
+                  <input type="checkbox" id="script-mono" class="switch switch--sm" checked> Mono
                 </label>
                 <span id="script-vm" class="script-editor__target" data-i18n-title="scripts.luauTitle" hidden>Luau</span>
                 <button type="button" id="script-save" class="btn btn--primary btn--sm" disabled data-i18n="common.save"></button>
@@ -1122,11 +1122,11 @@
               </select>
               <div class="objects-filters" role="group" data-i18n-aria-label="interact.listFilters">
                 <label class="toggle">
-                  <input type="checkbox" id="objects-include-attachments">
+                  <input type="checkbox" id="objects-include-attachments" class="switch switch--sm">
                   <span data-i18n="interact.includeAttachments"></span>
                 </label>
                 <label class="toggle">
-                  <input type="checkbox" id="objects-include-physical" checked>
+                  <input type="checkbox" id="objects-include-physical" class="switch switch--sm" checked>
                   <span data-i18n="interact.includePhysical"></span>
                 </label>
               </div>

@@ -379,8 +379,9 @@ const NATIVE = [
   '.land-field--profile',
   // Labels around a real checkbox, which is what takes the focus.
   '.toggle', '.conference-picker__row', '.log-record-toggle', '.log-record-toggle input',
-  // A settings row is the label of its switch, a checkbox drawn as one.
-  '.settings-control--toggle', '.settings-switch',
+  // Every checkbox is drawn by the stylesheet, as a box or as a switch, and
+  // a settings row is the label of its switch.
+  'input[type="checkbox"]', '.settings-control--toggle',
   // Made focusable by the code that builds it (tabindex and its own keys).
   '.objects-row--item',
   // Wrappers whose click only repeats a button inside them.
