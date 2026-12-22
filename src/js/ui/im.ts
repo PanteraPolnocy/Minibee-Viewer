@@ -362,6 +362,18 @@ const BeeIm = (function () {
       row.appendChild(text);
       return row;
     }
+    // What the grid says about the conversation itself (BeeState.addImNotice):
+    // set apart from what people said, in the words of the UI language.
+    if (msg.source === 'system') {
+      const row = document.createElement('div');
+      row.className = 'msg msg--system';
+      if (msg.id) row.dataset.noticeId = String(msg.id);
+      const text = document.createElement('p');
+      text.className = 'msg__body';
+      text.textContent = BeeI18n.textOf(msg);
+      row.appendChild(text);
+      return row;
+    }
     const el = document.createElement('div');
     el.className = 'msg ' + (msg.outgoing ? 'msg--outgoing' : 'msg--incoming');
     // An emote ("/me waves", flagged by the core): the name runs straight
@@ -1598,6 +1610,12 @@ const BeeIm = (function () {
       }
       if (!data.message.outgoing) refreshIncomingImUi(data.sessionId);
     });
+    // A notice goes under the open conversation's last line; any other
+    // conversation shows it when it is opened, out of its transcript.
+    BeeState.on('im-notice', function (data) {
+      if (!data || !data.message || !BeeNavigation.isTabActive('im')) return;
+      if (BeeState.get().activeImSession === data.sessionId) appendImMessage(data.message);
+    });
     BeeState.on('im-roster-updated', function (data) {
       if (!BeeNavigation.isTabActive('im')) return;
       renderSessionsSoon();
@@ -1686,7 +1704,8 @@ const BeeIm = (function () {
 
     // A language switch: the titles syncImLayout paints, the list's previews
     // and the open thread's header read in the new words; the history
-    // divider is relabelled in place so the scrollback stays where it is.
+    // divider and the grid's notices are relabelled in place so the
+    // scrollback stays where it is.
     BeeI18n.onChange(function () {
       closeActionsMenu();
       syncImLayout();
@@ -1696,6 +1715,13 @@ const BeeIm = (function () {
       if (session) updateThreadHeader(session);
       document.querySelectorAll<HTMLElement>('.im-history-divider').forEach(function (divider) {
         divider.textContent = historyLabel(divider.dataset.fromGrid === '1');
+      });
+      document.querySelectorAll<HTMLElement>('#im-messages [data-notice-id]').forEach(function (row) {
+        const notice = session && session.messages.find(function (m) {
+          return !!m && String(m.id) === row.dataset.noticeId;
+        });
+        const body = row.querySelector('.msg__body');
+        if (notice && body) body.textContent = BeeI18n.textOf(notice);
       });
     });
 

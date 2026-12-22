@@ -866,6 +866,46 @@ fn sit_failure_line(alert_id: &str) -> Option<UiText> {
     })
 }
 
+/// What the grid's refusal of something done in a chat session reads as. The
+/// grid names what was asked ("message": a line sent to the session, "mute":
+/// a moderator's switch on one of its members) and why not; a pair with no
+/// wording of its own is shown by its two ids.
+fn session_event_line(event: &str, error: &str) -> UiText {
+    let error_is = |ids: &[&str]| ids.iter().any(|id| error.trim().eq_ignore_ascii_case(id));
+    match event.trim().to_ascii_lowercase().as_str() {
+        "message" | "message_session_event" => {
+            if error_is(&["muted", "muted_error"]) {
+                UiText::new("im.noticeMuted", json!({}))
+            } else {
+                UiText::new("im.noticeNotDelivered", json!({}))
+            }
+        }
+        "mute" => {
+            if error_is(&["no_ability", "no_ability_error", "not_a_mod_error", "insufficient_perms_error"]) {
+                UiText::new("im.noticeModerationRefused", json!({}))
+            } else {
+                UiText::new("im.noticeModerationFailed", json!({}))
+            }
+        }
+        _ => UiText::new("im.noticeProblem", json!({ "event": shown_id(event), "error": shown_id(error) })),
+    }
+}
+
+/// An id the grid sent, fit to stand in a line: its ASCII letters, digits,
+/// "_", "-" and spaces, 32 of them at most, and "?" when that leaves nothing.
+fn shown_id(id: &str) -> String {
+    let kept: String = id
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ' '))
+        .take(32)
+        .collect();
+    match kept.trim() {
+        "" => "?".to_string(),
+        kept => kept.to_string(),
+    }
+}
+
 /// Join a legacy "First Last" name; a "Resident" last name collapses to just the first.
 fn resident_name(first: &str, last: &str) -> String {
     let first = first.trim();
@@ -4625,6 +4665,33 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
             }
         }
 
+        // The grid's answer to something done in a chat session: a line sent
+        // to it, a moderator's switch. Only a refusal is news, and it is told
+        // in the conversation it happened in.
+        "ChatterBoxSessionEventReply" => {
+            let sid = str_field(body, &["session_id", "sessionId"]);
+            let event = str_field(body, &["event"]);
+            let error = str_field(body, &["error"]);
+            let failed = match body.get("success").filter(|v| !v.is_null()) {
+                Some(v) => !truthy(Some(v)),
+                // Without a word on it, a named error is a refusal.
+                None => !error.trim().is_empty(),
+            };
+            // A chat the user closed is no place to say anything.
+            if failed && !sid.is_empty() && !state.chat_closed(&sid) {
+                // The event queue repeats what was not acknowledged, and lines
+                // refused one after another for one reason need saying once:
+                // one notice of a kind per chat within the window.
+                let key = format!("session-event\0{sid}\0{event}\0{error}");
+                if !state.im_recent(&key) {
+                    state.note_im(&key);
+                    let mut payload = json!({ "sessionId": sid });
+                    session_event_line(&event, &error).fields(&mut payload, "text");
+                    actions.push(Action::emit("im-session-notice", payload));
+                }
+            }
+        }
+
         // The reply to a session we asked the sim to start (a conference, or a
         // private thread's "start p2p voice" ahead of a call). A conference gets
         // the sim's own session id, distinct from the client temp id the UI
@@ -7671,6 +7738,156 @@ mod tests {
         }));
         let r = emit_of(&roster, "im-roster").unwrap();
         assert_eq!(r["participants"][0]["isModerator"], true);
+    }
+
+    const BUSY_GROUP: &str = "55555555-5555-5555-5555-555555555555";
+
+    fn session_event_reply(session: &str, event: &str, error: &str) -> Value {
+        json!({ "session_id": session, "event": event, "error": error, "success": false })
+    }
+
+    fn session_notices(actions: &[Action]) -> Vec<&Value> {
+        actions
+            .iter()
+            .filter_map(|a| match a {
+                Action::Emit { event, payload } if event == "im-session-notice" => Some(payload),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// What a refusal reads as, to a session that has heard none yet: the
+    /// key of its line and the whole notice.
+    fn refusal_told(event: &str, error: &str) -> (String, Value) {
+        let mut st = me_state();
+        let a = route_eq(&mut st, "ChatterBoxSessionEventReply", &session_event_reply(BUSY_GROUP, event, error));
+        assert_eq!(a.len(), 1, "{event:?}/{error:?}: one event for the page, nothing for the grid");
+        let notices = session_notices(&a);
+        assert_eq!(notices.len(), 1, "{event:?}/{error:?}");
+        assert_eq!(notices[0]["sessionId"], BUSY_GROUP);
+        (notices[0]["textKey"].as_str().unwrap_or("").to_string(), notices[0].clone())
+    }
+
+    #[test]
+    fn eq_session_event_reply_tells_a_refusal_in_its_conversation() {
+        // A line the grid did not pass on.
+        let (key, n) = refusal_told("message", "muted");
+        assert_eq!(key, "im.noticeMuted");
+        assert_eq!(n["text"], "Your message was not sent: a moderator has turned off your text chat here.");
+        assert_eq!(n["textArgs"], json!({}));
+        assert_eq!(n.as_object().map(|o| o.len()), Some(4), "the conversation and the line, no more: {n}");
+        assert_eq!(refusal_told("message", "muted_error").0, "im.noticeMuted");
+        assert_eq!(refusal_told(" Message ", " MUTED ").0, "im.noticeMuted");
+        let (key, n) = refusal_told("message", "generic");
+        assert_eq!(key, "im.noticeNotDelivered");
+        assert_eq!(n["text"], "A message you sent here may not have been delivered.");
+        assert_eq!(refusal_told("message", "").0, "im.noticeNotDelivered");
+        assert_eq!(refusal_told("message_session_event", "session_does_not_exist_error").0, "im.noticeNotDelivered");
+
+        // A moderator's switch.
+        for error in ["no_ability", "no_ability_error", "not_a_mod_error", "insufficient_perms_error", " Not_A_Mod_Error "] {
+            let (key, n) = refusal_told("mute", error);
+            assert_eq!(key, "im.noticeModerationRefused", "{error:?}");
+            assert_eq!(n["text"], "Moderation failed: you do not have that ability here.");
+        }
+        let (key, n) = refusal_told("mute", "generic_request_error");
+        assert_eq!(key, "im.noticeModerationFailed");
+        assert_eq!(n["text"], "Moderation failed.");
+        assert_eq!(refusal_told("mute", "").0, "im.noticeModerationFailed");
+        // The reason belongs to what was asked: a switch does not fail for
+        // being muted, and a line is not held back for want of an ability.
+        assert_eq!(refusal_told("mute", "muted").0, "im.noticeModerationFailed");
+        assert_eq!(refusal_told("message", "no_ability").0, "im.noticeNotDelivered");
+
+        // Anything else is told by the grid's own two ids.
+        let (key, n) = refusal_told("add", "generic");
+        assert_eq!(key, "im.noticeProblem");
+        assert_eq!(n["textArgs"], json!({ "event": "add", "error": "generic" }));
+        assert_eq!(n["text"], "The grid reported a problem in this chat (add: generic).");
+        let (key, n) = refusal_told("{error}<b>\n", "");
+        assert_eq!(key, "im.noticeProblem");
+        assert_eq!(n["textArgs"], json!({ "event": "errorb", "error": "?" }));
+        assert_eq!(n["text"], "The grid reported a problem in this chat (errorb: ?).");
+    }
+
+    #[test]
+    fn eq_session_event_reply_is_silent_unless_something_was_refused() {
+        let told = |body: Value| {
+            let mut st = me_state();
+            let a = route_eq(&mut st, "ChatterBoxSessionEventReply", &body);
+            assert_eq!(a.len(), session_notices(&a).len(), "nothing but the notice: {body}");
+            !a.is_empty()
+        };
+        // It went through: nothing to say, whatever else the reply holds.
+        assert!(!told(json!({ "session_id": BUSY_GROUP, "event": "message", "success": true })));
+        assert!(!told(json!({ "session_id": BUSY_GROUP, "event": "message", "error": "generic", "success": true })));
+        assert!(!told(json!({ "session_id": BUSY_GROUP, "event": "mute", "error": "muted", "success": 1 })));
+        assert!(!told(json!({ "session_id": BUSY_GROUP, "event": "mute", "error": "muted", "success": "true" })));
+        // Refused, with a reason or without.
+        assert!(told(json!({ "session_id": BUSY_GROUP, "event": "message", "error": "generic", "success": false })));
+        assert!(told(json!({ "session_id": BUSY_GROUP, "event": "message", "success": false })));
+        assert!(told(json!({ "session_id": BUSY_GROUP, "event": "message", "error": "muted", "success": 0 })));
+        // No word on success: a named error is a refusal, none is not.
+        assert!(told(json!({ "session_id": BUSY_GROUP, "event": "message", "error": "muted" })));
+        assert!(told(json!({ "session_id": BUSY_GROUP, "event": "message", "error": "muted", "success": null })));
+        assert!(!told(json!({ "session_id": BUSY_GROUP, "event": "message" })));
+        assert!(!told(json!({ "session_id": BUSY_GROUP, "event": "message", "error": "  ", "success": null })));
+        // No conversation named: nowhere to say it.
+        assert!(!told(json!({ "event": "message", "error": "muted", "success": false })));
+        assert!(!told(json!({ "session_id": "", "event": "message", "error": "muted", "success": false })));
+        assert!(told(json!({ "sessionId": BUSY_GROUP, "event": "message", "error": "muted", "success": false })));
+
+        // A chat the user closed is no place to say anything, and nothing is
+        // kept of it: opened again, its next refusal is told.
+        let mut st = closed_group_state();
+        let body = session_event_reply(CLOSED_GROUP, "message", "muted");
+        assert!(route_eq(&mut st, "ChatterBoxSessionEventReply", &body).is_empty());
+        assert_eq!(session_notices(&route_eq(&mut st, "ChatterBoxSessionEventReply", &session_event_reply(BUSY_GROUP, "message", "muted"))).len(), 1);
+        st.set_closed_chats(normalize_closed_chats(Vec::<String>::new()));
+        assert_eq!(session_notices(&route_eq(&mut st, "ChatterBoxSessionEventReply", &body)).len(), 1);
+    }
+
+    #[test]
+    fn eq_session_event_reply_says_a_refusal_of_one_kind_once_at_a_time() {
+        let mut st = me_state();
+        let muted = session_event_reply(BUSY_GROUP, "message", "muted");
+        let count = |st: &mut SessionState, body: &Value| session_notices(&route_eq(st, "ChatterBoxSessionEventReply", body)).len();
+        assert_eq!(count(&mut st, &muted), 1);
+        // The event queue repeating itself, and the next lines of a burst.
+        assert_eq!(count(&mut st, &muted), 0);
+        st.now_ms = 3000;
+        assert_eq!(count(&mut st, &muted), 0);
+        // Another reason, another thing asked, another conversation: each
+        // is its own news.
+        assert_eq!(count(&mut st, &session_event_reply(BUSY_GROUP, "message", "generic")), 1);
+        assert_eq!(count(&mut st, &session_event_reply(BUSY_GROUP, "mute", "muted")), 1);
+        assert_eq!(count(&mut st, &session_event_reply(CLOSED_GROUP, "message", "muted")), 1);
+        // A reply that went through neither tells nor counts.
+        st.now_ms = 4000;
+        assert_eq!(count(&mut st, &json!({ "session_id": BUSY_GROUP, "event": "message", "error": "muted", "success": true })), 0);
+        // The window runs from the notice that was shown, not from the last
+        // one swallowed: somebody who keeps writing is told again.
+        st.now_ms = 5999;
+        assert_eq!(count(&mut st, &muted), 0);
+        st.now_ms = 6000;
+        assert_eq!(count(&mut st, &muted), 1);
+        st.now_ms = 6001;
+        assert_eq!(count(&mut st, &muted), 0);
+    }
+
+    #[test]
+    fn shown_id_keeps_what_is_fit_to_stand_in_a_line() {
+        assert_eq!(shown_id("no_ability-2 x"), "no_ability-2 x");
+        assert_eq!(shown_id("  generic\n"), "generic");
+        assert_eq!(shown_id("<b>bold</b>"), "bboldb");
+        // A placeholder of the line itself must not come through as one.
+        assert_eq!(shown_id("{error}"), "error");
+        assert_eq!(shown_id("za\u{17c}\u{f3}\u{142}\u{107}"), "za");
+        assert_eq!(shown_id(""), "?");
+        assert_eq!(shown_id(" \t "), "?");
+        assert_eq!(shown_id("{}%$"), "?");
+        assert_eq!(shown_id(&"x".repeat(80)), "x".repeat(32));
+        assert_eq!(shown_id(&format!("{} tail", "x".repeat(31))), "x".repeat(31));
     }
 
     // A chat the user closed and wants kept closed. The grid has four ways

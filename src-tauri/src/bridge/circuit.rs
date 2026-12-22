@@ -1420,6 +1420,19 @@ mod tests {
     }
 
     #[test]
+    fn stamp_marks_a_notice_in_a_conversation_like_a_line() {
+        // The page keys the row by the id and dates it with the timestamp.
+        let mut notice = json!({ "sessionId": "s", "text": "not sent" });
+        stamp_event("im-session-notice", &mut notice);
+        assert_eq!(notice.get("id").and_then(|v| v.as_str()).map(str::len), Some(36));
+        assert!(notice.get("timestamp").and_then(|v| v.as_u64()).is_some_and(|at| at > 0));
+        let first = notice["id"].clone();
+        let mut next = json!({ "sessionId": "s", "text": "not sent" });
+        stamp_event("im-session-notice", &mut next);
+        assert_ne!(next["id"], first, "each notice is its own row");
+    }
+
+    #[test]
     fn gen_id_is_uuid_shaped() {
         let id = gen_id();
         assert_eq!(id.len(), 36);
@@ -1477,7 +1490,7 @@ fn stamp_event(event: &str, payload: &mut Value) {
     let now = now_ms();
     if let Value::Object(m) = payload {
         match event {
-            "chat" | "event" => {
+            "chat" | "event" | "im-session-notice" => {
                 m.entry("id").or_insert_with(|| json!(gen_id()));
                 m.entry("timestamp").or_insert_with(|| json!(now));
             }

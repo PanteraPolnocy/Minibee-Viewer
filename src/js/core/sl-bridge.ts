@@ -36,7 +36,8 @@ const BeeSLBridge = (function () {
   // has already put the core's keyed lines in the UI language).
   const PASSTHROUGH = [
     'connected', 'disconnected', 'session-lost', 'caps-status', 'region', 'position', 'parcel',
-    'chat', 'event', 'im', 'im-typing', 'im-roster', 'im-session-force-close', 'im-session-remap', 'im-session-started',
+    'chat', 'event', 'im', 'im-typing', 'im-roster', 'im-session-force-close', 'im-session-notice',
+    'im-session-remap', 'im-session-started',
     'money-balance', 'radar-update', 'map-blocks', 'map-agents', 'stats',
     'teleport-started', 'teleport-progress', 'teleport-finish', 'teleport-failed',
     'teleport-offer', 'teleport-request', 'teleport-accepted', 'teleport-declined',

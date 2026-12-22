@@ -695,6 +695,20 @@ const BeeState = (function () {
     emit('im', { sessionId: resolvedId, message: msg });
   }
 
+  // Something the grid says about a conversation itself - it could not do
+  // what was asked there. The line joins the transcript where it happened and
+  // is no message: no unread count, no preview, no tab brought back, and no
+  // 'im' event, which is what sounds, the chat log and a phone's alerts hang
+  // off. False when there is no such conversation to put it in.
+  function addImNotice(sessionId, msg) {
+    const session = state.imSessions[sessionId];
+    if (!session || !msg) return false;
+    session.messages.push(msg);
+    trimTranscript(session.messages);
+    emit('im-notice', { sessionId: sessionId, message: msg });
+    return true;
+  }
+
   // The history block of a conversation sits above its live transcript: lines
   // read back from the on-disk log, earlier messages the grid keeps, or the
   // first above the second. BeeChatLogs builds the block and hands over the
@@ -828,6 +842,7 @@ const BeeState = (function () {
     patchEventMessage: patchEventMessage,
     patchMessage: patchMessage,
     addImMessage: addImMessage,
+    addImNotice: addImNotice,
     setImHistory: setImHistory,
     closeImSession: closeImSession,
     dismissImSession: dismissImSession,

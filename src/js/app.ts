@@ -315,6 +315,33 @@ const BeeApp = (function () {
         ' (' + label + ')', 'warning', 5000);
     });
 
+    // The grid could not do something asked of a group chat or a conference -
+    // a line it did not pass on, a moderator's switch it refused (see
+    // route_eq ChatterBoxSessionEventReply). Said in the conversation itself,
+    // under what was asked, and as a toast too when that conversation is not
+    // the one on screen.
+    BeeTransport.on('im-session-notice', function (data) {
+      if (!data || !data.sessionId) return;
+      const text = BeeI18n.textOf(data);
+      if (!text) return;
+      const session = BeeState.get().imSessions[data.sessionId];
+      // A chat that was turned away has no tab, and what happens in it is no news.
+      if (!session && BeeState.isChatRefused(data.sessionId)) return;
+      const placed = BeeState.addImNotice(data.sessionId, {
+        id: data.id,
+        source: 'system',
+        outgoing: false,
+        timestamp: data.timestamp,
+        text: data.text,
+        textKey: data.textKey,
+        textArgs: data.textArgs
+      });
+      const s = BeeState.get();
+      if (placed && s.activeTab === 'im' && s.activeImSession === data.sessionId) return;
+      const label = (session && session.title) || t('im.chatSession');
+      BeeUtils.showToast(text + ' (' + label + ')', 'warning', 6000);
+    });
+
     BeeTransport.on('radar-update', function (entries) {
       BeeState.patch({ radar: entries });
       BeeState.emit('radar-update', entries);

@@ -181,6 +181,44 @@ test('a message that names its stored copy takes it out of the history', () => {
   assert.deepEqual(ids(), ['g1', arrived.id, other.id, third.id]);
 });
 
+test('what the grid says about a conversation joins it and is not a message', () => {
+  const { BeeState } = boot();
+  login(BeeState);
+  groupLine(BeeState, SHOP, 'hello group');
+  BeeState.markImSessionRead(SHOP);
+  const session = BeeState.get().imSessions[SHOP];
+  const said = session.messages[0];
+  const before = { lastMessage: session.lastMessage, updatedAt: session.updatedAt };
+  let heard = 0;
+  BeeState.on('im', () => { heard += 1; });
+  const told = [];
+  BeeState.on('im-notice', (e) => told.push(e));
+  const ids = () => BeeState.get().imSessions[SHOP].messages.map((m) => m.id);
+
+  const notice = {
+    id: 'n1', source: 'system', outgoing: false, timestamp: 5000,
+    text: 'Moderation failed.', textKey: 'im.noticeModerationFailed', textArgs: {}
+  };
+  assert.equal(BeeState.addImNotice(SHOP, notice), true);
+  assert.deepEqual(ids(), [said.id, 'n1'], 'it stands under the last line');
+  assert.deepEqual(told, [{ sessionId: SHOP, message: notice }], 'the open thread hears of it');
+  assert.equal(heard, 0, 'no sound, no log line, no phone alert hangs off it');
+  assert.equal(session.unread, 0, 'and no count');
+  assert.equal(BeeState.get().unreadIm, 0);
+  assert.equal(session.lastMessage, before.lastMessage, 'the preview still shows what was said');
+  assert.equal(session.updatedAt, before.updatedAt);
+
+  // Not history either: a block of earlier lines goes above the live ones.
+  BeeState.setImHistory(SHOP, [{ id: 'h1', text: '[t] Alice: before', history: true }]);
+  assert.deepEqual(ids(), ['h1', said.id, 'n1']);
+
+  // No conversation, no notice: none is opened for one.
+  assert.equal(BeeState.addImNotice(CLUB, notice), false);
+  assert.equal(BeeState.get().imSessions[CLUB], undefined);
+  assert.equal(BeeState.addImNotice(SHOP, null), false);
+  assert.equal(told.length, 1);
+});
+
 test('a closed group comes back when the user opens it', () => {
   const { BeeState, store, refused } = boot();
   login(BeeState);
