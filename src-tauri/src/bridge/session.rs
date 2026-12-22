@@ -3417,11 +3417,13 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             let raw = inst_i64(&d, "DefaultPayPrice");
             let hidden = raw == PAY_PRICE_HIDE;
             let suggested_default = if hidden || raw == PAY_PRICE_DEFAULT { 0 } else { raw.abs() };
+            // The first four slots are the quick amounts; one that is not
+            // above zero is a slot left empty.
             let buttons: Vec<i64> = block_instances(decoded, "ButtonData")
                 .iter()
+                .take(MAX_PAY_BUTTONS)
                 .map(|b| inst_i64(b, "PayButton"))
                 .filter(|v| *v > 0)
-                .take(MAX_PAY_BUTTONS)
                 .collect();
             actions.push(Action::emit(
                 "pay-price",
@@ -3430,10 +3432,10 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                     // 0 means "it didn't suggest one", not "free".
                     "defaultPrice": suggested_default,
                     "suggested": buttons,
-                    // Only PAY_PRICE_HIDE means "don't offer to pay this".
-                    "payable": !hidden,
-                    // Whenever payment is possible the amount box is shown, so a
-                    // custom amount is always allowed unless payment is hidden.
+                    // PAY_PRICE_HIDE takes away the amount box and nothing else:
+                    // a vendor with a fixed price hides the box and keeps its
+                    // quick amounts. Only with neither is there no way to pay.
+                    "payable": !hidden || !buttons.is_empty(),
                     "allowCustom": !hidden,
                 }),
             ));
@@ -9525,11 +9527,23 @@ mod tests {
             });
             json!({ "name": "PayPriceReply", "blocks": blocks })
         };
-        // PAY_PRICE_HIDE (-1): the object takes no payment.
-        let a = route(&mut st, &reply(-1, vec![]));
+        // PAY_PRICE_HIDE (-1) with no quick amount, or with every slot left
+        // empty: there is no way to pay.
+        for slots in [vec![], vec![-1, -1, -1, -1], vec![0, 0, 0, 0]] {
+            let a = route(&mut st, &reply(-1, slots.clone()));
+            let p = emit_of(&a, "pay-price").unwrap();
+            assert_eq!(p["payable"], false, "{slots:?}");
+            assert_eq!(p["allowCustom"], false, "{slots:?}");
+            assert_eq!(p["suggested"], json!([]), "{slots:?}");
+        }
+        // A fixed-price vendor: the amount box hidden, one quick amount kept.
+        // It is paid with that amount and no other.
+        let a = route(&mut st, &reply(-1, vec![100, -1, -1, -1]));
         let p = emit_of(&a, "pay-price").unwrap();
-        assert_eq!(p["payable"], false);
+        assert_eq!(p["payable"], true);
         assert_eq!(p["allowCustom"], false);
+        assert_eq!(p["defaultPrice"], 0);
+        assert_eq!(p["suggested"], json!([100]));
 
         // PAY_PRICE_DEFAULT (-2): payable, but it suggests nothing - this must NOT be
         // mistaken for "not payable", or tip jars become unusable.
@@ -9543,11 +9557,13 @@ mod tests {
         let c = route(&mut st, &reply(-250, vec![]));
         assert_eq!(emit_of(&c, "pay-price").unwrap()["defaultPrice"], 250);
 
-        // Buttons: positives only, capped at four.
+        // Quick amounts: the first four slots, the ones above zero.
         let d = route(&mut st, &reply(10, vec![5, 0, -3, 20, 30, 40, 50]));
         let p = emit_of(&d, "pay-price").unwrap();
         assert_eq!(p["defaultPrice"], 10);
-        assert_eq!(p["suggested"], json!([5, 20, 30, 40]));
+        assert_eq!(p["suggested"], json!([5, 20]));
+        let d = route(&mut st, &reply(10, vec![5, 15, 20, 30]));
+        assert_eq!(emit_of(&d, "pay-price").unwrap()["suggested"], json!([5, 15, 20, 30]));
     }
 
     #[test]
