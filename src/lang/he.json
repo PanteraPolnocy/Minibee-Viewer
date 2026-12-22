@@ -283,6 +283,7 @@
   "err.callProvisionFailed": "בקשת הכנת השיחה נכשלה",
   "err.cannotBlockYourself": "אי אפשר לחסום את עצמך",
   "err.cannotOfferToYourself": "אי אפשר להציע פריט לעצמך",
+  "err.chatChannelRange": "ערוץ הצ'אט חייב להיות בין {min} ל-{max}",
   "err.chatSessionCapUnavailable": "יכולת ChatSessionRequest לא זמינה",
   "err.currencyServiceError": "שגיאת שירות מטבע: {error}",
   "err.currencyServiceHttp": "שירות המטבע HTTP {status}",

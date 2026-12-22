@@ -282,6 +282,7 @@
   "err.callProvisionFailed": "Arama hazırlama isteği başarısız",
   "err.cannotBlockYourself": "Kendinizi engelleyemezsiniz",
   "err.cannotOfferToYourself": "Kendinize öge teklif edemezsiniz",
+  "err.chatChannelRange": "Sohbet kanalı {min} ile {max} arasında olmalı",
   "err.chatSessionCapUnavailable": "ChatSessionRequest yeteneği yok",
   "err.currencyServiceError": "Para hizmeti hatası: {error}",
   "err.currencyServiceHttp": "Para hizmeti HTTP {status}",

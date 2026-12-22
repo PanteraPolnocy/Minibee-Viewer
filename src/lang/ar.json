@@ -286,6 +286,7 @@
   "err.callProvisionFailed": "فشل طلب تهيئة المكالمة.",
   "err.cannotBlockYourself": "لا يمكنك حظر نفسك.",
   "err.cannotOfferToYourself": "لا يمكنك عرض عنصر على نفسك.",
+  "err.chatChannelRange": "يجب أن يكون رقم قناة الدردشة بين {min} و{max}.",
   "err.chatSessionCapUnavailable": "قدرة ChatSessionRequest غير متاحة.",
   "err.currencyServiceError": "خطأ في خدمة العملة: {error}",
   "err.currencyServiceHttp": "أعادت خدمة العملة HTTP {status}.",

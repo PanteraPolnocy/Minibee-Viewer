@@ -284,6 +284,7 @@
   "err.callProvisionFailed": "Zahteva za pripravo klica ni uspela",
   "err.cannotBlockYourself": "Sebe ne moreš blokirati",
   "err.cannotOfferToYourself": "Predmeta ne moreš ponuditi sebi",
+  "err.chatChannelRange": "Kanal klepeta mora biti med {min} in {max}",
   "err.chatSessionCapUnavailable": "Zmožnost ChatSessionRequest ni na voljo",
   "err.currencyServiceError": "Napaka storitve za valuto: {error}",
   "err.currencyServiceHttp": "Storitev za valuto HTTP {status}",

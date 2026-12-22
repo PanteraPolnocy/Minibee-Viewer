@@ -282,6 +282,7 @@
   "err.callProvisionFailed": "Het verzoek om het gesprek klaar te zetten is mislukt",
   "err.cannotBlockYourself": "Je kunt jezelf niet blokkeren",
   "err.cannotOfferToYourself": "Je kunt jezelf geen item aanbieden",
+  "err.chatChannelRange": "Het chatkanaal moet tussen {min} en {max} liggen",
   "err.chatSessionCapUnavailable": "ChatSessionRequest-capability niet beschikbaar",
   "err.currencyServiceError": "Fout in de valutadienst: {error}",
   "err.currencyServiceHttp": "Valutadienst HTTP {status}",

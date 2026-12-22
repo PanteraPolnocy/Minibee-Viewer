@@ -284,6 +284,7 @@
   "err.callProvisionFailed": "Żądanie konfiguracji połączenia nie powiodło się",
   "err.cannotBlockYourself": "Nie możesz zablokować siebie",
   "err.cannotOfferToYourself": "Nie możesz zaoferować przedmiotu sobie",
+  "err.chatChannelRange": "Numer kanału czatu musi mieścić się w zakresie od {min} do {max}",
   "err.chatSessionCapUnavailable": "Usługa ChatSessionRequest niedostępna",
   "err.currencyServiceError": "Błąd usługi walutowej: {error}",
   "err.currencyServiceHttp": "Usługa walutowa zwróciła HTTP {status}",

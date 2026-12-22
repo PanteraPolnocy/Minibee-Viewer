@@ -55,9 +55,11 @@ const BeeTransport = (function () {
     return adapter.reconnect();
   }
 
+  // Settles when the core has taken the line, and rejects with its reason
+  // when it refuses one.
   function sendChat(text, options) {
-    if (!adapter) return;
-    adapter.sendChat(text, options);
+    if (!adapter) return Promise.resolve();
+    return Promise.resolve(adapter.sendChat(text, options));
   }
 
   function sendIm(sessionId, text) {

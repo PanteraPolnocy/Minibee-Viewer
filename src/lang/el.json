@@ -282,6 +282,7 @@
   "err.callProvisionFailed": "Το αίτημα προετοιμασίας της κλήσης απέτυχε",
   "err.cannotBlockYourself": "Δεν μπορείς να αποκλείσεις τον εαυτό σου",
   "err.cannotOfferToYourself": "Δεν μπορείς να προσφέρεις αντικείμενο στον εαυτό σου",
+  "err.chatChannelRange": "Το κανάλι συνομιλίας πρέπει να είναι ανάμεσα σε {min} και {max}",
   "err.chatSessionCapUnavailable": "Η δυνατότητα ChatSessionRequest δεν είναι διαθέσιμη",
   "err.currencyServiceError": "Σφάλμα υπηρεσίας νομίσματος: {error}",
   "err.currencyServiceHttp": "Υπηρεσία νομίσματος HTTP {status}",

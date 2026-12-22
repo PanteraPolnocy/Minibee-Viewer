@@ -281,6 +281,7 @@
   "err.callProvisionFailed": "通話準備請求失敗",
   "err.cannotBlockYourself": "你不能封鎖自己",
   "err.cannotOfferToYourself": "你不能把物品給自己",
+  "err.chatChannelRange": "聊天頻道必須介於{min}和{max}之間",
   "err.chatSessionCapUnavailable": "無法使用ChatSessionRequest功能",
   "err.currencyServiceError": "貨幣服務錯誤: {error}",
   "err.currencyServiceHttp": "貨幣服務 HTTP {status}",

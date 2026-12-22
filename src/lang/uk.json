@@ -284,6 +284,7 @@
   "err.callProvisionFailed": "Запит на підготовку дзвінка не вдався",
   "err.cannotBlockYourself": "Не можна заблокувати самого себе",
   "err.cannotOfferToYourself": "Не можна запропонувати предмет самому собі",
+  "err.chatChannelRange": "Номер каналу чату має бути від {min} до {max}",
   "err.chatSessionCapUnavailable": "Можливість ChatSessionRequest недоступна",
   "err.currencyServiceError": "Помилка служби валюти: {error}",
   "err.currencyServiceHttp": "Служба валюти: HTTP {status}",

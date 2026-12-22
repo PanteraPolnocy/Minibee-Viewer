@@ -282,6 +282,7 @@
   "err.callProvisionFailed": "Förberedelsen av samtalet misslyckades",
   "err.cannotBlockYourself": "Du kan inte blockera dig själv",
   "err.cannotOfferToYourself": "Du kan inte erbjuda ett föremål till dig själv",
+  "err.chatChannelRange": "Chattkanalen måste vara mellan {min} och {max}",
   "err.chatSessionCapUnavailable": "ChatSessionRequest-kapabiliteten är inte tillgänglig",
   "err.currencyServiceError": "Fel i valutatjänsten: {error}",
   "err.currencyServiceHttp": "Valutatjänst HTTP {status}",

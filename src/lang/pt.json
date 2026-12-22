@@ -283,6 +283,7 @@
   "err.callProvisionFailed": "O pedido de provisionamento da chamada falhou",
   "err.cannotBlockYourself": "Você não pode bloquear a si mesmo",
   "err.cannotOfferToYourself": "Você não pode oferecer um item a si mesmo",
+  "err.chatChannelRange": "O canal de chat precisa estar entre {min} e {max}",
   "err.chatSessionCapUnavailable": "Capacidade ChatSessionRequest indisponível",
   "err.currencyServiceError": "Erro do serviço de moeda: {error}",
   "err.currencyServiceHttp": "Serviço de moeda HTTP {status}",

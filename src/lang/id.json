@@ -281,6 +281,7 @@
   "err.callProvisionFailed": "Permintaan penyediaan panggilan gagal",
   "err.cannotBlockYourself": "Anda tidak dapat memblokir diri sendiri",
   "err.cannotOfferToYourself": "Anda tidak dapat menawarkan item kepada diri sendiri",
+  "err.chatChannelRange": "Kanal obrolan harus antara {min} dan {max}",
   "err.chatSessionCapUnavailable": "Kapabilitas ChatSessionRequest tidak tersedia",
   "err.currencyServiceError": "Kesalahan layanan mata uang: {error}",
   "err.currencyServiceHttp": "Layanan mata uang HTTP {status}",

@@ -282,6 +282,7 @@
   "err.callProvisionFailed": "কল প্রভিশনের অনুরোধ হয়নি",
   "err.cannotBlockYourself": "নিজেকে ব্লক করা যায় না",
   "err.cannotOfferToYourself": "নিজেকে জিনিস দেওয়া যায় না",
+  "err.chatChannelRange": "চ্যাট চ্যানেল {min} থেকে {max}-এর মধ্যে হতে হবে",
   "err.chatSessionCapUnavailable": "ChatSessionRequest ক্যাপাবিলিটি নেই",
   "err.currencyServiceError": "কারেন্সি সেবার ত্রুটি: {error}",
   "err.currencyServiceHttp": "কারেন্সি সেবা HTTP {status}",

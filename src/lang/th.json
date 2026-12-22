@@ -281,6 +281,7 @@
   "err.callProvisionFailed": "คำขอจัดเตรียมการโทรไม่สำเร็จ",
   "err.cannotBlockYourself": "คุณบล็อกตัวเองไม่ได้",
   "err.cannotOfferToYourself": "คุณเสนอสิ่งของให้ตัวเองไม่ได้",
+  "err.chatChannelRange": "แชนเนลแชทต้องอยู่ระหว่าง {min} ถึง {max}",
   "err.chatSessionCapUnavailable": "ความสามารถ ChatSessionRequest ไม่พร้อมใช้งาน",
   "err.currencyServiceError": "บริการสกุลเงินผิดพลาด: {error}",
   "err.currencyServiceHttp": "บริการสกุลเงิน HTTP {status}",

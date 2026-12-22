@@ -281,6 +281,7 @@
   "err.callProvisionFailed": "통화 연결 준비에 실패했습니다.",
   "err.cannotBlockYourself": "자기 자신은 차단할 수 없습니다.",
   "err.cannotOfferToYourself": "자기 자신에게는 아이템을 제안할 수 없습니다.",
+  "err.chatChannelRange": "채팅 채널은 {min}에서 {max} 사이여야 합니다.",
   "err.chatSessionCapUnavailable": "ChatSessionRequest 기능을 사용할 수 없습니다.",
   "err.currencyServiceError": "통화 서비스 오류: {error}",
   "err.currencyServiceHttp": "통화 서비스가 HTTP {status}를 반환했습니다.",

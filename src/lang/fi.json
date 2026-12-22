@@ -282,6 +282,7 @@
   "err.callProvisionFailed": "Puhelun valmistelupyyntö epäonnistui",
   "err.cannotBlockYourself": "Et voi estää itseäsi",
   "err.cannotOfferToYourself": "Et voi tarjota tavaraa itsellesi",
+  "err.chatChannelRange": "Keskustelukanavan on oltava välillä {min} ja {max}",
   "err.chatSessionCapUnavailable": "ChatSessionRequest-kyky ei ole käytettävissä",
   "err.currencyServiceError": "Valuuttapalvelun virhe: {error}",
   "err.currencyServiceHttp": "Valuuttapalvelun HTTP {status}",

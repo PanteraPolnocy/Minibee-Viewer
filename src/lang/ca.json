@@ -283,6 +283,7 @@
   "err.callProvisionFailed": "Ha fallat la sol·licitud de provisió de la trucada",
   "err.cannotBlockYourself": "No et pots bloquejar",
   "err.cannotOfferToYourself": "No et pots oferir un element",
+  "err.chatChannelRange": "El canal de xat ha de ser entre {min} i {max}",
   "err.chatSessionCapUnavailable": "Capacitat ChatSessionRequest no disponible",
   "err.currencyServiceError": "Error del servei de divisa: {error}",
   "err.currencyServiceHttp": "HTTP {status} del servei de divisa",

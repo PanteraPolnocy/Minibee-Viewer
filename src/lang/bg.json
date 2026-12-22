@@ -282,6 +282,7 @@
   "err.callProvisionFailed": "Заявката за подготовка на обаждането не успя",
   "err.cannotBlockYourself": "Не можеш да блокираш себе си",
   "err.cannotOfferToYourself": "Не можеш да предложиш предмет на себе си",
+  "err.chatChannelRange": "Каналът за чат трябва да е между {min} и {max}",
   "err.chatSessionCapUnavailable": "Възможността ChatSessionRequest не е налична",
   "err.currencyServiceError": "Грешка в услугата за валута: {error}",
   "err.currencyServiceHttp": "HTTP {status} от услугата за валута",

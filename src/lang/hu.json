@@ -282,6 +282,7 @@
   "err.callProvisionFailed": "A hívás előkészítése sikertelen",
   "err.cannotBlockYourself": "Magadat nem tilthatod le",
   "err.cannotOfferToYourself": "Magadnak nem ajánlhatsz fel tételt",
+  "err.chatChannelRange": "A csevegőcsatornának {min} és {max} közé kell esnie",
   "err.chatSessionCapUnavailable": "A ChatSessionRequest szolgáltatás nem érhető el",
   "err.currencyServiceError": "Pénzszolgáltatás hiba: {error}",
   "err.currencyServiceHttp": "Pénzszolgáltatás HTTP {status}",

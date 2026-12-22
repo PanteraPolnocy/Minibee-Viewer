@@ -668,21 +668,58 @@ pub(crate) fn active_ids(
     Ok((s, a, sess))
 }
 
-/// Parse a leading `/<channel> message` prefix (channel 0 if there isn't one).
-fn parse_chat_channel(msg: &str, default_ch: i64) -> (String, i64) {
+/// The channel of the last line that named one ("/5 hello"): what "//" at
+/// the start of a later line stands for.
+static LAST_NAMED_CHANNEL: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// One line from the chat box, taken apart.
+#[derive(Debug, PartialEq)]
+struct ChatLine {
+    text: String,
+    channel: i64,
+    /// The line named its channel itself.
+    named: bool,
+}
+
+/// The refusal of a number no channel has.
+fn chat_channel_range() -> String {
+    ui_err("err.chatChannelRange", json!({ "min": i32::MIN, "max": i32::MAX }))
+}
+
+/// Take a line from the chat box apart: `/<channel> words` is said on that
+/// channel, `//words` on the channel the last such line named, anything else
+/// on `default_ch`. A number no channel can have is refused and never read
+/// as another channel: what follows it was meant for a script, not for
+/// everyone in range.
+fn parse_chat_channel(msg: &str, default_ch: i64, last_ch: i64) -> Result<ChatLine, String> {
+    if let Some(text) = msg.strip_prefix("//") {
+        return Ok(ChatLine { text: text.to_string(), channel: last_ch, named: false });
+    }
     if let Some(after) = msg.strip_prefix('/') {
-        let bytes = after.as_bytes();
-        let mut idx = if bytes.first() == Some(&b'-') { 1 } else { 0 };
-        let start = idx;
-        while idx < bytes.len() && bytes[idx].is_ascii_digit() {
-            idx += 1;
-        }
-        if idx > start {
-            let ch = after[..idx].parse().unwrap_or(default_ch);
-            return (after[idx..].trim_start().to_string(), ch);
+        let sign = usize::from(after.starts_with('-'));
+        let digits = after[sign..].bytes().take_while(u8::is_ascii_digit).count();
+        if digits > 0 {
+            let (number, text) = after.split_at(sign + digits);
+            let channel = number.parse::<i32>().map_err(|_| chat_channel_range())?;
+            return Ok(ChatLine { text: text.trim_start().to_string(), channel: channel.into(), named: true });
         }
     }
-    (msg.to_string(), default_ch)
+    if i32::try_from(default_ch).is_err() {
+        return Err(chat_channel_range());
+    }
+    Ok(ChatLine { text: msg.to_string(), channel: default_ch, named: false })
+}
+
+/// The same with the memory "//" draws on: a line that names its channel is
+/// the one remembered from then on, and a line that is refused changes
+/// nothing.
+fn chat_line(msg: &str, default_ch: i64, last: &std::sync::atomic::AtomicI64) -> Result<ChatLine, String> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let line = parse_chat_channel(msg, default_ch, last.load(Relaxed))?;
+    if line.named {
+        last.store(line.channel, Relaxed);
+    }
+    Ok(line)
 }
 
 /// The longest text one chat line or instant message carries, in bytes. The
@@ -796,8 +833,8 @@ pub async fn sl_chat_send(
     chat_type: Option<i64>,
 ) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
-    let (text, ch) = parse_chat_channel(&message, channel.unwrap_or(0));
-    for (name, body) in chat_messages(&agent, &sess, &text, ch, chat_type.unwrap_or(1)) {
+    let line = chat_line(&message, channel.unwrap_or(0), &LAST_NAMED_CHANNEL)?;
+    for (name, body) in chat_messages(&agent, &sess, &line.text, line.channel, chat_type.unwrap_or(1)) {
         s.send_encoded(name, &body, true).await;
     }
     Ok(json!({ "ok": true }))
@@ -3425,6 +3462,83 @@ mod tests {
             assert_eq!(pieces.concat(), text);
             assert!(pieces.iter().all(|piece| piece.len() <= max), "{text:?} in pieces of {max}");
         }
+    }
+
+    #[test]
+    fn a_line_from_the_chat_box_names_its_channel_or_goes_to_the_usual_one() {
+        let said = |text: &str, channel: i64, named: bool| -> Result<ChatLine, String> {
+            Ok(ChatLine { text: text.to_string(), channel, named })
+        };
+        // Plain chat, an emote, and anything else with no number behind the slash.
+        assert_eq!(parse_chat_channel("hello there", 0, 9), said("hello there", 0, false));
+        assert_eq!(parse_chat_channel("/me waves", 0, 9), said("/me waves", 0, false));
+        assert_eq!(parse_chat_channel("/ 5 x", 0, 9), said("/ 5 x", 0, false));
+        assert_eq!(parse_chat_channel("/-", 0, 9), said("/-", 0, false));
+        assert_eq!(parse_chat_channel("/-x", 0, 9), said("/-x", 0, false));
+        assert_eq!(parse_chat_channel("/+5 x", 0, 9), said("/+5 x", 0, false));
+        assert_eq!(parse_chat_channel("", 0, 9), said("", 0, false));
+        assert_eq!(parse_chat_channel("hello", 12, 9), said("hello", 12, false));
+        // A number behind the slash is the channel, with a blank after it or without.
+        assert_eq!(parse_chat_channel("/5 open", 0, 9), said("open", 5, true));
+        assert_eq!(parse_chat_channel("/33foo", 0, 9), said("foo", 33, true));
+        assert_eq!(parse_chat_channel("/5   open the door ", 0, 9), said("open the door ", 5, true));
+        assert_eq!(parse_chat_channel("/5", 0, 9), said("", 5, true));
+        assert_eq!(parse_chat_channel("/-77 open", 0, 9), said("open", -77, true));
+        assert_eq!(parse_chat_channel("/007 x", 0, 9), said("x", 7, true));
+        assert_eq!(parse_chat_channel("/0 hello", 3, 9), said("hello", 0, true));
+        // Both ends of what a channel can be.
+        assert_eq!(parse_chat_channel("/2147483647 x", 0, 9), said("x", i32::MAX as i64, true));
+        assert_eq!(parse_chat_channel("/-2147483648 x", 0, 9), said("x", i32::MIN as i64, true));
+        // Two slashes stand for the channel the last such line named.
+        assert_eq!(parse_chat_channel("//close", 0, 9), said("close", 9, false));
+        assert_eq!(parse_chat_channel("// close", 0, -4), said(" close", -4, false));
+        assert_eq!(parse_chat_channel("//", 0, 9), said("", 9, false));
+        assert_eq!(parse_chat_channel("//5 x", 0, 9), said("5 x", 9, false));
+    }
+
+    #[test]
+    fn a_number_no_channel_can_have_is_refused_and_never_said_elsewhere() {
+        for line in [
+            "/2147483648 secret",
+            "/-2147483649 secret",
+            "/4294967296 secret",
+            "/99999999999999999999 secret",
+            "/-99999999999999999999 secret",
+        ] {
+            let refused = parse_chat_channel(line, 0, 9).unwrap_err();
+            let reason = UiText::decode(&refused).unwrap();
+            assert_eq!(reason.key, "err.chatChannelRange", "{line}");
+            assert_eq!(reason.args, json!({ "min": i32::MIN, "max": i32::MAX }), "{line}");
+        }
+        assert_eq!(
+            crate::uitext::plain(&parse_chat_channel("/2147483648 secret", 0, 9).unwrap_err()),
+            "Chat channel must be between -2147483648 and 2147483647"
+        );
+        // The channel a caller names for a line without a number is held to the same.
+        assert!(parse_chat_channel("hello", i32::MAX as i64 + 1, 9).is_err());
+        assert!(parse_chat_channel("hello", i32::MIN as i64 - 1, 9).is_err());
+        assert!(parse_chat_channel("hello", i32::MAX as i64, 9).is_ok());
+        assert!(parse_chat_channel("hello", i32::MIN as i64, 9).is_ok());
+    }
+
+    #[test]
+    fn two_slashes_repeat_the_channel_last_named() {
+        let last = std::sync::atomic::AtomicI64::new(0);
+        let on = |line: &str| chat_line(line, 0, &last).map(|line| (line.channel, line.text));
+        let heard = |channel: i64, text: &str| Ok((channel, text.to_string()));
+        // Before any line named a channel, that is nearby chat.
+        assert_eq!(on("//hello"), heard(0, "hello"));
+        assert_eq!(on("/5 open"), heard(5, "open"));
+        assert_eq!(on("//close"), heard(5, "close"));
+        // Plain chat in between changes nothing, and neither does a line that is refused.
+        assert_eq!(on("good evening"), heard(0, "good evening"));
+        assert!(on("/99999999999 x").is_err());
+        assert_eq!(on("//again"), heard(5, "again"));
+        assert_eq!(on("/-9 x"), heard(-9, "x"));
+        assert_eq!(on("//y"), heard(-9, "y"));
+        // Naming channel 0 is naming a channel too.
+        assert_eq!(on("/0 z"), heard(0, "z"));
+        assert_eq!(on("//w"), heard(0, "w"));
     }
 
     #[test]

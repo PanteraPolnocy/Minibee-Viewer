@@ -283,6 +283,7 @@
   "err.callProvisionFailed": "Cererea de provizionare a apelului a eșuat",
   "err.cannotBlockYourself": "Nu te poți bloca pe tine",
   "err.cannotOfferToYourself": "Nu îți poți oferi un element ție însuți",
+  "err.chatChannelRange": "Canalul de chat trebuie să fie între {min} și {max}",
   "err.chatSessionCapUnavailable": "Capabilitatea ChatSessionRequest este indisponibilă",
   "err.currencyServiceError": "Eroare a serviciului de monedă: {error}",
   "err.currencyServiceHttp": "Serviciul de monedă HTTP {status}",

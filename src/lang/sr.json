@@ -283,6 +283,7 @@
   "err.callProvisionFailed": "Zahtev za pripremu poziva nije uspeo",
   "err.cannotBlockYourself": "Ne možeš da blokiraš sebe",
   "err.cannotOfferToYourself": "Ne možeš da ponudiš stavku sebi",
+  "err.chatChannelRange": "Kanal ćaskanja mora biti između {min} i {max}",
   "err.chatSessionCapUnavailable": "Mogućnost ChatSessionRequest nije dostupna",
   "err.currencyServiceError": "Greška servisa valute: {error}",
   "err.currencyServiceHttp": "Servis valute HTTP {status}",

@@ -282,6 +282,7 @@
   "err.callProvisionFailed": "Klargøringen af opkaldet mislykkedes",
   "err.cannotBlockYourself": "Du kan ikke blokere dig selv",
   "err.cannotOfferToYourself": "Du kan ikke tilbyde en genstand til dig selv",
+  "err.chatChannelRange": "Chatkanalen skal være mellem {min} og {max}",
   "err.chatSessionCapUnavailable": "ChatSessionRequest-capability er ikke tilgængelig",
   "err.currencyServiceError": "Fejl i valutatjenesten: {error}",
   "err.currencyServiceHttp": "Valutatjeneste HTTP {status}",

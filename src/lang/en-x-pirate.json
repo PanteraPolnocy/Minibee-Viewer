@@ -282,6 +282,7 @@
   "err.callProvisionFailed": "Th' call provisionin' request foundered",
   "err.cannotBlockYourself": "Ye canna bar yourself",
   "err.cannotOfferToYourself": "Ye canna offer an item t' yourself",
+  "err.chatChannelRange": "Gab lane must be between {min} an' {max}",
   "err.chatSessionCapUnavailable": "ChatSessionRequest capability out o' reach",
   "err.currencyServiceError": "Currency service snag: {error}",
   "err.currencyServiceHttp": "Coin service HTTP {status}",

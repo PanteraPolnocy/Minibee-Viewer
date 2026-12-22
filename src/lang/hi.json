@@ -282,6 +282,7 @@
   "err.callProvisionFailed": "कॉल प्रोविज़निंग का अनुरोध विफल रहा",
   "err.cannotBlockYourself": "आप खुद को ब्लॉक नहीं कर सकते",
   "err.cannotOfferToYourself": "आप खुद को आइटम ऑफ़र नहीं कर सकते",
+  "err.chatChannelRange": "चैट चैनल {min} और {max} के बीच होना चाहिए",
   "err.chatSessionCapUnavailable": "ChatSessionRequest कैपेबिलिटी उपलब्ध नहीं",
   "err.currencyServiceError": "करेंसी सेवा की गलती: {error}",
   "err.currencyServiceHttp": "करेंसी सेवा HTTP {status}",

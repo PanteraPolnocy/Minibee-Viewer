@@ -283,6 +283,7 @@
   "err.callProvisionFailed": "Falló la solicitud de preparación de la llamada",
   "err.cannotBlockYourself": "No puedes bloquearte a ti mismo",
   "err.cannotOfferToYourself": "No puedes ofrecerte un elemento a ti mismo",
+  "err.chatChannelRange": "El canal de chat debe estar entre {min} y {max}",
   "err.chatSessionCapUnavailable": "Capacidad ChatSessionRequest no disponible",
   "err.currencyServiceError": "Error del servicio de divisas: {error}",
   "err.currencyServiceHttp": "Servicio de divisas HTTP {status}",

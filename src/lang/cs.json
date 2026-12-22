@@ -284,6 +284,7 @@
   "err.callProvisionFailed": "Požadavek na sestavení hovoru selhal",
   "err.cannotBlockYourself": "Sebe zablokovat nemůžeš",
   "err.cannotOfferToYourself": "Položku sobě nabídnout nemůžeš",
+  "err.chatChannelRange": "Kanál chatu musí být mezi {min} a {max}",
   "err.chatSessionCapUnavailable": "Služba ChatSessionRequest není dostupná",
   "err.currencyServiceError": "Chyba služby měny: {error}",
   "err.currencyServiceHttp": "Služba měny vrátila HTTP {status}",

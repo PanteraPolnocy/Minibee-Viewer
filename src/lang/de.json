@@ -282,6 +282,7 @@
   "err.callProvisionFailed": "Die Anrufbereitstellung ist fehlgeschlagen",
   "err.cannotBlockYourself": "Sie können sich nicht selbst blockieren",
   "err.cannotOfferToYourself": "Sie können sich selbst keinen Gegenstand anbieten",
+  "err.chatChannelRange": "Der Chat-Kanal muss zwischen {min} und {max} liegen",
   "err.chatSessionCapUnavailable": "Capability ChatSessionRequest nicht verfügbar",
   "err.currencyServiceError": "Fehler des Währungsdienstes: {error}",
   "err.currencyServiceHttp": "Währungsdienst HTTP {status}",

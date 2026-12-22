@@ -281,6 +281,7 @@
   "err.callProvisionFailed": "Yêu cầu cấp phát cuộc gọi thất bại",
   "err.cannotBlockYourself": "Bạn không thể chặn chính mình",
   "err.cannotOfferToYourself": "Bạn không thể đề nghị vật phẩm cho chính mình",
+  "err.chatChannelRange": "Kênh trò chuyện phải từ {min} đến {max}",
   "err.chatSessionCapUnavailable": "Không có khả năng ChatSessionRequest",
   "err.currencyServiceError": "Lỗi dịch vụ tiền tệ: {error}",
   "err.currencyServiceHttp": "Dịch vụ tiền tệ HTTP {status}",

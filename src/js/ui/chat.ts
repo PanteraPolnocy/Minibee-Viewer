@@ -1383,7 +1383,16 @@ const BeeChat = (function () {
 
     const volume = (document.getElementById('chat-volume') as HTMLSelectElement).value || 'normal';
 
-    BeeTransport.sendChat(text, { type: volume });
+    // A line the core refuses was not said: its reason is shown, and the
+    // line goes back into the box unless something was typed there since.
+    BeeTransport.sendChat(text, { type: volume }).catch(function (err) {
+      const reason = BeeUtils.errText(err);
+      if (reason) BeeUtils.showToast(reason, 'error');
+      if (!input.value) {
+        input.value = text;
+        resetChatInputHeight();
+      }
+    });
     input.value = '';
     resetChatInputHeight();
     input.focus();
