@@ -137,6 +137,7 @@
   "chat.nearby": "Lähellä",
   "chat.nearbyPeople": "Lähellä olevat ihmiset",
   "chat.noButtons": "Painikkeita ei annettu. Voit ohittaa tämän ikkunan.",
+  "chat.nowKnownAs": "{oldName} on nyt nimeltään {newName}.",
   "chat.object": "Esine",
   "chat.objectOffer": "Esine <strong>{giver}</strong> tarjosi sinulle tavaran <strong>{item}</strong>.",
   "chat.openPage": "Avaa sivu",

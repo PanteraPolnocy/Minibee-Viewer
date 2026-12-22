@@ -137,6 +137,7 @@
   "chat.nearby": "Наблизо",
   "chat.nearbyPeople": "Хора наблизо",
   "chat.noButtons": "Няма подадени бутони. Можеш да игнорираш този диалог.",
+  "chat.nowKnownAs": "{oldName} вече се казва {newName}.",
   "chat.object": "Обект",
   "chat.objectOffer": "Обектът <strong>{giver}</strong> ти предлага <strong>{item}</strong>.",
   "chat.openPage": "Отвори страницата",

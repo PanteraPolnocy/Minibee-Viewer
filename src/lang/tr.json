@@ -137,6 +137,7 @@
   "chat.nearby": "Yakın",
   "chat.nearbyPeople": "Yakındaki kişiler",
   "chat.noButtons": "Düğme verilmedi. Bu diyaloğu yok sayabilirsiniz.",
+  "chat.nowKnownAs": "{oldName} artık {newName} olarak biliniyor.",
   "chat.object": "Nesne",
   "chat.objectOffer": "<strong>{giver}</strong> nesnesi size <strong>{item}</strong> teklif etti.",
   "chat.openPage": "Sayfayı aç",

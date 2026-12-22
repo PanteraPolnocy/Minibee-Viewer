@@ -137,6 +137,7 @@
   "chat.nearby": "بالقرب",
   "chat.nearbyPeople": "الأشخاص القريبون",
   "chat.noButtons": "لم تُوفَّر أزرار. يمكنك تجاهل هذا الحوار.",
+  "chat.nowKnownAs": "أصبح اسم {oldName} الآن {newName}.",
   "chat.object": "كائن",
   "chat.objectOffer": "عرض عليك الكائن <strong>{giver}</strong> العنصر <strong>{item}</strong>.",
   "chat.openPage": "فتح الصفحة",

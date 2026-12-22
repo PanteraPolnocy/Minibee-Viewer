@@ -137,6 +137,7 @@
   "chat.nearby": "בסביבה",
   "chat.nearbyPeople": "אנשים קרובים",
   "chat.noButtons": "לא סופקו כפתורים. אפשר להתעלם מהתיבה הזו.",
+  "chat.nowKnownAs": "השם של {oldName} הוא עכשיו {newName}.",
   "chat.object": "חפץ",
   "chat.objectOffer": "החפץ <strong>{giver}</strong> הציע לך את <strong>{item}</strong>.",
   "chat.openPage": "פתח דף",

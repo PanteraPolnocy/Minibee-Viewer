@@ -137,6 +137,7 @@
   "chat.nearby": "주변",
   "chat.nearbyPeople": "주변 사람",
   "chat.noButtons": "버튼이 없습니다. 이 대화 상자는 무시해도 됩니다.",
+  "chat.nowKnownAs": "{oldName} 님의 새 이름은 {newName}입니다.",
   "chat.object": "오브젝트",
   "chat.objectOffer": "<strong>{giver}</strong> 오브젝트가 <strong>{item}</strong>을(를) 제안했습니다.",
   "chat.openPage": "페이지 열기",

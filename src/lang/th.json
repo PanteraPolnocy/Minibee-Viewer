@@ -137,6 +137,7 @@
   "chat.nearby": "ใกล้เคียง",
   "chat.nearbyPeople": "ผู้คนใกล้เคียง",
   "chat.noButtons": "ไม่มีปุ่มให้กด. คุณเพิกเฉยกล่องโต้ตอบนี้ได้",
+  "chat.nowKnownAs": "{oldName} เปลี่ยนชื่อเป็น {newName} แล้ว",
   "chat.object": "วัตถุ",
   "chat.objectOffer": "วัตถุ <strong>{giver}</strong> ได้เสนอ <strong>{item}</strong> ให้คุณ",
   "chat.openPage": "เปิดหน้า",

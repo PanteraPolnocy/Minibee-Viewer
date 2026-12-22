@@ -137,6 +137,7 @@
   "chat.nearby": "In de buurt",
   "chat.nearbyPeople": "Mensen in de buurt",
   "chat.noButtons": "Er zijn geen knoppen. Je kunt dit dialoogvenster negeren.",
+  "chat.nowKnownAs": "{oldName} heet nu {newName}.",
   "chat.object": "Object",
   "chat.objectOffer": "Het object <strong>{giver}</strong> heeft je <strong>{item}</strong> aangeboden.",
   "chat.openPage": "Pagina openen",

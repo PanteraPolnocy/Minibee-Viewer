@@ -137,6 +137,7 @@
   "chat.nearby": "Κοντά",
   "chat.nearbyPeople": "Κοντινά άτομα",
   "chat.noButtons": "Δεν δόθηκαν κουμπιά. Μπορείς να αγνοήσεις αυτό το παράθυρο.",
+  "chat.nowKnownAs": "{oldName} λέγεται πλέον {newName}.",
   "chat.object": "Αντικείμενο",
   "chat.objectOffer": "Το αντικείμενο <strong>{giver}</strong> σου πρόσφερε το <strong>{item}</strong>.",
   "chat.openPage": "Άνοιγμα σελίδας",

@@ -137,6 +137,7 @@
   "chat.nearby": "Nähe",
   "chat.nearbyPeople": "Personen in der Nähe",
   "chat.noButtons": "Es wurden keine Schaltflächen angegeben. Sie können diesen Dialog ignorieren.",
+  "chat.nowKnownAs": "{oldName} heißt jetzt {newName}.",
   "chat.object": "Objekt",
   "chat.objectOffer": "Das Objekt <strong>{giver}</strong> hat Ihnen <strong>{item}</strong> angeboten.",
   "chat.openPage": "Seite öffnen",

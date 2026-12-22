@@ -137,6 +137,7 @@
   "chat.nearby": "Nearby",
   "chat.nearbyPeople": "Nearby crew",
   "chat.noButtons": "No buttons were provided. Ye can ignore this dialog.",
+  "chat.nowKnownAs": "{oldName} be now sailin' under th' name {newName}.",
   "chat.object": "Crate",
   "chat.objectOffer": "Th' crate <strong>{giver}</strong> has offered ye <strong>{item}</strong>.",
   "chat.openPage": "Unlatch page",

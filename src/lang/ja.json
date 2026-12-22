@@ -137,6 +137,7 @@
   "chat.nearby": "近く",
   "chat.nearbyPeople": "近くの人",
   "chat.noButtons": "ボタンは用意されていません。このダイアログは無視できます。",
+  "chat.nowKnownAs": "{oldName}さんの名前が{newName}に変わりました。",
   "chat.object": "オブジェクト",
   "chat.objectOffer": "オブジェクト<strong>{giver}</strong>が<strong>{item}</strong>を渡そうとしています。",
   "chat.openPage": "ページを開く",

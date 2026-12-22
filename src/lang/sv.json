@@ -137,6 +137,7 @@
   "chat.nearby": "I närheten",
   "chat.nearbyPeople": "Personer i närheten",
   "chat.noButtons": "Inga knappar skickades med. Du kan ignorera den här dialogen.",
+  "chat.nowKnownAs": "{oldName} heter nu {newName}.",
   "chat.object": "Objekt",
   "chat.objectOffer": "Objektet <strong>{giver}</strong> har erbjudit dig <strong>{item}</strong>.",
   "chat.openPage": "Öppna sida",

@@ -137,6 +137,7 @@
   "chat.nearby": "কাছে",
   "chat.nearbyPeople": "কাছের মানুষ",
   "chat.noButtons": "কোনো বোতাম দেওয়া হয়নি. এই ডায়ালগ উপেক্ষা করতে পারেন.",
+  "chat.nowKnownAs": "{oldName} এখন {newName} নামে পরিচিত.",
   "chat.object": "অবজেক্ট",
   "chat.objectOffer": "অবজেক্ট <strong>{giver}</strong> আপনাকে <strong>{item}</strong> দিয়েছে.",
   "chat.openPage": "পাতা খুলুন",

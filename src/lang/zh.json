@@ -137,6 +137,7 @@
   "chat.nearby": "附近",
   "chat.nearbyPeople": "附近的人",
   "chat.noButtons": "沒有提供按鈕。你可以忽略這個對話。",
+  "chat.nowKnownAs": "{oldName}已改名為{newName}。",
   "chat.object": "物件",
   "chat.objectOffer": "物件<strong>{giver}</strong>要給你<strong>{item}</strong>。",
   "chat.openPage": "開啟頁面",

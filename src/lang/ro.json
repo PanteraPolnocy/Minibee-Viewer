@@ -137,6 +137,7 @@
   "chat.nearby": "În apropiere",
   "chat.nearbyPeople": "Persoane din apropiere",
   "chat.noButtons": "Nu s-au dat butoane. Poți ignora acest dialog.",
+  "chat.nowKnownAs": "{oldName} se numește acum {newName}.",
   "chat.object": "Obiect",
   "chat.objectOffer": "Obiectul <strong>{giver}</strong> ți-a oferit <strong>{item}</strong>.",
   "chat.openPage": "Deschide pagina",

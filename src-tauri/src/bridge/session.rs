@@ -1342,6 +1342,23 @@ fn system_line(line: UiText) -> Action {
     action
 }
 
+/// A resident goes by another display name: "Ruthie (ruth.resident) is now
+/// known as Ruth the Second." The account name stands beside the old name
+/// unless it is one of the two names anyway. No line when the old name is
+/// not known, or the two read the same.
+fn now_known_as_line(old: &str, user: &str, new: &str) -> Option<Action> {
+    let (old, user, new) = (old.trim(), user.trim(), new.trim());
+    if old.is_empty() || new.is_empty() || old == new {
+        return None;
+    }
+    let old_name = if user.is_empty() || user.eq_ignore_ascii_case(old) || user.eq_ignore_ascii_case(new) {
+        old.to_string()
+    } else {
+        format!("{old} ({user})")
+    };
+    Some(system_line(UiText::new("chat.nowKnownAs", json!({ "oldName": old_name, "newName": new }))))
+}
+
 /// The name an object gets when the sim sends none.
 fn object_default_name() -> UiText {
     UiText::new("events.objectDefaultName", json!({}))
@@ -4869,7 +4886,8 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
 
         // A resident took another display name (or went back to none). The
         // body carries the record a name lookup returns, so the name shown
-        // changes at once instead of staying as cached until the next lookup.
+        // changes at once instead of staying as cached until the next lookup,
+        // and nearby chat says who now goes by what.
         "DisplayNameUpdate" => {
             if let Some(agent) = body.get("agent") {
                 let id = [body.get("agent_id"), agent.get("id")]
@@ -4881,6 +4899,12 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
                     .unwrap_or("")
                     .to_string();
                 let (display, user, label) = crate::bridge::caps::name_parts(agent);
+                // The name they went by until now: the grid's word for it,
+                // else the one shown here so far.
+                let old = Some(str_field(body, &["old_display_name"]))
+                    .filter(|sent| !sent.trim().is_empty())
+                    .or_else(|| state.cached_name(&id).map(str::to_string))
+                    .unwrap_or_default();
                 if !id.is_empty() && !same_uuid(&id, ZERO) && state.set_name(&id, &label) {
                     actions.push(Action::emit(
                         "names-updated",
@@ -4888,6 +4912,11 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
                     ));
                     // A radar report held for this name goes out now.
                     actions.extend(state.radar_lines_for_resolved_names(radar_alerts()));
+                    // Somebody blocked is not announced: the new name is
+                    // their own words as much as their chat is.
+                    if !state.is_muted_text(&id) {
+                        actions.extend(now_known_as_line(&old, &user, &label));
+                    }
                 }
             }
         }
@@ -7973,6 +8002,106 @@ mod tests {
         assert_eq!(lines[0]["fromName"], "Bob");
         assert_eq!(lines[0]["timestamp"], 2000, "dated with the arrival");
         assert!(st.radar_pending.is_empty());
+        assert!(now_known_as_lines(&a).is_empty(), "a name heard for the first time replaces none");
+    }
+
+    fn now_known_as_lines(actions: &[Action]) -> Vec<&Value> {
+        actions
+            .iter()
+            .filter_map(|a| match a {
+                Action::Emit { event, payload } if event == "chat" && payload["textKey"] == "chat.nowKnownAs" => Some(payload),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn eq_display_name_update_is_told_in_nearby_chat() {
+        const RUTH: &str = "33333333-3333-3333-3333-333333333333";
+        let mut st = me_state();
+        st.set_name(RUTH, "Ruthie");
+        let body = json!({
+            "agent_id": RUTH,
+            "old_display_name": "Ruthie",
+            "agent": {
+                "id": RUTH, "username": "ruth.resident", "display_name": "Ruth the Second",
+                "is_display_name_default": false, "legacy_first_name": "Ruth", "legacy_last_name": "Resident",
+            },
+        });
+        let a = route_eq(&mut st, "DisplayNameUpdate", &body);
+        let lines = now_known_as_lines(&a);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0]["text"], "Ruthie (ruth.resident) is now known as Ruth the Second.");
+        assert_eq!(lines[0]["textArgs"], json!({ "oldName": "Ruthie (ruth.resident)", "newName": "Ruth the Second" }));
+        assert_eq!(lines[0]["source"], "system", "a system line: kept out of the logs and the unread count");
+        assert!(lines[0].get("kind").is_none());
+        // The interface learns the new name before it reads the line.
+        let at = |event: &str| {
+            a.iter().position(|x| matches!(x, Action::Emit { event: e, .. } if e == event)).expect(event)
+        };
+        assert!(at("names-updated") < at("chat"));
+
+        // The event queue repeats what was not acknowledged: told once.
+        assert!(now_known_as_lines(&route_eq(&mut st, "DisplayNameUpdate", &body)).is_empty());
+
+        // Back to no display name, and the grid sent no old one: the name
+        // shown so far serves, and the account name is not said twice.
+        let reset = json!({
+            "agent_id": RUTH,
+            "agent": { "id": RUTH, "username": "ruth.resident", "display_name": "ruth.resident", "is_display_name_default": true },
+        });
+        let a = route_eq(&mut st, "DisplayNameUpdate", &reset);
+        let lines = now_known_as_lines(&a);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0]["text"], "Ruth the Second is now known as ruth.resident.");
+    }
+
+    #[test]
+    fn eq_display_name_update_stays_out_of_chat_without_a_change_to_tell() {
+        const RUTH: &str = "33333333-3333-3333-3333-333333333333";
+        let record = json!({ "id": RUTH, "username": "ruth.resident", "display_name": "Ruth the Second", "is_display_name_default": false });
+
+        // Nobody here knew another name, and the grid named none.
+        let mut st = me_state();
+        let a = route_eq(&mut st, "DisplayNameUpdate", &json!({ "agent_id": RUTH, "old_display_name": "  ", "agent": record }));
+        assert!(emit_of(&a, "names-updated").is_some(), "the name itself is still news");
+        assert!(now_known_as_lines(&a).is_empty());
+
+        // The old name the grid sends is the new one.
+        let mut st = me_state();
+        st.set_name(RUTH, "ruth.resident");
+        let a = route_eq(&mut st, "DisplayNameUpdate", &json!({ "agent_id": RUTH, "old_display_name": "Ruth the Second", "agent": record }));
+        assert!(emit_of(&a, "names-updated").is_some());
+        assert!(now_known_as_lines(&a).is_empty());
+
+        // Somebody blocked: the name changes in the lists, chat stays quiet.
+        let mut st = me_state();
+        st.set_name(RUTH, "Ruthie");
+        st.muted.insert(RUTH.into(), 0);
+        let a = route_eq(&mut st, "DisplayNameUpdate", &json!({ "agent_id": RUTH, "old_display_name": "Ruthie", "agent": record }));
+        assert!(emit_of(&a, "names-updated").is_some());
+        assert!(now_known_as_lines(&a).is_empty());
+        assert!(emit_of(&a, "chat").is_none());
+    }
+
+    #[test]
+    fn now_known_as_line_names_the_account_only_where_it_adds_something() {
+        let text = |old: &str, user: &str, new: &str| {
+            now_known_as_line(old, user, new).and_then(|a| match a {
+                Action::Emit { payload, .. } => payload["text"].as_str().map(str::to_string),
+                _ => None,
+            })
+        };
+        assert_eq!(text("Ruthie", "ruth.resident", "Ruth II").as_deref(), Some("Ruthie (ruth.resident) is now known as Ruth II."));
+        assert_eq!(text("Ruth.Resident", "ruth.resident", "Ruthie").as_deref(), Some("Ruth.Resident is now known as Ruthie."));
+        assert_eq!(text("Ruthie", "ruth.resident", "ruth.resident").as_deref(), Some("Ruthie is now known as ruth.resident."));
+        assert_eq!(text("Ruthie", "", "Ruth II").as_deref(), Some("Ruthie is now known as Ruth II."));
+        assert_eq!(text(" Ruthie ", " ", " Ruth II ").as_deref(), Some("Ruthie is now known as Ruth II."));
+        // A change of case alone is a change.
+        assert_eq!(text("ruthie", "ruth.resident", "Ruthie").as_deref(), Some("ruthie (ruth.resident) is now known as Ruthie."));
+        for (old, new) in [("", "Ruth II"), ("  ", "Ruth II"), ("Ruthie", ""), ("Ruthie", "Ruthie"), ("Ruthie", " Ruthie ")] {
+            assert!(text(old, "ruth.resident", new).is_none(), "no line for {old:?} -> {new:?}");
+        }
     }
 
     #[test]

@@ -137,6 +137,7 @@
   "chat.nearby": "Közeli",
   "chat.nearbyPeople": "Közeli emberek",
   "chat.noButtons": "Nem kaptál gombokat. Ezt a párbeszédet mellőzheted.",
+  "chat.nowKnownAs": "{oldName} új neve: {newName}.",
   "chat.object": "Tárgy",
   "chat.objectOffer": "A tárgy (<strong>{giver}</strong>) felajánlotta neked: <strong>{item}</strong>.",
   "chat.openPage": "Oldal megnyitása",

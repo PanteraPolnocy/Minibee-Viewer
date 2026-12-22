@@ -137,6 +137,7 @@
   "chat.nearby": "आस-पास",
   "chat.nearbyPeople": "आस-पास के लोग",
   "chat.noButtons": "कोई बटन नहीं दिया गया. आप इस डायलॉग को अनदेखा कर सकते हैं.",
+  "chat.nowKnownAs": "{oldName} का नाम अब {newName} है.",
   "chat.object": "ऑब्जेक्ट",
   "chat.objectOffer": "ऑब्जेक्ट <strong>{giver}</strong> ने आपको <strong>{item}</strong> ऑफ़र किया है.",
   "chat.openPage": "पेज खोलें",

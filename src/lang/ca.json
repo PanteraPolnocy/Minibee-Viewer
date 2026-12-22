@@ -137,6 +137,7 @@
   "chat.nearby": "A prop",
   "chat.nearbyPeople": "Persones properes",
   "chat.noButtons": "No s'ha proporcionat cap botó. Pots ignorar aquest diàleg.",
+  "chat.nowKnownAs": "{oldName} ara es diu {newName}.",
   "chat.object": "Objecte",
   "chat.objectOffer": "L'objecte <strong>{giver}</strong> t'ha ofert <strong>{item}</strong>.",
   "chat.openPage": "Obre la pàgina",

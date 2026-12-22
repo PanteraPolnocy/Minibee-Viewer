@@ -137,6 +137,7 @@
   "chat.nearby": "Sekitar",
   "chat.nearbyPeople": "Orang di sekitar",
   "chat.noButtons": "Tidak ada tombol yang disediakan. Anda dapat mengabaikan dialog ini.",
+  "chat.nowKnownAs": "{oldName} sekarang dikenal sebagai {newName}.",
   "chat.object": "Objek",
   "chat.objectOffer": "Objek <strong>{giver}</strong> menawarkan <strong>{item}</strong> kepada Anda.",
   "chat.openPage": "Buka halaman",

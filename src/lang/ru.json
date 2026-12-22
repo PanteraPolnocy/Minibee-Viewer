@@ -137,6 +137,7 @@
   "chat.nearby": "Рядом",
   "chat.nearbyPeople": "Люди рядом",
   "chat.noButtons": "Кнопки не переданы. Этот диалог можно проигнорировать.",
+  "chat.nowKnownAs": "{oldName} теперь носит имя {newName}.",
   "chat.object": "Объект",
   "chat.objectOffer": "Объект <strong>{giver}</strong> предлагает вам <strong>{item}</strong>.",
   "chat.openPage": "Открыть страницу",

@@ -137,6 +137,7 @@
   "chat.nearby": "Xung quanh",
   "chat.nearbyPeople": "Người xung quanh",
   "chat.noButtons": "Không có nút nào. Bạn có thể bỏ qua hộp thoại này.",
+  "chat.nowKnownAs": "{oldName} giờ có tên là {newName}.",
   "chat.object": "Vật thể",
   "chat.objectOffer": "Vật thể <strong>{giver}</strong> đã đề nghị gửi bạn <strong>{item}</strong>.",
   "chat.openPage": "Mở trang",

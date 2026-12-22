@@ -137,6 +137,7 @@
   "chat.nearby": "Poblíž",
   "chat.nearbyPeople": "Lidé poblíž",
   "chat.noButtons": "Žádná tlačítka nepřišla. Tuhle hlášku můžeš ignorovat.",
+  "chat.nowKnownAs": "{oldName} se teď jmenuje {newName}.",
   "chat.object": "Objekt",
   "chat.objectOffer": "Objekt <strong>{giver}</strong> ti nabízí <strong>{item}</strong>.",
   "chat.openPage": "Otevřít stránku",

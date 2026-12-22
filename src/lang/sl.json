@@ -137,6 +137,7 @@
   "chat.nearby": "V bližini",
   "chat.nearbyPeople": "Ljudje v bližini",
   "chat.noButtons": "Ni gumbov. To okno lahko prezreš.",
+  "chat.nowKnownAs": "{oldName} se zdaj imenuje {newName}.",
   "chat.object": "Objekt",
   "chat.objectOffer": "Objekt <strong>{giver}</strong> ti ponuja <strong>{item}</strong>.",
   "chat.openPage": "Odpri stran",

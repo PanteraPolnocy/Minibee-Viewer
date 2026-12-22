@@ -137,6 +137,7 @@
   "chat.nearby": "Próximos",
   "chat.nearbyPeople": "Pessoas próximas",
   "chat.noButtons": "Nenhum botão foi fornecido. Você pode ignorar este diálogo.",
+  "chat.nowKnownAs": "{oldName} agora se chama {newName}.",
   "chat.object": "Objeto",
   "chat.objectOffer": "O objeto <strong>{giver}</strong> ofereceu <strong>{item}</strong> a você.",
   "chat.openPage": "Abrir página",
