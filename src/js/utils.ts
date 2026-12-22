@@ -155,9 +155,37 @@ const BeeUtils = (function () {
     ].join('-');
   }
 
+  // A modal dialog is painted over everything that is not inside it, and
+  // what lies outside it is out of a screen reader's reach as well. So a
+  // toast shown while one is open goes inside the dialog on top, and the
+  // toasts come back out when that dialog closes.
+  let toastHome = null;
+
+  // The dialog on top, if toasts can be shown inside it. Its backdrop covers
+  // the window, so it is what the corner of the window lands on. A dialog
+  // moved into place with a transform holds what is fixed inside it to its
+  // own box, where toasts would lie over its buttons: under such a one they
+  // stay on the page, dimmed by the backdrop but out of the way.
+  function dialogForToasts() {
+    const hit = document.elementFromPoint(0, 0);
+    const dialog = hit ? hit.closest('dialog[open]') : null;
+    return dialog && getComputedStyle(dialog).transform === 'none' ? dialog : null;
+  }
+
+  function seatToasts(container) {
+    if (!toastHome) toastHome = container.parentNode;
+    const seat = dialogForToasts() || toastHome;
+    if (container.parentNode === seat) return;
+    seat.appendChild(container);
+    if (seat !== toastHome) {
+      seat.addEventListener('close', function () { seatToasts(container); }, { once: true });
+    }
+  }
+
   function showToast(message: string, type?: string, duration?: number) {
     const container = document.getElementById('toast-container');
     if (!container) return;
+    seatToasts(container);
     const el = document.createElement('div');
     el.className = 'toast' + (type ? ' toast--' + type : '');
     el.textContent = message;
@@ -330,6 +358,10 @@ const BeeUtils = (function () {
     if (!dialog) return;
     try { if (dialog.open) dialog.close(); } catch (_e) { /* safe to ignore */ }
     if (dialog.open) dialog.open = false;
+    // Toasts shown inside it stay on screen: they move on at once, without
+    // waiting for the dialog to say that it has closed.
+    const toasts = document.getElementById('toast-container');
+    if (toasts) seatToasts(toasts);
     if (document.activeElement && dialog.contains(document.activeElement)) {
       try { (document.activeElement as HTMLElement).blur(); } catch (_e) { /* safe to ignore */ }
     }

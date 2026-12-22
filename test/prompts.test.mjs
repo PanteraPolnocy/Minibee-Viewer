@@ -14,6 +14,8 @@ import { loadBeeModule } from './load-module.mjs';
 function makeDocument() {
   const nodes = new Map();
   const doc = { focusedId: '' };
+  // Nothing here is laid out: no point of the window lands on anything.
+  doc.elementFromPoint = () => null;
   doc.getElementById = (id) => {
     if (!nodes.has(id)) {
       const listeners = {};
