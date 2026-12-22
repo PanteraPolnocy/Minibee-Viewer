@@ -4867,6 +4867,31 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
             }
         }
 
+        // A resident took another display name (or went back to none). The
+        // body carries the record a name lookup returns, so the name shown
+        // changes at once instead of staying as cached until the next lookup.
+        "DisplayNameUpdate" => {
+            if let Some(agent) = body.get("agent") {
+                let id = [body.get("agent_id"), agent.get("id")]
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str())
+                    .map(str::trim)
+                    .find(|s| !s.is_empty())
+                    .unwrap_or("")
+                    .to_string();
+                let (display, user, label) = crate::bridge::caps::name_parts(agent);
+                if !id.is_empty() && !same_uuid(&id, ZERO) && state.set_name(&id, &label) {
+                    actions.push(Action::emit(
+                        "names-updated",
+                        json!({ "names": [{ "id": id, "name": label, "displayName": display, "userName": user }] }),
+                    ));
+                    // A radar report held for this name goes out now.
+                    actions.extend(state.radar_lines_for_resolved_names(radar_alerts()));
+                }
+            }
+        }
+
         // Parcel data arrives here (flavor=llsd), not as a UDP block.
         "ParcelProperties" => {
             if let Some(action) = parcel_from_eq(state, body) {
@@ -7867,6 +7892,87 @@ mod tests {
         assert!(emit_of(&a, "teleport-finish").is_some());
         assert!(st.objects.is_empty(), "the old region's objects are gone");
         assert!(st.neighbour_sims.is_empty(), "and so are its neighbours");
+    }
+
+    #[test]
+    fn eq_display_name_update_replaces_the_cached_name() {
+        const RUTH: &str = "33333333-3333-3333-3333-333333333333";
+        let mut st = me_state();
+        st.set_name(RUTH, "Ruthie");
+        let body = json!({
+            "agent_id": RUTH,
+            "old_display_name": "Ruthie",
+            "agent": {
+                "id": RUTH, "username": "ruth.resident", "display_name": "Ruth the Second",
+                "is_display_name_default": false, "legacy_first_name": "Ruth", "legacy_last_name": "Resident",
+            },
+        });
+        let a = route_eq(&mut st, "DisplayNameUpdate", &body);
+        let names = emit_of(&a, "names-updated").expect("the interface hears about the new name");
+        assert_eq!(names["names"][0]["id"], RUTH);
+        assert_eq!(names["names"][0]["name"], "Ruth the Second");
+        assert_eq!(names["names"][0]["displayName"], "Ruth the Second");
+        assert_eq!(names["names"][0]["userName"], "ruth.resident");
+        assert_eq!(st.cached_name(RUTH), Some("Ruth the Second"));
+
+        // Back to no display name: the account name is what is shown again.
+        let reset = json!({
+            "agent_id": RUTH,
+            "agent": {
+                "id": RUTH, "username": "ruth.resident", "display_name": "ruth.resident",
+                "is_display_name_default": true, "legacy_first_name": "Ruth", "legacy_last_name": "Resident",
+            },
+        });
+        let a = route_eq(&mut st, "DisplayNameUpdate", &reset);
+        let names = emit_of(&a, "names-updated").expect("a reset is a change too");
+        assert_eq!(names["names"][0]["name"], "ruth.resident");
+        assert_eq!(names["names"][0]["displayName"], "");
+        assert_eq!(st.cached_name(RUTH), Some("ruth.resident"));
+
+        // The same news twice is news once.
+        assert!(emit_of(&route_eq(&mut st, "DisplayNameUpdate", &reset), "names-updated").is_none());
+    }
+
+    #[test]
+    fn eq_display_name_update_without_a_usable_record_changes_nothing() {
+        const RUTH: &str = "33333333-3333-3333-3333-333333333333";
+        let mut st = me_state();
+        st.set_name(RUTH, "Ruthie");
+        for body in [
+            json!({ "agent_id": RUTH }),
+            json!({ "agent_id": RUTH, "agent": "Ruth" }),
+            json!({ "agent_id": RUTH, "agent": {} }),
+            json!({ "agent": { "username": "ruth.resident", "display_name": "Nobody" } }),
+            json!({ "agent_id": "00000000-0000-0000-0000-000000000000", "agent": { "username": "x.resident" } }),
+            Value::Null,
+        ] {
+            assert!(route_eq(&mut st, "DisplayNameUpdate", &body).is_empty(), "nothing for {body}");
+        }
+        assert_eq!(st.cached_name(RUTH), Some("Ruthie"));
+    }
+
+    #[test]
+    fn eq_display_name_update_frees_a_radar_line_held_for_the_name() {
+        const BOB: &str = "bbbbbbbb-0000-0000-0000-000000000002";
+        let mut st = SessionState { agent_id: "me".into(), now_ms: 1000, ..Default::default() };
+        route(&mut st, &coarse_sweep(&[])); // the first sweep only records
+        st.now_ms = 2000;
+        assert!(radar_lines(&route(&mut st, &coarse_sweep(&[(BOB, 148, 128)]))).is_empty(), "no name, no line yet");
+        assert_eq!(st.radar_pending.len(), 1);
+        // No usable agent_id beside the record: the record's own id serves.
+        st.now_ms = 2500;
+        let body = json!({
+            "agent_id": Value::Null,
+            "agent": { "id": BOB, "username": "bob.builder", "display_name": "Bob", "is_display_name_default": false },
+        });
+        let a = route_eq(&mut st, "DisplayNameUpdate", &body);
+        assert_eq!(emit_of(&a, "names-updated").expect("the name is news")["names"][0]["id"], BOB);
+        let lines = radar_lines(&a);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0]["fromId"], BOB);
+        assert_eq!(lines[0]["fromName"], "Bob");
+        assert_eq!(lines[0]["timestamp"], 2000, "dated with the arrival");
+        assert!(st.radar_pending.is_empty());
     }
 
     #[test]

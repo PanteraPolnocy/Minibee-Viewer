@@ -55,7 +55,7 @@ fn is_display_name_default(row: &Value) -> bool {
 /// one), `username` is the login/legacy name, and `label` is the single string
 /// we'd rather show (display if set, else username). The UI pairs display and
 /// username to render "Display Name (username)"; the session name cache uses `label`.
-fn name_parts(row: &Value) -> (String, String, String) {
+pub(crate) fn name_parts(row: &Value) -> (String, String, String) {
     let first = {
         let f = field(row, "legacy_first_name");
         if f.is_empty() { field(row, "legacyFirstName") } else { f }
