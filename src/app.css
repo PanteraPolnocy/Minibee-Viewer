@@ -166,10 +166,6 @@ html.remote-nav [data-remote-adjust]:focus {
   width: 100%;
 }
 
-.login-shell--center {
-  justify-content: center;
-}
-
 .login-shell__content {
   position: relative;
   z-index: 1;
@@ -436,12 +432,6 @@ html.remote-nav [data-remote-adjust]:focus {
   white-space: pre-wrap;
 }
 
-#ca-bundle-prompt .login-challenge__body {
-  padding: 20px;
-  max-height: 70vh;
-  white-space: normal;
-}
-
 .login-challenge__text {
   margin: 0;
   white-space: normal;
@@ -457,24 +447,6 @@ html.remote-nav [data-remote-adjust]:focus {
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-.ca-bundle-steps {
-  margin: 12px 0;
-  padding-left: 20px;
-  font-size: 0.88rem;
-  line-height: 1.5;
-  color: var(--text-muted);
-}
-
-.ca-bundle-steps code {
-  font-family: var(--mono);
-  font-size: 0.82rem;
-  color: var(--text);
-}
-
-.ca-bundle-steps a {
-  color: var(--accent);
 }
 
 .teleport-prompt {
@@ -836,12 +808,6 @@ html[dir="rtl"] input.switch--sm:checked::before { transform: translateX(-16px);
   min-width: 0;
 }
 
-.top-bar__meta {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
 .top-bar__name {
   font-weight: 600;
   font-size: 0.9rem;
@@ -988,16 +954,6 @@ button.bee-menu__value--action:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
-}
-
-.top-bar__active-group {
-  display: block;
-  font-size: 0.72rem;
-  color: var(--accent);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 220px;
 }
 
 .top-bar__region {
@@ -3242,8 +3198,6 @@ button.bee-menu__value--action:disabled {
   display: none !important;
 }
 
-.nav-badge--alert { background: var(--warning); color: #000; }
-
 /* Mirrors the loud pill across the icon; anchored by its right edge so the
    two never meet however wide either grows ("99+"). Its colours are set with
    the other quiet pills. */
@@ -3265,10 +3219,6 @@ button.bee-menu__value--action:disabled {
 
 .nav-dot[hidden] {
   display: none !important;
-}
-
-.nav-dot--alert {
-  background: var(--warning);
 }
 
 .side-nav .nav-dot {
@@ -4468,20 +4418,6 @@ html.remote-nav .settings-control--toggle:focus-within {
   max-width: 360px;
 }
 
-.login-challenge__note {
-  margin: 0 0 12px;
-  font-size: 0.82rem;
-  color: var(--text-muted);
-  line-height: 1.45;
-}
-
-.login-challenge__note {
-  /* Same breathing room below as we leave above the Copy-all button. */
-  margin: 6px 0 22px;
-  font-style: italic;
-  color: var(--text-muted);
-}
-
 .about-meta {
   margin: 0;
   display: grid;
@@ -4617,23 +4553,6 @@ html.remote-nav .settings-control--toggle:focus-within {
   margin: -2px 0 8px;
   font-size: 0.78rem;
   color: var(--text-muted, #9aa0a6);
-}
-
-/* Debug tab - the compact "Record diagnostics" toggle */
-.log-record-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  margin-right: 8px;
-  font-size: 0.8rem;
-  color: var(--text-muted, #9aa0a6);
-  cursor: pointer;
-  user-select: none;
-}
-
-.log-record-toggle input {
-  cursor: pointer;
 }
 
 /* World map */
@@ -6389,15 +6308,6 @@ button.profile-uuid--menu:focus-visible {
   font-size: 0.82rem;
 }
 
-.profile-notes {
-  white-space: pre-wrap;
-  font-size: 0.88rem;
-  line-height: 1.45;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-  max-height: min(40vh, 360px);
-}
-
 .profile-subtitle__emphasis {
   font-weight: 700;
   color: var(--text);
@@ -6426,12 +6336,6 @@ button.profile-uuid--menu:focus-visible {
 
 /* A profile URL that is not a web address: shown, not linked. */
 .profile-field__value { word-break: break-all; }
-
-.profile-field--uuid .profile-uuid {
-  font-size: 0.78rem;
-  word-break: break-all;
-  color: var(--text-muted);
-}
 
 .profile-section__title {
   margin: 0 0 8px;

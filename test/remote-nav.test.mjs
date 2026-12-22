@@ -378,7 +378,7 @@ const NATIVE = [
   // A read-only field that opens a profile: focusable, clicked by Select.
   '.land-field--profile',
   // Labels around a real checkbox, which is what takes the focus.
-  '.toggle', '.conference-picker__row', '.log-record-toggle', '.log-record-toggle input',
+  '.toggle', '.conference-picker__row',
   // Every checkbox is drawn by the stylesheet, as a box or as a switch, and
   // a settings row is the label of its switch.
   'input[type="checkbox"]', '.settings-control--toggle',
