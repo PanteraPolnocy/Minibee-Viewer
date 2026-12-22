@@ -4797,14 +4797,19 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
                         // There are two wire forms: a map { transition, info:{...} }, or
                         // the legacy bare string "ENTER"/"LEAVE".
                         let (transition, agent_info) = match entry {
-                            Value::String(s) => (s.as_str(), None),
-                            _ => (
-                                entry.get("transition").and_then(|v| v.as_str()).unwrap_or("ENTER"),
-                                entry.get("info"),
-                            ),
+                            Value::String(s) => (Some(s.as_str()), None),
+                            _ => (entry.get("transition").and_then(|v| v.as_str()), entry.get("info")),
                         };
-                        if transition == "LEAVE" {
+                        if transition == Some("LEAVE") {
                             roster.participants.remove(aid);
+                            continue;
+                        }
+                        // Only ENTER brings someone in. An entry without it
+                        // says something about a member - that a moderator
+                        // muted them, say - and about nobody else: taken as an
+                        // arrival it left people in the list who had gone, or
+                        // had never come.
+                        if transition != Some("ENTER") && !roster.participants.contains_key(aid) {
                             continue;
                         }
                         // A delta is per-field: only the changed keys are sent, so MERGE -
@@ -8758,6 +8763,56 @@ mod tests {
         assert_eq!(e["moderator"], true, "self moderator must persist");
         let other = e["participants"].as_array().unwrap().iter().find(|p| p["id"] == OTHER).unwrap();
         assert_eq!(other["muted"], true);
+    }
+
+    #[test]
+    fn a_word_about_someone_not_in_the_chat_adds_nobody() {
+        let mut st = me_state();
+        let sid = "ffffffff-0000-0000-0000-000000000002";
+        let gone = "cccccccc-0000-0000-0000-000000000003";
+        let stranger = "dddddddd-0000-0000-0000-000000000004";
+        let ids = |actions: &[Action]| -> Vec<String> {
+            let mut ids: Vec<String> = emit_of(actions, "im-roster").expect("roster")["participants"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| p["id"].as_str().unwrap().to_string())
+                .collect();
+            ids.sort();
+            ids
+        };
+        let mut both = vec![ME.to_string(), OTHER.to_string()];
+        both.sort();
+        route_eq(&mut st, "ChatterBoxSessionAgentListUpdates", &json!({
+            "session_id": sid,
+            "agent_updates": {
+                ME: { "transition": "ENTER", "info": {} },
+                OTHER: { "transition": "ENTER", "info": {} },
+                gone: { "transition": "ENTER", "info": {} },
+            }
+        }));
+        route_eq(&mut st, "ChatterBoxSessionAgentListUpdates", &json!({
+            "session_id": sid, "agent_updates": { gone: { "transition": "LEAVE" } }
+        }));
+        // A moderator's mute landing after its target left, a transition
+        // nobody knows, and a word about someone who never came: nobody joins.
+        let r = route_eq(&mut st, "ChatterBoxSessionAgentListUpdates", &json!({
+            "session_id": sid,
+            "agent_updates": {
+                gone: { "info": { "mutes": { "text": true } } },
+                stranger: { "transition": "PEEK", "info": { "is_moderator": true } },
+            }
+        }));
+        assert_eq!(ids(&r), both);
+        // ENTER brings one in, in the map form and as the bare word.
+        let r = route_eq(&mut st, "ChatterBoxSessionAgentListUpdates", &json!({
+            "session_id": sid, "updates": { gone: "ENTER" }
+        }));
+        assert_eq!(ids(&r).len(), 3);
+        let r = route_eq(&mut st, "ChatterBoxSessionAgentListUpdates", &json!({
+            "session_id": sid, "agent_updates": { stranger: { "transition": "ENTER", "info": {} } }
+        }));
+        assert_eq!(ids(&r).len(), 4);
     }
 
     #[test]
