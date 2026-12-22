@@ -57,6 +57,19 @@ fn no_parcel_data() -> String {
     ui_err("err.noParcelData", json!({}))
 }
 
+/// A parcel command acts on the parcel the avatar stands on and on no other.
+/// An id the form took somewhere else stops here: a parcel walked off since,
+/// one of the region just left, and any id at all while no parcel is known -
+/// between a teleport and the first word about the place arrived at, a guess
+/// would write onto whichever parcel has that number there.
+fn parcel_is_stood_on(stood_on: Option<i64>, local_id: i64) -> Result<(), String> {
+    if local_id > 0 && stood_on == Some(local_id) {
+        Ok(())
+    } else {
+        Err(land_data_stale())
+    }
+}
+
 fn gs(v: &Value, key: &str) -> String {
     match v.get(key) {
         Some(Value::String(s)) => s.clone(),
@@ -2456,10 +2469,7 @@ pub async fn sl_update_parcel_access(
     }
     // Guard: only ever touch the parcel we're standing on (the UI can't ask
     // about anything else), so a stale LocalID can't rewrite a stranger's list.
-    match s.parcel_snapshot() {
-        Some(snap) if snap.local_id == local_id => {}
-        _ => return Err(land_data_stale()),
-    }
+    parcel_is_stood_on(s.parcel_local_id(), local_id)?;
     // Exactly one list kind per update - the sim groups chunks by
     // TransactionID and applies the wholesale replacement per kind.
     if flags.count_ones() != 1 {
@@ -2528,10 +2538,7 @@ pub async fn sl_request_parcel_object_owners(state: State<'_, Arc<AppState>>, lo
     }
     // Same staleness guard as the other parcel commands: a LocalID from a
     // parcel we have since walked off would list another parcel's owners.
-    match s.parcel_snapshot() {
-        Some(snap) if snap.local_id == local_id => {}
-        _ => return Err(land_data_stale()),
-    }
+    parcel_is_stood_on(s.parcel_local_id(), local_id)?;
     s.send_encoded(
         "ParcelObjectOwnersRequest",
         &json!({
@@ -2557,10 +2564,7 @@ pub async fn sl_parcel_return_objects(
     if local_id <= 0 {
         return Err(no_parcel_selected());
     }
-    match s.parcel_snapshot() {
-        Some(snap) if snap.local_id == local_id => {}
-        _ => return Err(land_data_stale()),
-    }
+    parcel_is_stood_on(s.parcel_local_id(), local_id)?;
     let mut owners: Vec<Value> = owner_ids
         .iter()
         .filter(|id| !id.is_empty() && id.as_str() != ZERO_UUID)
@@ -2595,10 +2599,7 @@ pub async fn sl_parcel_set_autoreturn(state: State<'_, Arc<AppState>>, local_id:
     }
     // Autoreturn is a write: never apply it to whichever parcel now owns a
     // LocalID the form captured somewhere else.
-    match s.parcel_snapshot() {
-        Some(snap) if snap.local_id == local_id => {}
-        _ => return Err(land_data_stale()),
-    }
+    parcel_is_stood_on(s.parcel_local_id(), local_id)?;
     s.send_encoded(
         "ParcelSetOtherCleanTime",
         &json!({
@@ -2666,10 +2667,7 @@ pub async fn sl_parcel_buy(
 #[tauri::command]
 pub async fn sl_parcel_release(state: State<'_, Arc<AppState>>, local_id: i64) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
-    match s.parcel_snapshot() {
-        Some(snap) if snap.local_id == local_id && local_id > 0 => {}
-        _ => return Err(land_data_stale()),
-    }
+    parcel_is_stood_on(s.parcel_local_id(), local_id)?;
     s.send_encoded(
         "ParcelRelease",
         &json!({
@@ -2688,10 +2686,7 @@ pub async fn sl_parcel_deed_to_group(state: State<'_, Arc<AppState>>, local_id: 
     if group_id.is_empty() || group_id == ZERO_UUID {
         return Err(ui_err("err.noGroupSelected", json!({})));
     }
-    match s.parcel_snapshot() {
-        Some(snap) if snap.local_id == local_id && local_id > 0 => {}
-        _ => return Err(land_data_stale()),
-    }
+    parcel_is_stood_on(s.parcel_local_id(), local_id)?;
     s.send_encoded(
         "ParcelDeedToGroup",
         &json!({
@@ -3066,6 +3061,21 @@ fn people_query(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_parcel_command_acts_only_on_the_parcel_stood_on() {
+        assert_eq!(parcel_is_stood_on(Some(7), 7), Ok(()));
+        // A parcel walked off since, or one of another region with the form
+        // still open.
+        assert_eq!(parcel_is_stood_on(Some(8), 7), Err(land_data_stale()));
+        // No parcel known: right after a teleport, before the place arrived
+        // at has said which parcel this is. Nothing is sent on a guess.
+        assert_eq!(parcel_is_stood_on(None, 7), Err(land_data_stale()));
+        // No parcel named, whatever the engine holds.
+        assert_eq!(parcel_is_stood_on(Some(0), 0), Err(land_data_stale()));
+        assert_eq!(parcel_is_stood_on(Some(-1), -1), Err(land_data_stale()));
+        assert_eq!(parcel_is_stood_on(None, 0), Err(land_data_stale()));
+    }
 
     #[test]
     fn cargo_lock_parses_into_name_version_pairs() {
@@ -3463,11 +3473,7 @@ pub async fn sl_update_parcel(state: State<'_, Arc<AppState>>, parcel: Value) ->
     // with the form still open would otherwise write this form's values onto
     // whatever parcel the id now belongs to. The access-list save has always
     // checked this; a full parcel save is the one that can lose more.
-    if let Some(snap) = s.parcel_snapshot() {
-        if snap.local_id != gi("localId") {
-            return Err(land_data_stale());
-        }
-    }
+    parcel_is_stood_on(s.parcel_local_id(), gi("localId"))?;
     // Fold the edited checkbox booleans back onto the parcel's CURRENT flags. The UI
     // sends `parcelFlags` (the loaded baseline) plus the booleans; recomputing here
     // preserves the bits the form doesn't expose. Without this, a save would send 0

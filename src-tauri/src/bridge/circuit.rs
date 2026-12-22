@@ -360,6 +360,12 @@ impl Session {
         self.engine.lock().unwrap().as_ref().and_then(|s| s.parcel_snapshot.clone())
     }
 
+    /// The id of the parcel stood on; none between a teleport or a region
+    /// crossing and the first word about the parcel arrived at.
+    pub fn parcel_local_id(&self) -> Option<i64> {
+        self.engine.lock().unwrap().as_ref().and_then(|s| s.parcel_snapshot.as_ref().map(|p| p.local_id))
+    }
+
     pub fn clear_access_list(&self, local_id: i64, flags: u32) {
         if let Some(st) = self.engine.lock().unwrap().as_mut() {
             st.access_lists.remove(&(local_id, flags));
