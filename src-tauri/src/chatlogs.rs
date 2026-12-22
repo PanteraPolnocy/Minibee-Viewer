@@ -37,8 +37,22 @@ const MAX_LINE_BYTES: usize = 8 * 1024;
 /// A conversation name as a filename: no path separators or characters any of
 /// the supported filesystems refuse, no control characters, no leading/trailing
 /// dots or spaces, bounded length. Empty results fall back to "unnamed".
+///
+/// A clean name stays as it is when cleaned again. The list of logs hands
+/// file names back to be read and deleted, and a name that changed on that
+/// second pass - "Team. ." was stored as "Team." and looked for as "Team" -
+/// named a file that is not there.
 pub fn sanitize_log_name(name: &str) -> String {
-    let mut out: String = name
+    const MAX_BYTES: usize = 100;
+    let edge = |c: char| c == '.' || c.is_whitespace();
+    // The cut can leave a dot or a space at the new end; they go with it.
+    let shorten = |out: &mut String| {
+        while out.len() > MAX_BYTES {
+            out.pop();
+        }
+        out.truncate(out.trim_end_matches(edge).len());
+    };
+    let mapped: String = name
         .chars()
         .map(|c| match c {
             '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
@@ -46,15 +60,15 @@ pub fn sanitize_log_name(name: &str) -> String {
             c => c,
         })
         .collect();
-    out = out.trim().trim_matches('.').trim().to_string();
-    while out.len() > 100 {
-        out.pop();
-    }
+    let mut out = mapped.trim_matches(edge).to_string();
+    shorten(&mut out);
     if out.is_empty() {
         out = "unnamed".to_string();
     }
+    // Judged after the cut, which can leave a device's name standing alone.
     if is_device_name(&out) {
         out.insert(0, '_');
+        shorten(&mut out);
     }
     out
 }
@@ -148,6 +162,28 @@ fn log_file(base: &Path, segment: &str, kind: &str, name: &str) -> Option<PathBu
     let path = log_path(base, segment, kind, name)?;
     std::fs::create_dir_all(path.parent()?).ok()?;
     Some(path)
+}
+
+/// The file a name from the list of logs stands for, if it is there; `clean`
+/// is where `log_path` puts that name. A file written before names were made
+/// stable can carry one that cleaning changes, and then the list shows a
+/// name whose clean form is another file or none. Such a name is looked up
+/// among the folder's own entries first, and the path returned is the
+/// entry's: nothing is built from the name itself.
+fn listed_log(clean: PathBuf, name: &str) -> Option<PathBuf> {
+    if sanitize_log_name(name) != name {
+        let wanted = format!("{name}.txt");
+        let exact = std::fs::read_dir(clean.parent()?).ok().and_then(|entries| {
+            entries
+                .flatten()
+                .find(|e| e.file_name().to_string_lossy() == wanted.as_str() && e.file_type().is_ok_and(|t| t.is_file()))
+                .map(|e| e.path())
+        });
+        if exact.is_some() {
+            return exact;
+        }
+    }
+    clean.is_file().then_some(clean)
 }
 
 /// Every account folder that exists under `base`, shared legacy folder first.
@@ -335,10 +371,10 @@ pub fn read_page(
     per_page: usize,
 ) -> Result<LogPage, String> {
     let segment = account_segment(agent).ok_or_else(bad_log_account)?;
-    let path = log_path(base, &segment, kind, name).ok_or_else(bad_log_target)?;
-    if !path.is_file() {
+    let clean = log_path(base, &segment, kind, name).ok_or_else(bad_log_target)?;
+    let Some(path) = listed_log(clean, name) else {
         return Ok(LogPage::default());
-    }
+    };
     let err = |e: std::io::Error| ui_err("err.logReadFailed", json!({ "error": e.to_string() }));
     let per_page = per_page.max(1) as u64;
     let needle = query.trim().chars().take(MAX_QUERY_CHARS).collect::<String>().to_lowercase();
@@ -430,8 +466,9 @@ pub fn delete_logs(base: &Path, agent: &str, kind: &str, name: Option<&str>) -> 
     let mut deleted = 0u64;
     match name {
         Some(name) => {
-            let path = log_file(base, &segment, kind, name).ok_or_else(bad_log_target)?;
-            if path.is_file() {
+            // Looked for, not made: deleting creates no folder on the way.
+            let clean = log_path(base, &segment, kind, name).ok_or_else(bad_log_target)?;
+            if let Some(path) = listed_log(clean, name) {
                 std::fs::remove_file(&path).map_err(|e| {
                     ui_err("err.logDeleteFailed", json!({ "error": e.to_string() }))
                 })?;
@@ -599,6 +636,101 @@ mod tests {
         // Multi-byte names are judged without cutting into a character.
         assert_eq!(sanitize_log_name("żż"), "żż");
         assert_eq!(sanitize_log_name("CO\u{17c}1"), "CO\u{17c}1");
+    }
+
+    /// Everything a clean name promises, and that cleaning it again changes nothing.
+    fn assert_clean_and_stable(name: &str) {
+        let edge = |c: char| c == '.' || c.is_whitespace();
+        let clean = sanitize_log_name(name);
+        assert_eq!(sanitize_log_name(&clean), clean, "cleaned again, {name:?} became another name");
+        assert!(!clean.is_empty() && clean.len() <= 100, "{name:?} gave {clean:?}");
+        assert!(!clean.starts_with(edge) && !clean.ends_with(edge), "{name:?} gave {clean:?}");
+        assert!(!is_device_name(&clean), "{name:?} gave {clean:?}");
+        assert!(!clean.chars().any(|c| "/\\:*?\"<>|".contains(c) || c.is_control()), "{name:?} gave {clean:?}");
+    }
+
+    #[test]
+    fn a_clean_name_stays_as_it_is_when_cleaned_again() {
+        let long_device = format!("con.{}", "x".repeat(96));
+        let cut_at_a_space = format!("{} tail", "a".repeat(99));
+        let cut_at_a_dot = format!("{}.tail", "a".repeat(99));
+        let device_after_the_cut = format!("NUL{}x", " ".repeat(97));
+        // Letters of three bytes each with a space after every second one:
+        // the cut at 100 bytes falls right behind a space.
+        let wide_with_spaces = "\u{d55c}\u{ae00} ".repeat(20);
+        for name in [
+            "Team. .",
+            "Wait. . .",
+            ". . .x. . .",
+            " . ",
+            "a. .b",
+            "\u{3000}wide\u{3000}",
+            "con. .",
+            "..con..",
+            long_device.as_str(),
+            cut_at_a_space.as_str(),
+            cut_at_a_dot.as_str(),
+            device_after_the_cut.as_str(),
+            wide_with_spaces.as_str(),
+        ] {
+            assert_clean_and_stable(name);
+        }
+        assert_eq!(sanitize_log_name("Team. ."), "Team");
+        assert_eq!(sanitize_log_name("Wait. . ."), "Wait");
+        assert_eq!(sanitize_log_name(" . "), "unnamed");
+        assert_eq!(sanitize_log_name("con. ."), "_con");
+        assert_eq!(sanitize_log_name(&cut_at_a_space), "a".repeat(99));
+        assert_eq!(sanitize_log_name(&cut_at_a_dot), "a".repeat(99));
+        assert_eq!(sanitize_log_name(&device_after_the_cut), "_NUL");
+        assert_eq!(sanitize_log_name(&long_device), format!("_con.{}", "x".repeat(95)));
+        assert_eq!(sanitize_log_name(&wide_with_spaces).len(), 97, "the space the cut ended on is gone");
+        // And a sweep over names put together from the awkward pieces.
+        let pieces = [" ", ".", "a", "\u{17c}", "/", "CON", "\u{3000}", "\t", "_", "nul", "\u{1f41d}", "1"];
+        let mut seed: u32 = 0x9e37_79b9;
+        let mut next = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) as usize
+        };
+        for _ in 0..4000 {
+            let length = next() % 45;
+            let name: String = (0..length).map(|_| pieces[next() % pieces.len()]).collect();
+            assert_clean_and_stable(&name);
+        }
+    }
+
+    #[test]
+    fn a_log_the_list_shows_is_read_and_deleted_under_the_name_shown() {
+        let base = std::env::temp_dir().join(format!("minibee-loglisted-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let logs = base.join(AGENT).join("logs");
+        let dir = logs.join("groups");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Written by an older build for a group called "Team. .", beside the
+        // log of a group called "Team".
+        std::fs::write(dir.join("Team..txt"), "[old] from the dotted one\n").unwrap();
+        std::fs::write(dir.join("Team.txt"), "[t] from the plain one\n").unwrap();
+        let shown: Vec<String> = list_logs(&base).into_iter().map(|row| row.2).collect();
+        assert_eq!(shown, vec!["Team", "Team."]);
+        let text = |name: &str| -> Vec<String> {
+            let page = read_page(&base, AGENT, "groups", name, "", Want::Newest, 20).unwrap();
+            page.lines.into_iter().map(|(_, line)| line).collect()
+        };
+        assert_eq!(text("Team."), vec!["[old] from the dotted one"]);
+        assert_eq!(text("Team"), vec!["[t] from the plain one"]);
+        // Deleting the one shown deletes that one, and only that one.
+        assert_eq!(delete_logs(&base, AGENT, "groups", Some("Team.")).unwrap(), 1);
+        assert!(!dir.join("Team..txt").exists());
+        assert!(dir.join("Team.txt").is_file());
+        // A name that is no file name of the folder finds nothing in it, and
+        // nothing outside it.
+        std::fs::write(logs.join("outside.txt"), "x\n").unwrap();
+        assert!(text("../outside").is_empty());
+        assert_eq!(delete_logs(&base, AGENT, "groups", Some("../outside")).unwrap(), 0);
+        assert!(logs.join("outside.txt").is_file());
+        // Deleting what is not there makes no folder for it.
+        assert_eq!(delete_logs(&base, AGENT, "avatars", Some("Nobody")).unwrap(), 0);
+        assert!(!logs.join("avatars").exists());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
