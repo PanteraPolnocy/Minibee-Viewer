@@ -1132,8 +1132,14 @@
               </div>
               <button type="button" id="objects-refresh" class="btn btn--secondary btn--sm objects-load" data-i18n="interact.load"></button>
             </div>
-            <p class="objects-count" id="objects-title" data-i18n="interact.nearbyObjects"></p>
-            <div class="objects-table" role="table" data-i18n-aria-label="interact.nearbyObjects">
+            <div class="objects-bar">
+              <p class="objects-count" id="objects-title" data-i18n="interact.nearbyObjects"></p>
+              <div class="objects-mode" role="group">
+                <button type="button" class="objects-mode__btn objects-mode__btn--active" data-objects-mode="list" aria-pressed="true" data-i18n="interact.viewList"></button>
+                <button type="button" class="objects-mode__btn" data-objects-mode="view" aria-pressed="false" data-i18n="interact.view3d"></button>
+              </div>
+            </div>
+            <div class="objects-table" id="objects-table" role="table" data-i18n-aria-label="interact.nearbyObjects">
               <div class="objects-row objects-row--head" role="row">
                 <span class="objects-cell objects-cell--expand" aria-hidden="true"></span>
                 <button type="button" class="objects-cell objects-sort objects-cell--num objects-sort--active" data-objects-sort="distance" role="columnheader" data-i18n="interact.distance"></button>
@@ -1141,6 +1147,48 @@
                 <button type="button" class="objects-cell objects-sort" data-objects-sort="owner" role="columnheader" data-i18n="interact.owner"></button>
               </div>
               <div id="objects-rows"></div>
+            </div>
+            <!-- The same objects drawn where they are: you in the middle, each root on a
+                 line up or down from the ground you stand on. -->
+            <div class="objects-view" id="objects-view" hidden>
+              <div class="objects-view__stage">
+                <canvas id="objects-view-canvas" class="objects-view__canvas" role="img" data-i18n-aria-label="interact.viewLabel"></canvas>
+              </div>
+              <div class="objects-view__bar">
+                <div class="objects-view__group">
+                  <button type="button" class="btn btn--secondary objects-view__btn objects-view__btn--step" id="objects-view-prev" data-i18n-title="interact.viewPrevious" data-i18n-aria-label="interact.viewPrevious">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+                  </button>
+                  <button type="button" class="btn btn--secondary objects-view__btn objects-view__btn--step" id="objects-view-next" data-i18n-title="interact.viewNext" data-i18n-aria-label="interact.viewNext">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+                  </button>
+                </div>
+                <div class="objects-view__caption" id="objects-view-caption" aria-live="polite"></div>
+                <button type="button" class="btn btn--secondary btn--sm objects-view__actions" id="objects-view-actions" data-i18n="interact.viewActions"></button>
+              </div>
+              <div class="objects-view__group objects-view__group--camera">
+                <button type="button" class="btn btn--secondary objects-view__btn" id="objects-view-left" data-i18n-title="interact.viewRotateLeft" data-i18n-aria-label="interact.viewRotateLeft">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.05 7.05A7 7 0 1 0 16.95 7.05M21.4 7.4l-4.45-.35.35 4.45"/></svg>
+                </button>
+                <button type="button" class="btn btn--secondary objects-view__btn" id="objects-view-right" data-i18n-title="interact.viewRotateRight" data-i18n-aria-label="interact.viewRotateRight">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.95 7.05A7 7 0 1 1 7.05 7.05M2.6 7.4l4.45-.35-.35 4.45"/></svg>
+                </button>
+                <button type="button" class="btn btn--secondary objects-view__btn" id="objects-view-raise" data-i18n-title="interact.viewRaise" data-i18n-aria-label="interact.viewRaise">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
+                </button>
+                <button type="button" class="btn btn--secondary objects-view__btn" id="objects-view-lower" data-i18n-title="interact.viewLower" data-i18n-aria-label="interact.viewLower">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+                <button type="button" class="btn btn--secondary objects-view__btn" id="objects-view-out" data-i18n-title="interact.viewZoomOut" data-i18n-aria-label="interact.viewZoomOut">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+                </button>
+                <button type="button" class="btn btn--secondary objects-view__btn" id="objects-view-in" data-i18n-title="interact.viewZoomIn" data-i18n-aria-label="interact.viewZoomIn">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+                <button type="button" class="btn btn--secondary objects-view__btn" id="objects-view-reset" data-i18n-title="interact.viewReset" data-i18n-aria-label="interact.viewReset">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1696,6 +1744,7 @@
   <script src="js/ui/settings.js"></script>
   <script src="js/ui/currency.js"></script>
   <script src="js/ui/news.js"></script>
+  <script src="js/ui/interact-view.js"></script>
   <script src="js/ui/interact.js"></script>
   <script src="js/ui/context-menu.js"></script>
   <script src="js/ui/remote-nav.js"></script>

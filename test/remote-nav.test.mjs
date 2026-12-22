@@ -368,7 +368,7 @@ const NATIVE = [
   '.composer__volume', '.im-new-btn', '.im-subtab', '.im-roster__name-btn', '.im-roster__mute',
   '.im-thread__name', '.im-tab-link', '.im-session__open', '.dest-feedbar__item',
   '.dest-card__link', '.dest-slurl-link', '.events-subtab', '.land-tab', '.bottom-nav__item',
-  '.objects-sort', '.objects-expand', '.objects-range', '.news-item__head', '.settings-tab',
+  '.objects-sort', '.objects-expand', '.objects-range', '.objects-mode__btn', '.news-item__head', '.settings-tab',
   '.settings-link', '.chat-link', '.map-pan-btn', '.map-landmark', '.context-menu button',
   '.search-kind', '.search-result__toggle', 'button.status-chip--balance', '.buy-currency__link',
   '.profile-tab', '.group-notices__item', 'button.profile-uuid--menu', '.profile-split__item',

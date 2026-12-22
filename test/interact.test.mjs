@@ -1,9 +1,11 @@
 // The Interactions panel's list (src/js/ui/interact.ts): what a Load puts in
-// it, what the line over it says, and what is left of it once the session or
-// the region it was read in is gone.
+// it, what the line over it says, what is left of it once the session or the
+// region it was read in is gone, and what it hands the picture that can stand
+// in its place.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { loadBeeModule, englishOnlyI18n } from './load-module.mjs';
 
 const i18n = englishOnlyI18n();
@@ -27,6 +29,7 @@ class FakeNode {
     this.hidden = false;
     this.disabled = false;
     this.open = false;
+    this.style = {};
     const node = this;
     const names = () => node.className.split(/\s+/).filter(Boolean);
     this.classList = {
@@ -56,6 +59,8 @@ class FakeNode {
   getAttribute(name) { return name in this.attributes ? this.attributes[name] : null; }
   closest() { return null; }
   close() { this.open = false; }
+  showModal() { this.open = true; }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 120, height: 200 }; }
   fire(type, extra) {
     const event = Object.assign({ target: this, preventDefault() {}, stopPropagation() {} }, extra || {});
     (this.listeners[type] || []).forEach((fn) => fn(event));
@@ -79,14 +84,31 @@ function root(n, extra) {
 }
 
 // The panel as the markup gives it, with the rest of the viewer stood in for:
-// `answers` is what the core says to each command.
-function boot(answers = {}) {
+// `answers` is what the core says to each command. The picture is stood in
+// for too, by something that keeps what it is told; `options.view === false`
+// leaves it out, as on a page whose script for it did not load.
+function boot(answers = {}, options = {}) {
   const fixed = {};
   const sorts = ['distance', 'name', 'owner'].map((key) => {
     const btn = new FakeNode('button');
     btn.dataset.objectsSort = key;
     return btn;
   });
+  const modes = ['list', 'view'].map((key) => {
+    const btn = new FakeNode('button');
+    btn.dataset.objectsMode = key;
+    return btn;
+  });
+  const view = {
+    hooks: null,
+    scenes: [],
+    shown: [],
+    init(hooks) { this.hooks = hooks; },
+    update(scene) { this.scenes.push(scene); },
+    setShown(on) { this.shown.push(on); },
+    last() { return this.scenes[this.scenes.length - 1]; }
+  };
+  const names = options.names || {};
   const document = {
     activeElement: null,
     documentElement: new FakeNode('html'),
@@ -98,7 +120,9 @@ function boot(answers = {}) {
       return fixed[id];
     },
     createElement: (tag) => new FakeNode(tag),
-    querySelectorAll: (selector) => (selector === '[data-objects-sort]' ? sorts : [])
+    querySelectorAll: (selector) => (
+      selector === '[data-objects-sort]' ? sorts : (selector === '[data-objects-mode]' ? modes : [])
+    )
   };
   const hub = () => {
     const handlers = {};
@@ -113,8 +137,8 @@ function boot(answers = {}) {
     get: () => ({ activeTab: 'interact' })
   });
   const transport = Object.assign(hub(), {
-    getCachedName: () => '',
-    getCachedNameInfo: () => null,
+    getCachedName: (id) => names[id] || '',
+    getCachedNameInfo: (id) => (names[id] ? { displayName: names[id] } : null),
     getGroupName: () => ''
   });
   const calls = [];
@@ -148,9 +172,10 @@ function boot(answers = {}) {
     },
     document,
     // What is put off is kept, for a test to let happen when it chooses.
-    window: { setTimeout: (fn) => timers.push(fn) },
+    window: { setTimeout: (fn) => timers.push(fn), innerWidth: 1000, innerHeight: 700 },
     navigator: {}
   };
+  if (options.view !== false) stubs.BeeInteractView = view;
   const panel = loadBeeModule('js/ui/interact.ts', 'BeeInteract', stubs);
   panel.init();
   const el = document.getElementById;
@@ -161,6 +186,8 @@ function boot(answers = {}) {
     transport,
     calls,
     sorts,
+    modes,
+    view,
     timers,
     toasts: stubs.BeeUtils.toasts,
     rows: () => el('objects-rows').rows(),
@@ -170,7 +197,13 @@ function boot(answers = {}) {
   };
 }
 
-const scan = (roots) => ({ ok: true, entries: roots, pending: 0, tracked: roots.length, interest360: true });
+// Where `root` measures its distances from.
+const HERE = { x: 100, y: 50, z: 30 };
+const scan = (roots) => ({
+  ok: true, entries: roots, pending: 0, tracked: roots.length, interest360: true, origin: HERE
+});
+const ids = (roots) => roots.map((r) => r.id);
+const PRESS_LOAD = i18n.html('interact.pressLoad');
 
 test('a Load fills the list and counts it in the line above', async () => {
   const page = boot({ sl_nearby_objects: scan([root(1), root(2)]) });
@@ -347,4 +380,171 @@ test('a Load that fails where it was asked says so and gives the controls back',
   await page.load();
   assert.deepEqual(page.toasts, [i18n.t('interact.loadFailed')]);
   assert.equal(page.el('objects-refresh').disabled, false);
+});
+
+// --- the picture that can stand in the list's place ---
+
+test('the switch over the list puts the picture in its place, and the list back', async () => {
+  const page = boot({ sl_nearby_objects: scan([root(1), root(2)]) });
+  const [list, view] = page.modes;
+  await page.load();
+  assert.deepEqual(page.view.shown, [], 'the list is what a panel starts with');
+
+  view.click();
+  assert.equal(page.el('objects-table').hidden, true);
+  assert.equal(page.el('objects-view').hidden, false);
+  assert.equal(view.classList.contains('objects-mode__btn--active'), true);
+  assert.equal(list.classList.contains('objects-mode__btn--active'), false);
+  assert.equal(view.getAttribute('aria-pressed'), 'true');
+  assert.equal(list.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(page.view.shown, [true]);
+  assert.equal(page.view.scenes.length, 1, 'told what to draw before it is shown');
+
+  list.click();
+  assert.equal(page.el('objects-table').hidden, false);
+  assert.equal(page.el('objects-view').hidden, true);
+  assert.equal(list.classList.contains('objects-mode__btn--active'), true);
+  assert.equal(view.classList.contains('objects-mode__btn--active'), false);
+  assert.equal(list.getAttribute('aria-pressed'), 'true');
+  assert.equal(view.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(page.view.shown, [true, false]);
+});
+
+test('the picture is handed the rows the list would show, and the point they were measured from', async () => {
+  const page = boot({ sl_nearby_objects: scan([root(3), root(1), root(2, { children: [root(7)] })]) });
+  await page.load();
+  assert.equal(page.view.scenes.length, 0, 'nothing is handed over while the list is up');
+  page.modes[1].click();
+
+  const scene = page.view.last();
+  assert.deepEqual(scene.origin, HERE);
+  assert.equal(scene.range, 32);
+  assert.equal(scene.note, '');
+  assert.deepEqual(ids(scene.roots), ids([root(1), root(2), root(3)]), 'in the order of the list');
+  assert.deepEqual(ids(scene.roots[1].children), ids([root(7)]));
+  assert.deepEqual(scene.roots[0].position, root(1).position);
+  assert.equal(page.title(), i18n.t('interact.nearbyObjectsCount', { count: 3, range: '32m' }));
+
+  // What the filter leaves is what is drawn, and the line above counts it.
+  const filter = page.el('objects-filter');
+  filter.value = 'Object 2';
+  filter.fire('input');
+  assert.deepEqual(ids(page.view.last().roots), ids([root(2)]));
+  assert.equal(page.title(), i18n.t('interact.nearbyObjectsFiltered', { shown: 1, count: 3, range: '32m' }));
+
+  // Left with nothing, the picture gets the list's own word for why.
+  filter.value = 'no such thing';
+  filter.fire('input');
+  assert.deepEqual(page.view.last().roots, []);
+  assert.equal(page.view.last().note, i18n.html('interact.noFilterMatch', { filter: 'no such thing' }));
+  assert.deepEqual(page.view.last().origin, HERE);
+});
+
+test('before a Load the picture has the list\'s word to press it, and nowhere to measure from', () => {
+  const page = boot();
+  page.modes[1].click();
+  assert.deepEqual(page.view.last(), { origin: null, range: 32, roots: [], note: PRESS_LOAD });
+});
+
+test('a Load asked while the picture is up is drawn there, and the list is built on the way back', async () => {
+  let answer = scan([root(1)]);
+  const page = boot({ sl_nearby_objects: () => Promise.resolve(answer) });
+  await page.load();
+  assert.equal(page.rows().length, 1);
+
+  page.modes[1].click();
+  answer = scan([root(1), root(2), root(3)]);
+  await page.load();
+  assert.deepEqual(ids(page.view.last().roots), ids([root(1), root(2), root(3)]));
+  assert.equal(page.rows().length, 1, 'only the one on screen is built');
+  assert.equal(page.title(), i18n.t('interact.nearbyObjectsCount', { count: 3, range: '32m' }));
+
+  page.modes[0].click();
+  assert.equal(page.rows().length, 3);
+});
+
+for (const [what, end] of [
+  ['session', (page) => page.state.emit('reset')],
+  ['region', (page) => page.transport.emit('teleport-finish')]
+]) {
+  test(`nothing of the ${what} that is left stays in the picture`, async () => {
+    const page = boot({ sl_nearby_objects: scan([root(1), root(2)]) });
+    await page.load();
+    page.modes[1].click();
+    assert.equal(page.view.last().roots.length, 2);
+
+    end(page);
+    assert.deepEqual(page.view.last(), { origin: null, range: 32, roots: [], note: PRESS_LOAD });
+    assert.equal(page.title(), i18n.t('interact.nearbyObjects'));
+  });
+}
+
+test('a mark\'s menu is the row\'s own, opened where the mark is', async () => {
+  const page = boot({ sl_nearby_objects: scan([root(1), root(2, { canTouch: false })]) });
+  await page.load();
+  page.modes[1].click();
+  const menu = page.el('context-menu');
+  menu.hidden = true;
+  const labels = () => menu.children.map((b) => b.textContent);
+
+  const [first, second] = page.view.last().roots;
+  page.view.hooks.menu(first, 240, 180);
+  assert.equal(menu.hidden, false);
+  assert.equal(menu.style.left, '240px');
+  assert.equal(menu.style.top, '180px');
+  assert.deepEqual(labels().slice(0, 3), [
+    i18n.t('interact.showDetails'), i18n.t('interact.touch'), i18n.t('interact.sitOn')
+  ]);
+
+  // Its entries act on the object the mark stands for.
+  menu.children[1].click();
+  assert.equal(menu.hidden, true);
+  assert.deepEqual(page.calls[page.calls.length - 1], { cmd: 'sl_object_touch', args: { localId: first.localId } });
+
+  // What the object does not answer to is not offered there either, and a
+  // menu asked for at the edge is kept on the page.
+  page.view.hooks.menu(second, 5000, 5000);
+  assert.equal(labels().includes(i18n.t('interact.touch')), false);
+  assert.equal(menu.style.left, (1000 - 120 - 8) + 'px');
+  assert.equal(menu.style.top, (700 - 200 - 8) + 'px');
+  menu.children[1].click();
+  assert.deepEqual(page.calls[page.calls.length - 1], { cmd: 'sl_object_sit', args: { objectId: second.id } });
+});
+
+test('the owner named under the picture is the one the list names', async () => {
+  const owner = '11111111-1111-1111-1111-111111111111';
+  const stranger = '22222222-2222-2222-2222-222222222222';
+  const page = boot(
+    { sl_nearby_objects: scan([root(1, { ownerId: owner }), root(2, { ownerId: stranger }), root(3)]) },
+    { names: { [owner]: 'Ann Example' } }
+  );
+  await page.load();
+  const cells = page.rows().map((row) => row.children[3].textContent);
+  assert.deepEqual(cells, ['Ann Example', i18n.t('interact.resolving'), '-']);
+  assert.equal(page.view.hooks.owner(owner), 'Ann Example');
+  assert.equal(page.view.hooks.owner(stranger), i18n.t('interact.resolving'));
+  assert.equal(page.view.hooks.owner(''), '', 'nobody to name is nothing to write');
+});
+
+test('the list is all there is where the picture\'s script did not load', async () => {
+  const page = boot({ sl_nearby_objects: scan([root(1), root(2)]) }, { view: false });
+  await page.load();
+  assert.equal(page.rows().length, 2);
+  page.modes[1].click();
+  assert.equal(page.el('objects-table').hidden, true);
+  page.state.emit('reset');
+  page.modes[0].click();
+  assert.equal(page.el('objects-table').hidden, false);
+  assert.equal(page.rows().length, 0);
+});
+
+// The panel reads the point from the answer by these names; the core has to
+// write it by them.
+test('the core answers a look round with the point it measured from', () => {
+  const source = fs.readFileSync(new URL('../src-tauri/src/commands.rs', import.meta.url), 'utf8');
+  const start = source.indexOf('pub async fn sl_nearby_objects');
+  assert.notEqual(start, -1, 'the command is where it was');
+  const end = source.indexOf('\n}\n', start);
+  const body = source.slice(start, end).replace(/\s+/g, ' ');
+  assert.match(body, /"origin": \{ "x": origin\[0\], "y": origin\[1\], "z": origin\[2\] \}/);
 });

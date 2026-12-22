@@ -1843,6 +1843,7 @@ pub async fn sl_nearby_objects(
         unresolved,
         attachments_tracked,
         attachments_in_range,
+        origin,
     ) = s.nearby_objects(range, filters);
     let names_needed = s.filter_names_needed(resolve_ids);
     if !names_needed.is_empty() {
@@ -1885,6 +1886,9 @@ pub async fn sl_nearby_objects(
         "attachmentsTracked": attachments_tracked,
         "attachmentsInRange": attachments_in_range,
         "interest360": interest360,
+        // Where the distances were measured from, in the same region metres as each
+        // row's position: the panel's view draws the rows around this point.
+        "origin": { "x": origin[0], "y": origin[1], "z": origin[2] },
     }))
 }
 

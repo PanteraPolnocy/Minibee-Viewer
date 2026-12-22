@@ -73,6 +73,11 @@ const BeeInteract = (function () {
   let loaded = false;
   /// Last Load response metadata - helps distinguish "nothing here" from "still fetching".
   let lastScan = { pending: 0, tracked: 0, cached: 0, nearest: -1, roots: 0, unresolvedParents: 0, attachmentsTracked: 0, attachmentsInRange: 0, interest360: true };
+  /// Where the last Load measured its distances from, in the region's metres.
+  let scanOrigin = null;
+  /// How the objects are shown: 'list' is the table, 'view' the picture of
+  /// where they are.
+  let mode = 'list';
   /// Linkset roots whose child rows are visible.
   const expandedRoots = {};
   /// Matches name or creator, both at once - see `matchesFilter`.
@@ -343,6 +348,11 @@ const BeeInteract = (function () {
     document.querySelectorAll<HTMLElement>('[data-objects-sort]').forEach(function (btn) {
       btn.classList.toggle('objects-sort--active', btn.dataset.objectsSort === sortKey);
     });
+    // One of the two is on screen, and only that one is built.
+    if (mode === 'view') {
+      paintView(shownRoots);
+      return;
+    }
     host.innerHTML = '';
     if (!shownRoots.length) {
       host.innerHTML = '<p class="settings-note">' + emptyNote() + '</p>';
@@ -363,6 +373,33 @@ const BeeInteract = (function () {
         });
       }
     });
+  }
+
+  // The roots the list would show, handed to the view with the point they
+  // were measured from, and the list's own word for why there are none.
+  function paintView(shownRoots) {
+    if (typeof BeeInteractView === 'undefined') return;
+    BeeInteractView.update({
+      origin: scanOrigin,
+      range: range,
+      roots: shownRoots,
+      note: shownRoots.length ? '' : emptyNote()
+    });
+  }
+
+  function setMode(next) {
+    mode = next === 'view' ? 'view' : 'list';
+    const table = document.getElementById('objects-table');
+    const view = document.getElementById('objects-view');
+    if (table) table.hidden = mode !== 'list';
+    if (view) view.hidden = mode !== 'view';
+    document.querySelectorAll<HTMLElement>('[data-objects-mode]').forEach(function (btn) {
+      const on = btn.dataset.objectsMode === mode;
+      btn.classList.toggle('objects-mode__btn--active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    renderObjects();
+    if (typeof BeeInteractView !== 'undefined') BeeInteractView.setShown(mode === 'view');
   }
 
   let objectsLoadBusy = false;
@@ -388,6 +425,7 @@ const BeeInteract = (function () {
   function applyScanResponse(res) {
     entries = (res && res.entries ? res.entries : []).map(normalizeEntry);
     objects = flattenEntries(entries);
+    scanOrigin = (res && res.origin) || null;
     lastScan = {
       pending: (res && res.pending) || 0,
       tracked: (res && res.tracked) || 0,
@@ -989,6 +1027,18 @@ const BeeInteract = (function () {
       });
     }
 
+    // The list, or the picture of where its objects are: the same rows,
+    // the same menu on each.
+    document.querySelectorAll<HTMLElement>('[data-objects-mode]').forEach(function (btn) {
+      btn.addEventListener('click', function () { setMode(btn.dataset.objectsMode); });
+    });
+    if (typeof BeeInteractView !== 'undefined') {
+      BeeInteractView.init({
+        menu: function (obj, x, y) { showRowMenu({ clientX: x, clientY: y }, obj); },
+        owner: ownerLabel
+      });
+    }
+
     document.querySelectorAll<HTMLElement>('[data-objects-sort]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         const key = btn.dataset.objectsSort;
@@ -1040,6 +1090,7 @@ const BeeInteract = (function () {
         setObjectsControlsBusy(false);
         entries = [];
         objects = [];
+        scanOrigin = null;
         loaded = false;
         Object.keys(expandedRoots).forEach(function (k) { delete expandedRoots[k]; });
         lastScan = { pending: 0, tracked: 0, cached: 0, nearest: -1, roots: 0, unresolvedParents: 0, attachmentsTracked: 0, attachmentsInRange: 0, interest360: true };
@@ -1107,6 +1158,7 @@ const BeeInteract = (function () {
       setObjectsControlsBusy(false);
       entries = [];
       objects = [];
+      scanOrigin = null;
       loaded = false;
       Object.keys(expandedRoots).forEach(function (k) { delete expandedRoots[k]; });
       lastScan = { pending: 0, tracked: 0, cached: 0, nearest: -1, roots: 0, unresolvedParents: 0, attachmentsTracked: 0, attachmentsInRange: 0, interest360: true };

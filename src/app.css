@@ -3396,6 +3396,130 @@ button.bee-menu__value--action:disabled {
   color: var(--text-muted);
 }
 
+/* The count, and beside it the choice between the list and the view. */
+.objects-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.objects-bar .objects-count { margin: 0; }
+
+.objects-mode {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-deep);
+}
+
+.objects-mode__btn {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.objects-mode__btn--active {
+  background: var(--accent-dim);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
+}
+
+.objects-mode__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.objects-table[hidden],
+.objects-view[hidden] { display: none; }
+
+/* Where the objects are. The picture is as tall as the window lets it be
+   with what stands over and under it still in sight. */
+.objects-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.objects-view__stage {
+  height: clamp(260px, calc(100vh - 400px), 640px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-deep);
+  overflow: hidden;
+}
+
+.objects-view__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  /* A finger on the picture turns it; the page is scrolled beside it. */
+  touch-action: none;
+}
+
+.objects-view__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.objects-view__group {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+/* Left stays on the left whichever way the words run. */
+.objects-view__group--camera {
+  align-self: flex-end;
+  direction: ltr;
+}
+
+.objects-view__btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+.objects-view__btn svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.objects-view__actions { flex-shrink: 0; }
+
+.objects-view__caption {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.objects-view__name {
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.objects-view__hint { font-size: 0.76rem; }
+
 .objects-range {
   grid-column: 2;
   grid-row: 1;
@@ -3561,6 +3685,40 @@ button.bee-menu__value--action:disabled {
     min-height: 44px;
     font-size: 0.9rem;
     margin-top: 2px;
+  }
+
+  .objects-mode__btn {
+    min-height: 40px;
+    padding: 8px 16px;
+    font-size: 0.86rem;
+  }
+
+  /* On a phone the picture is about as tall as it is wide: the ring of the
+     range fills its width, and more height would be empty. Under it the two
+     steps and Actions on one line, what is chosen on the next, the seven of
+     the view spread over a third. */
+  .objects-view__stage { height: clamp(240px, 92vw, 420px); }
+
+  .objects-view__bar { flex-wrap: wrap; }
+
+  .objects-view__caption {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .objects-view__actions {
+    min-height: 40px;
+    margin-inline-start: auto;
+  }
+
+  .objects-view__btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .objects-view__group--camera {
+    align-self: stretch;
+    justify-content: space-between;
   }
 
   .composer {
@@ -7189,8 +7347,10 @@ html[dir="rtl"] input[type="password"] {
   unicode-bidi: isolate;
 }
 
-/* The log reader's page arrows point the way the pages run. */
-html[dir="rtl"] .log-reader__step svg {
+/* The log reader's page arrows point the way the pages run, and so do the
+   two that step through the objects of the view. */
+html[dir="rtl"] .log-reader__step svg,
+html[dir="rtl"] .objects-view__btn--step svg {
   transform: scaleX(-1);
 }
 

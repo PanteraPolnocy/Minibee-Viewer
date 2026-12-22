@@ -647,56 +647,11 @@ impl Session {
         &self,
         range: f32,
         filters: crate::bridge::objects::ListFilters,
-    ) -> (
-        Vec<serde_json::Value>,
-        Vec<String>,
-        usize,
-        usize,
-        usize,
-        f32,
-        usize,
-        usize,
-        usize,
-        usize,
-    ) {
-        let guard = self.engine.lock().unwrap();
-        let st = match guard.as_ref() {
-            Some(s) => s,
-            None => return (Vec::new(), Vec::new(), 0, 0, 0, -1.0, 0, 0, 0, 0),
-        };
-        let from = agent_eye(st);
-        let (attachments_tracked, attachments_in_range) = st.objects.attachment_stats(from, range);
-        let (entries, resolve_ids) = st.objects.nearby_list_entries(from, range, filters);
-        let (tracked, roots, nearest_root, nearest) = st.objects.census(from);
-        let cached = st.objects.cached_id_count();
-        let unresolved = st.objects.unresolved_parent_count();
-        crate::dlog!(
-            "nearby: from=({:.0},{:.0},{:.0}) range={}m tracked={} roots={} attachments={}/{} unresolved_parents={} nearest_root={:.1}m nearest={:.1}m -> {} list root(s)",
-            from[0],
-            from[1],
-            from[2],
-            range,
-            tracked,
-            roots,
-            attachments_in_range,
-            attachments_tracked,
-            unresolved,
-            nearest_root,
-            nearest,
-            entries.len()
-        );
-        (
-            entries,
-            resolve_ids,
-            st.objects.pending_props(from, range),
-            tracked,
-            cached,
-            nearest,
-            roots,
-            unresolved,
-            attachments_tracked,
-            attachments_in_range,
-        )
+    ) -> NearbyScan {
+        match self.engine.lock().unwrap().as_ref() {
+            Some(st) => scan_nearby(st, range, filters),
+            None => (Vec::new(), Vec::new(), 0, 0, 0, -1.0, 0, 0, 0, 0, NO_FIX),
+        }
     }
 
     /// Owner/creator ids we have not cached yet.
@@ -1483,6 +1438,56 @@ mod tests {
         assert!(!inbound_allowed(old, *target.lock().unwrap()));
         assert!(inbound_allowed(new, *target.lock().unwrap()));
     }
+
+    fn prim(local_id: u32, pos: [f32; 3]) -> crate::bridge::objects::ObjectRow {
+        crate::bridge::objects::ObjectRow { local_id, pos, ..Default::default() }
+    }
+
+    #[test]
+    fn a_scan_names_the_point_its_distances_are_measured_from() {
+        // No avatar row yet, so the last position reported is where the agent is.
+        let mut st = SessionState { last_pos: Some([100.0, 50.0, 30.0]), ..Default::default() };
+        st.objects.upsert(prim(7, [103.0, 54.0, 30.0]));
+        let scan = scan_nearby(&st, 32.0, Default::default());
+        assert_eq!(scan.10, [100.0, 50.0, 30.0]);
+        assert_eq!(scan.0.len(), 1);
+        // The row's distance and its position agree with that point: 3, 4, 5.
+        assert_eq!(scan.0[0]["distance"], 5.0);
+        assert_eq!(scan.0[0]["position"]["x"], 103.0);
+        assert_eq!(scan.0[0]["position"]["y"], 54.0);
+        assert_eq!(scan.0[0]["position"]["z"], 30.0);
+    }
+
+    #[test]
+    fn a_scan_measures_from_the_avatar_once_the_region_has_sent_it() {
+        use crate::bridge::objects::{id_bytes, ObjectRow, PCODE_AVATAR};
+        let me = "aa000000-0000-0000-0000-000000000001";
+        let mut st = SessionState {
+            agent_id: me.into(),
+            last_pos: Some([100.0, 50.0, 30.0]),
+            ..Default::default()
+        };
+        st.objects.upsert(ObjectRow {
+            local_id: 42,
+            full_id: id_bytes(me),
+            pcode: PCODE_AVATAR,
+            pos: [10.0, 20.0, 40.0],
+            ..Default::default()
+        });
+        st.objects.upsert(prim(7, [10.0, 26.0, 48.0]));
+        let scan = scan_nearby(&st, 32.0, Default::default());
+        assert_eq!(scan.10, [10.0, 20.0, 40.0]);
+        // 6 north and 8 up of the avatar, not 90 west of the stale report.
+        assert_eq!(scan.0.len(), 1);
+        assert_eq!(scan.0[0]["distance"], 10.0);
+    }
+
+    #[test]
+    fn a_scan_before_any_position_is_known_still_names_a_point() {
+        let scan = scan_nearby(&SessionState::default(), 32.0, Default::default());
+        assert_eq!(scan.10, NO_FIX);
+        assert!(scan.0.is_empty());
+    }
 }
 
 /// Stamp `id` and `timestamp` onto the events the UI keys by them.
@@ -1834,6 +1839,9 @@ fn spawn_reader(app: AppHandle, session: Arc<Session>, session_id: String) -> Jo
     })
 }
 
+/// Where distances are measured from before any position is known.
+const NO_FIX: [f32; 3] = [128.0, 128.0, 25.0];
+
 /// Where distances are measured from: the avatar's object-update position when known,
 /// otherwise the last coarse/teleport position we emitted.
 fn agent_eye(st: &SessionState) -> [f32; 3] {
@@ -1844,5 +1852,64 @@ fn agent_eye(st: &SessionState) -> [f32; 3] {
     }
     st.last_pos
         .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
-        .unwrap_or([128.0, 128.0, 25.0])
+        .unwrap_or(NO_FIX)
+}
+
+/// One reading of the nearby table: the list rows, the ids whose names are still to be
+/// looked up, then pending, tracked, cached, nearest, roots, unresolved parents,
+/// attachments tracked and attachments in range, and last the point every distance in
+/// it was measured from.
+pub type NearbyScan = (
+    Vec<serde_json::Value>,
+    Vec<String>,
+    usize,
+    usize,
+    usize,
+    f32,
+    usize,
+    usize,
+    usize,
+    usize,
+    [f32; 3],
+);
+
+fn scan_nearby(
+    st: &SessionState,
+    range: f32,
+    filters: crate::bridge::objects::ListFilters,
+) -> NearbyScan {
+    let from = agent_eye(st);
+    let (attachments_tracked, attachments_in_range) = st.objects.attachment_stats(from, range);
+    let (entries, resolve_ids) = st.objects.nearby_list_entries(from, range, filters);
+    let (tracked, roots, nearest_root, nearest) = st.objects.census(from);
+    let cached = st.objects.cached_id_count();
+    let unresolved = st.objects.unresolved_parent_count();
+    crate::dlog!(
+        "nearby: from=({:.0},{:.0},{:.0}) range={}m tracked={} roots={} attachments={}/{} unresolved_parents={} nearest_root={:.1}m nearest={:.1}m -> {} list root(s)",
+        from[0],
+        from[1],
+        from[2],
+        range,
+        tracked,
+        roots,
+        attachments_in_range,
+        attachments_tracked,
+        unresolved,
+        nearest_root,
+        nearest,
+        entries.len()
+    );
+    (
+        entries,
+        resolve_ids,
+        st.objects.pending_props(from, range),
+        tracked,
+        cached,
+        nearest,
+        roots,
+        unresolved,
+        attachments_tracked,
+        attachments_in_range,
+        from,
+    )
 }

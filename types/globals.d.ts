@@ -42,6 +42,7 @@ interface Window {
   BeeApp?: typeof BeeApp;
   BeeContextMenu?: typeof BeeContextMenu;
   BeeInteract?: typeof BeeInteract;
+  BeeInteractView?: typeof BeeInteractView;
   BeeLandmarks?: typeof BeeLandmarks;
   BeeMap?: typeof BeeMap;
   BeeNews?: typeof BeeNews;
