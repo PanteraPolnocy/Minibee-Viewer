@@ -100,6 +100,67 @@ test('every token the stylesheet reads is defined', () => {
     'the light theme defines what the dark one does');
 });
 
+// Words are read against the surface they sit on. A gold that fills a button
+// well is too pale for words on a pale page, and a tone made for the dark
+// theme vanishes on the light one: words take their colour from tokens each
+// theme sets for itself, and those tokens hold the WCAG floor on every
+// surface of their theme.
+const PAGES = ['--bg-elevated', '--bg-surface', '--bg-input', '--bg-deep', '--prompt-top'];
+const WORDS = ['--text', '--text-muted', '--accent-text', '--caution-text', '--warning-text', '--name-whisper', '--name-object'];
+
+for (const [name, theme] of Object.entries(THEMES)) {
+  test(`words read on every surface of the ${name} theme`, () => {
+    for (const word of WORDS) {
+      for (const page of PAGES) {
+        const bg = colour(theme, page);
+        const ratio = contrast(over(colour(theme, word), bg), bg);
+        // A whisker under 4.5 is let through for the darkest tint only.
+        assert.ok(ratio >= 4.4, `${word} on ${page}: ${ratio.toFixed(2)}:1`);
+      }
+    }
+    const fill = colour(theme, '--accent');
+    const ink = colour(theme, '--on-accent');
+    assert.ok(contrast(ink, fill) >= 4.5, `ink on an accent fill: ${contrast(ink, fill).toFixed(2)}:1`);
+    assert.ok(contrast(ink, colour(theme, '--accent-hover')) >= 3, 'and on the fill under the pointer');
+  });
+}
+
+test('words and ink take the tokens made for them', () => {
+  const sheet = CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+    selectors: m[1].split(',').map((s) => s.trim().replace(/\s+/g, ' ')), body: m[2]
+  }));
+  const textColour = (body) => (/(?:^|[;\s])color:\s*([^;]+)/.exec(body) || [])[1];
+  // The accent as it fills a button colours no words, bar the map pad's mark
+  // on its own dark plate; nor does the warning as it rings a toast.
+  const bare = rules.filter((r) => /^var\(--(accent|warning)\s*[,)]/.test(textColour(r.body) || ''))
+    .map((r) => r.selectors.join(', '));
+  assert.deepEqual(bare, ['.map-pan-btn--center']);
+  const of = (selector) => {
+    const rule = rules.find((r) => r.selectors.includes(selector) && textColour(r.body));
+    assert.ok(rule, 'a rule colours ' + selector);
+    return textColour(rule.body).trim();
+  };
+  assert.equal(of('.msg__name'), 'var(--accent-text)');
+  assert.equal(of('.msg__name--whisper'), 'var(--name-whisper)');
+  assert.equal(of('.msg__name--shout'), 'var(--caution-text)');
+  assert.equal(of('.msg__name--object'), 'var(--name-object)');
+  assert.equal(of('.script-permission__warning'), 'var(--caution-text)');
+  for (const onFill of ['.btn--primary', '.nav-badge', '.im-session__unread', '.im-session__count', '.login-logo__mark']) {
+    assert.equal(of(onFill), 'var(--on-accent)', onFill);
+  }
+  const tick = rules.find((r) => r.selectors.includes('input[type="checkbox"]::before'));
+  assert.match(tick.body, /border:\s*solid var\(--on-accent\)/);
+  const card = rules.find((r) => r.selectors.includes('.msg--script-dialog') && /background:/.test(r.body));
+  assert.match(card.body, /linear-gradient\(180deg, var\(--prompt-top\) 0%, var\(--bg-elevated\) 100%\)/);
+  // A name's own tone outranks the plain name's, wherever the rules stand.
+  assert.ok(rules.some((r) => r.selectors.includes('.msg__name.msg__name--region')), 'the region name');
+  // A pale page has its own script colours.
+  for (const kind of ['cmt', 'str', 'num', 'kw', 'const', 'typ', 'fn', 'ev']) {
+    assert.ok(rules.some((r) => r.selectors.includes('[data-theme="light"] .lsl-' + kind)), 'script colour ' + kind);
+  }
+});
+
 test('the quiet pill is what group counts wear, everywhere they show', () => {
   const rule = /([^{}]+)\{[^{}]*background:\s*var\(--pill-quiet-bg\)[^{}]*\}/.exec(CSS);
   assert.ok(rule, 'one rule paints the quiet pill');
