@@ -33,6 +33,8 @@ const BeeProfile = (function () {
   let imageDialog = null;
   let current = null;
   let notesSaveToken = 0;
+  let notesFeedbackTimer = null;
+  let notesTimeoutTimer = null;
   let groupRefreshTimer = null;
   let lastGroupViewKey = '';
 
@@ -1109,7 +1111,6 @@ const BeeProfile = (function () {
   function bindNotesSave(profile, root) {
     const notesInput = root.querySelector('#profile-notes-input');
     const notesSave = root.querySelector('#profile-notes-save');
-    const notesStatus = root.querySelector('#profile-notes-status');
     if (!notesInput || !notesSave || !profile.avatarId) return;
 
     // Mark the field the moment it is actually typed in, so renderAvatar knows not
@@ -1126,33 +1127,41 @@ const BeeProfile = (function () {
       notesEl.addEventListener('input', function () { notesEl.dataset.dirty = '1'; });
     }
 
-    let feedbackTimer = null;
-    let timeoutTimer = null;
-
+    // The timers of a save belong to the pane, not to one build of it: a
+    // save started after a rebuild ends what the one before left running.
     function clearNotesTimers() {
-      if (feedbackTimer) {
-        clearTimeout(feedbackTimer);
-        feedbackTimer = null;
-      }
-      if (timeoutTimer) {
-        clearTimeout(timeoutTimer);
-        timeoutTimer = null;
-      }
+      clearTimeout(notesFeedbackTimer);
+      clearTimeout(notesTimeoutTimer);
+      notesFeedbackTimer = null;
+      notesTimeoutTimer = null;
     }
 
-    function setNotesStatus(message, kind) {
-      if (!notesStatus) return;
-      notesStatus.textContent = message || '';
-      notesStatus.className = 'profile-notes-status' +
+    function paintNotesStatus(status, message, kind) {
+      if (!status) return;
+      status.textContent = message || '';
+      status.className = 'profile-notes-status' +
         (kind ? ' profile-notes-status--' + kind : '');
     }
 
+    // Where a save stands: what the status line says, and whether Save can
+    // be pressed. The pane is rebuilt on every reply about the resident - the
+    // one a save itself causes included - and the button and the line with
+    // it, so both are looked up when they are written; and the container is
+    // used again for the next profile, so only while it shows this resident.
+    function showNotesSave(message, kind, busy) {
+      const input = root.querySelector('#profile-notes-input');
+      if (!input || input.dataset.avatarId !== String(profile.avatarId)) return;
+      paintNotesStatus(root.querySelector('#profile-notes-status'), message, kind);
+      const save = root.querySelector('#profile-notes-save');
+      // Notes that have not been read stay closed to a save.
+      if (save) save.disabled = busy || input.readOnly;
+    }
+
     function releaseNotesSave(message, kind) {
-      setNotesStatus(message, kind);
-      feedbackTimer = setTimeout(function () {
-        setNotesStatus('', '');
-        notesSave.disabled = false;
-        feedbackTimer = null;
+      showNotesSave(message, kind, true);
+      notesFeedbackTimer = setTimeout(function () {
+        notesFeedbackTimer = null;
+        showNotesSave('', '', false);
       }, NOTES_FEEDBACK_MS);
     }
 
@@ -1162,35 +1171,26 @@ const BeeProfile = (function () {
       // pane is rebuilt on every async reply, so this asserts that what is on
       // screen is still about the person this handler was bound for.
       if (notesInput.dataset.avatarId !== String(profile.avatarId || '')) {
-        setNotesStatus(t('profile.notesWrongResident'), 'error');
+        paintNotesStatus(root.querySelector('#profile-notes-status'), t('profile.notesWrongResident'), 'error');
         return;
       }
       const text = notesInput.value || '';
       if (typeof BeeTransport.saveAvatarNotes !== 'function') return;
       const token = ++notesSaveToken;
       clearNotesTimers();
-      notesSave.disabled = true;
-      setNotesStatus(t('profile.saving'), 'pending');
-      timeoutTimer = setTimeout(function () {
-        if (token !== notesSaveToken) return;
-        timeoutTimer = null;
+      showNotesSave(t('profile.saving'), 'pending', true);
+      notesTimeoutTimer = setTimeout(function () {
+        notesTimeoutTimer = null;
         releaseNotesSave(t('profile.notesTimedOut'), 'error');
       }, NOTES_SAVE_TIMEOUT_MS);
       BeeTransport.saveAvatarNotes(profile.avatarId, text).then(function (result) {
         if (token !== notesSaveToken) return;
-        if (timeoutTimer) {
-          clearTimeout(timeoutTimer);
-          timeoutTimer = null;
-        }
+        clearNotesTimers();
         if (result && result.sent) {
-          // NOTE: this used to pass { silent: true } as a third argument, but
-          // mergeAvatarProfile only takes two - the flag was never read, so the
-          // merge has always emitted its change event. Dropped rather than
-          // implemented, to keep behaviour exactly as shipped.
-          BeeProfiles.mergeAvatarProfile(profile.avatarId, {
-            notes: text,
-            source: 'notes-local'
-          });
+          // Only the notes: where the rest of the profile came from is not
+          // this save's to say, and a later reply goes by it to know which
+          // fields to leave alone.
+          BeeProfiles.mergeAvatarProfile(profile.avatarId, { notes: text });
           // Saved, so there is no longer a draft to protect from the rebuilds.
           delete (notesInput as HTMLTextAreaElement).dataset.dirty;
           releaseNotesSave(t('profile.notesSaved'), 'success');
@@ -1199,10 +1199,7 @@ const BeeProfile = (function () {
         releaseNotesSave(t('profile.notesSaveFailed'), 'error');
       }).catch(function (err) {
         if (token !== notesSaveToken) return;
-        if (timeoutTimer) {
-          clearTimeout(timeoutTimer);
-          timeoutTimer = null;
-        }
+        clearNotesTimers();
         releaseNotesSave(BeeUtils.errText(err) || t('profile.notesSaveFailed'), 'error');
       });
     });
