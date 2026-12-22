@@ -319,10 +319,30 @@ const BeeInteract = (function () {
     return th('interact.nothingWithin', { range: metres(range), details: details.join(', ') });
   }
 
+  // The line over the list: how many roots there are, and how many of them
+  // the filter leaves. It is written for an empty list too, or the count of
+  // the one before would stand over it.
+  function paintTitle(shown) {
+    const title = document.getElementById('objects-title');
+    if (!title) return;
+    const totalRoots = entries.length;
+    if (!totalRoots) {
+      title.textContent = t('interact.nearbyObjects');
+    } else if (shown !== totalRoots) {
+      title.textContent = t('interact.nearbyObjectsFiltered', { shown: shown, count: totalRoots, range: metres(range) });
+    } else {
+      title.textContent = t('interact.nearbyObjectsCount', { count: totalRoots, range: metres(range) });
+    }
+  }
+
   function renderObjects() {
     const host = document.getElementById('objects-rows');
     if (!host) return;
     const shownRoots = visibleEntries();
+    paintTitle(shownRoots.length);
+    document.querySelectorAll<HTMLElement>('[data-objects-sort]').forEach(function (btn) {
+      btn.classList.toggle('objects-sort--active', btn.dataset.objectsSort === sortKey);
+    });
     host.innerHTML = '';
     if (!shownRoots.length) {
       host.innerHTML = '<p class="settings-note">' + emptyNote() + '</p>';
@@ -343,23 +363,12 @@ const BeeInteract = (function () {
         });
       }
     });
-    const title = document.getElementById('objects-title');
-    if (title) {
-      const totalRoots = entries.length;
-      if (!totalRoots) {
-        title.textContent = t('interact.nearbyObjects');
-      } else if (shownRoots.length !== totalRoots) {
-        title.textContent = t('interact.nearbyObjectsFiltered', { shown: shownRoots.length, count: totalRoots, range: metres(range) });
-      } else {
-        title.textContent = t('interact.nearbyObjectsCount', { count: totalRoots, range: metres(range) });
-      }
-    }
-    document.querySelectorAll<HTMLElement>('[data-objects-sort]').forEach(function (btn) {
-      btn.classList.toggle('objects-sort--active', btn.dataset.objectsSort === sortKey);
-    });
   }
 
   let objectsLoadBusy = false;
+  /// Counts the sessions and regions the list has been read in: the answer to
+  /// a Load asked in an earlier one is not this one's to show.
+  let scanEpoch = 0;
 
   function setObjectsControlsBusy(busy) {
     ['objects-refresh', 'objects-include-attachments', 'objects-include-physical', 'objects-range'].forEach(function (id) {
@@ -405,13 +414,16 @@ const BeeInteract = (function () {
     if (objectsLoadBusy) return;
     objectsLoadBusy = true;
     setObjectsControlsBusy(true);
+    const epoch = scanEpoch;
 
     function finishLoad() {
+      if (epoch !== scanEpoch) return;
       objectsLoadBusy = false;
       setObjectsControlsBusy(false);
     }
 
     invoke('sl_nearby_objects', nearbyQuery()).then(function (res) {
+      if (epoch !== scanEpoch) return;
       applyScanResponse(res);
       loaded = true;
       renderObjects();
@@ -427,13 +439,13 @@ const BeeInteract = (function () {
         }
         [2000, 5000].forEach(function (delayMs) {
           window.setTimeout(function () {
-            if (!objectsLoadBusy) return;
+            if (!objectsLoadBusy || epoch !== scanEpoch) return;
             if (!BeeState.gridOnline()) {
               followDone();
               return;
             }
             invoke('sl_nearby_objects', nearbyQuery()).then(function (r2) {
-              if (r2 && r2.entries) {
+              if (epoch === scanEpoch && r2 && r2.entries) {
                 applyScanResponse(r2);
                 renderObjects();
               }
@@ -444,6 +456,7 @@ const BeeInteract = (function () {
         finishLoad();
       }
     }).catch(function () {
+      if (epoch !== scanEpoch) return;
       BeeUtils.showToast(t('interact.loadFailed'), 'warning');
       finishLoad();
     });
@@ -1022,6 +1035,7 @@ const BeeInteract = (function () {
       // arrival - so clear the list rather than leave the old region's rows sitting
       // there with distances that no longer mean anything.
       BeeTransport.on('teleport-finish', function () {
+        scanEpoch += 1;
         objectsLoadBusy = false;
         setObjectsControlsBusy(false);
         entries = [];
@@ -1082,9 +1096,16 @@ const BeeInteract = (function () {
       }
       if (partial.connected !== undefined || partial.sessionLost !== undefined) paint();
     });
+    // The rows go with the session: their local ids mean other objects, or
+    // none, in the next one.
     BeeState.on('reset', function () {
       state = { sitting: false, flying: false };
       sittingOn = '';
+      sitPendingOn = '';
+      scanEpoch += 1;
+      objectsLoadBusy = false;
+      setObjectsControlsBusy(false);
+      entries = [];
       objects = [];
       loaded = false;
       Object.keys(expandedRoots).forEach(function (k) { delete expandedRoots[k]; });
@@ -1094,6 +1115,7 @@ const BeeInteract = (function () {
       if (box) box.value = '';
       closeDetails();
       paint();
+      renderObjects();
     });
     // A language switch: the state word, and the list with its title and
     // notes while the panel is showing.
