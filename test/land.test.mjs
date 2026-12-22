@@ -421,6 +421,45 @@ test('where the parcel may not be edited the lists show without a way to change 
   assert.deepEqual(updates(lost), []);
 });
 
+test('the buttons of a row come and go with the right to edit the parcel', async () => {
+  const env = load();
+  // Seen first without the right: group land, say, before the group's powers
+  // are known.
+  await openOn(env, parcel(REGION_A, 7, { canEdit: false }), 'access');
+  listsArrive(env, 7, [ANN], [BOB]);
+  await env.pane('objects');
+  env.grid('parcel-object-owners', { owners: [{ id: CAT, isGroup: false, count: 5 }] });
+  assert.equal(env.rows('land-allow-list')[0].button, null);
+  assert.equal(env.rows('land-ban-list')[0].button, null);
+  assert.equal(env.rows('land-owners-list')[0].button, null);
+
+  env.BeeState.patch({ parcel: parcel(REGION_A, 7) });
+  assert.equal(env.rows('land-allow-list')[0].button.textContent, 'Remove');
+  assert.equal(env.rows('land-ban-list')[0].button.textContent, 'Remove');
+  assert.equal(env.rows('land-owners-list')[0].button.textContent, 'Return');
+  assert.equal(env.count('requestParcelAccess'), 1, 'painted from what is known, not asked for again');
+  assert.equal(env.count('requestParcelObjectOwners'), 1);
+
+  // More news of the parcel under the same right leaves the rows as they are.
+  const listed = env.field('land-allow-list').children[0];
+  const counted = env.field('land-owners-list').children[0];
+  env.BeeState.patch({ parcel: parcel(REGION_A, 7, { primsUsed: 9 }) });
+  assert.equal(env.field('land-allow-list').children[0], listed);
+  assert.equal(env.field('land-owners-list').children[0], counted);
+
+  env.BeeState.patch({ parcel: parcel(REGION_A, 7, { canEdit: false }) });
+  assert.equal(env.rows('land-allow-list')[0].button, null);
+  assert.equal(env.rows('land-ban-list')[0].button, null);
+  assert.equal(env.rows('land-owners-list')[0].button, null);
+
+  // A count that has not arrived is not painted for the occasion.
+  const early = load();
+  await openOn(early, parcel(REGION_A, 7, { canEdit: false }), 'objects');
+  early.BeeState.patch({ parcel: parcel(REGION_A, 7) });
+  assert.equal(early.field('land-owners-status').textContent, 'Searching...');
+  assert.deepEqual(early.rows('land-owners-list'), []);
+});
+
 test('after a save, taken or refused, the list on screen is the one the parcel holds', async () => {
   const env = load();
   await openOn(env, parcel(REGION_A, 7), 'access');

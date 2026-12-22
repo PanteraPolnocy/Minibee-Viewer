@@ -126,6 +126,7 @@ const BeeLand = (function () {
       if (el) el.disabled = !canEdit;
     });
     syncListEditors();
+    syncRowButtons();
     // The avatar visibility/sound trio can only travel in the capability body.
     // Where the region offers no capability the save falls back to UDP, which
     // cannot carry them - so show them, but don't invite an edit that would
@@ -586,7 +587,9 @@ const BeeLand = (function () {
   function renderEntryList(listId, entries, onRemove, labelFn?) {
     const ul = document.getElementById(listId);
     if (!ul) return;
+    const canEdit = parcelCanEdit(BeeState.get().parcel);
     ul.innerHTML = '';
+    ul.dataset.editable = editMark(canEdit);
     // Not reported yet: a line saying "nobody" would be a guess.
     if (!entries) return;
     if (!entries.length) {
@@ -596,8 +599,6 @@ const BeeLand = (function () {
       ul.appendChild(li);
       return;
     }
-    const parcel = BeeState.get().parcel;
-    const canEdit = parcelCanEdit(parcel);
     entries.forEach(function (entry) {
       const li = document.createElement('li');
       li.className = 'land-owners-list__row';
@@ -653,6 +654,23 @@ const BeeLand = (function () {
         if (el) el.disabled = !live;
       });
     });
+  }
+
+  // A row carries the buttons the right to edit allowed when it was painted,
+  // and its list remembers which that was: when the right has changed since,
+  // the rows are painted again from what is known.
+  function editMark(canEdit) {
+    return canEdit ? '1' : '';
+  }
+
+  function syncRowButtons() {
+    const mark = editMark(parcelCanEdit(BeeState.get().parcel));
+    const stale = function (id) {
+      const ul = document.getElementById(id);
+      return !!ul && ul.dataset.editable !== mark;
+    };
+    if (stale('land-allow-list')) renderAccessLists();
+    if (ownersPainted && stale('land-owners-list')) renderOwners(lastOwners);
   }
 
   function saveList(which, entries) {
@@ -722,10 +740,10 @@ const BeeLand = (function () {
     const ul = document.getElementById('land-owners-list');
     const status = document.getElementById('land-owners-status');
     if (!ul) return;
+    const canEdit = parcelCanEdit(BeeState.get().parcel);
     ul.innerHTML = '';
+    ul.dataset.editable = editMark(canEdit);
     if (status) status.textContent = owners.length ? '' : t('land.noOtherObjects');
-    const parcel = BeeState.get().parcel;
-    const canEdit = parcelCanEdit(parcel);
     owners.forEach(function (owner) {
       const li = document.createElement('li');
       li.className = 'land-owners-list__row';
