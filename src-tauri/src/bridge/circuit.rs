@@ -368,7 +368,7 @@ impl Session {
 
     pub fn begin_covenant_transfer(&self, transfer_id: &str) {
         if let Some(st) = self.engine.lock().unwrap().as_mut() {
-            st.covenant_xfer = Some((transfer_id.to_string(), std::collections::BTreeMap::new()));
+            st.covenant_xfer = Some((transfer_id.to_string(), session::TransferParts::default()));
         }
     }
 
@@ -378,7 +378,7 @@ impl Session {
                 transfer_id: transfer_id.to_string(),
                 item_id: item_id.to_string(),
                 notecard,
-                packets: std::collections::BTreeMap::new(),
+                parts: session::TransferParts::default(),
             });
         }
     }

@@ -235,8 +235,8 @@ pub struct SessionState {
     /// packets, keyed by (local_id, list flags).
     pub access_lists: HashMap<(i64, u32), Vec<Value>>,
     /// An in-flight covenant download over the estate transfer channel:
-    /// (transfer id, packets by sequence number).
-    pub covenant_xfer: Option<(String, BTreeMap<i64, Vec<u8>>)>,
+    /// (transfer id, the packets received so far).
+    pub covenant_xfer: Option<(String, TransferParts)>,
     /// An in-flight script-source download over the asset transfer channel.
     pub script_xfer: Option<ScriptXfer>,
     /// Adjacent sims announced by EnableSimulator, keyed "ip:port", holding
@@ -261,6 +261,88 @@ pub struct RadarPending {
     pub since_ms: u64,
 }
 
+/// The packets of one download over the transfer channel. They are joined in
+/// the order of their numbers, whatever order they come in: a lost one is
+/// sent again after its successors, which wait here until their turn.
+#[derive(Debug, Default, Clone)]
+pub struct TransferParts {
+    /// The text so far: every packet before `next`, joined.
+    joined: Vec<u8>,
+    /// The number of the packet whose turn it is.
+    next: i64,
+    /// Packets that came ahead of their turn, each with its status.
+    held: BTreeMap<i64, (i64, Vec<u8>)>,
+    /// Bytes taken in, joined and held.
+    bytes: usize,
+}
+
+/// Where a download stands after one more packet.
+#[derive(Debug, PartialEq)]
+pub(crate) enum TransferStep {
+    More,
+    Done(Vec<u8>),
+    Failed,
+}
+
+impl TransferParts {
+    /// More than any covenant, script or notecard holds.
+    const MAX_BYTES: usize = 1 << 20;
+    /// Packets carry about a thousand bytes each, and an empty one that
+    /// waits still takes room.
+    const MAX_HELD: usize = 4096;
+    const MORE_FOLLOW: i64 = 0;
+    const LAST: i64 = 1;
+
+    /// Take one packet in. Status 0 says more follow and 1 that this packet
+    /// closes the transfer; any other is the sim giving the transfer up.
+    pub(crate) fn take(&mut self, packet: i64, status: i64, data: Vec<u8>) -> TransferStep {
+        if !matches!(status, Self::MORE_FOLLOW | Self::LAST) {
+            return TransferStep::Failed;
+        }
+        // The copy of a packet already here changes nothing.
+        if packet < self.next || self.held.contains_key(&packet) {
+            return TransferStep::More;
+        }
+        if self.bytes + data.len() > Self::MAX_BYTES {
+            return TransferStep::Failed;
+        }
+        self.bytes += data.len();
+        if packet > self.next {
+            if self.held.len() >= Self::MAX_HELD {
+                return TransferStep::Failed;
+            }
+            self.held.insert(packet, (status, data));
+            return TransferStep::More;
+        }
+        // Its turn: join it, and after it every packet that waited for it.
+        let mut turn = Some((status, data));
+        while let Some((status, data)) = turn {
+            self.joined.extend_from_slice(&data);
+            if status == Self::LAST {
+                return TransferStep::Done(std::mem::take(&mut self.joined));
+            }
+            self.next += 1;
+            turn = self.held.remove(&self.next);
+        }
+        TransferStep::More
+    }
+}
+
+/// Forget the download with this id and say that it failed, so that nothing
+/// waits for a text that is not coming.
+fn fail_transfer(state: &mut SessionState, id: &str) -> Option<Action> {
+    if state.covenant_xfer.as_ref().is_some_and(|(t, _)| same_uuid(t, id)) {
+        state.covenant_xfer = None;
+        let mut failed = json!({ "ok": false });
+        UiText::new("land.covenantDownloadFailed", json!({})).fields(&mut failed, "error");
+        return Some(Action::emit("covenant-text", failed));
+    }
+    let x = state.script_xfer.take_if(|x| same_uuid(&x.transfer_id, id))?;
+    let mut failed = json!({ "ok": false, "itemId": x.item_id });
+    x.failure_line().fields(&mut failed, "error");
+    Some(Action::emit(x.event(), failed))
+}
+
 /// A script or notecard text on its way down: which transfer, which inventory
 /// item it is for, and the packets received so far.
 #[derive(Debug, Default, Clone)]
@@ -270,7 +352,7 @@ pub struct ScriptXfer {
     /// true when this is a notecard download (unwrap the Linden text envelope,
     /// report as `notecard-source`); false for a plain script source.
     pub notecard: bool,
-    pub packets: BTreeMap<i64, Vec<u8>>,
+    pub parts: TransferParts,
 }
 
 impl ScriptXfer {
@@ -2398,27 +2480,20 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             }
         }
 
-        // Transfer-channel status (covenant or script-source download). A
-        // negative status means refused/unknown; surface it instead of hanging.
+        // Transfer-channel status (covenant or script-source download). Only
+        // 0 says the text is coming; with any other the sim has ended the
+        // transfer, so say that it failed instead of hanging.
         "TransferInfo" => {
             let ti = block0(decoded, "TransferInfo").cloned().unwrap_or(Value::Null);
-            let id = inst_str(&ti, "TransferID");
-            let status = inst_i64(&ti, "Status");
-            if status >= 0 {
-                return actions;
+            if inst_i64(&ti, "Status") != 0 {
+                actions.extend(fail_transfer(state, &inst_str(&ti, "TransferID")));
             }
-            if state.covenant_xfer.as_ref().is_some_and(|(t, _)| same_uuid(t, &id)) {
-                state.covenant_xfer = None;
-                let mut failed = json!({ "ok": false });
-                UiText::new("land.covenantDownloadFailed", json!({}))
-                    .fields(&mut failed, "error");
-                actions.push(Action::emit("covenant-text", failed));
-            } else if state.script_xfer.as_ref().is_some_and(|x| same_uuid(&x.transfer_id, &id)) {
-                let x = state.script_xfer.take().unwrap();
-                let mut failed = json!({ "ok": false, "itemId": x.item_id });
-                x.failure_line().fields(&mut failed, "error");
-                actions.push(Action::emit(x.event(), failed));
-            }
+        }
+
+        // The sim takes a download back before it is whole.
+        "TransferAbort" => {
+            let ti = block0(decoded, "TransferInfo").cloned().unwrap_or(Value::Null);
+            actions.extend(fail_transfer(state, &inst_str(&ti, "TransferID")));
         }
 
         // One packet of a transfer-channel download (covenant or script text).
@@ -2426,65 +2501,48 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             let td = block0(decoded, "TransferData").cloned().unwrap_or(Value::Null);
             let id = inst_str(&td, "TransferID");
             let covenant = state.covenant_xfer.as_ref().is_some_and(|(t, _)| same_uuid(t, &id));
-            let script = state.script_xfer.as_ref().is_some_and(|x| same_uuid(&x.transfer_id, &id));
-            if !covenant && !script {
+            let parts = if covenant {
+                state.covenant_xfer.as_mut().map(|(_, parts)| parts)
+            } else {
+                state.script_xfer.as_mut().filter(|x| same_uuid(&x.transfer_id, &id)).map(|x| &mut x.parts)
+            };
+            let Some(parts) = parts else {
                 return actions;
-            }
-            let packet = inst_i64(&td, "Packet");
-            let status = inst_i64(&td, "Status");
+            };
             let data = td
                 .get("Data")
                 .and_then(|v| v.as_str())
                 .and_then(|s| B64.decode(s).ok())
                 .unwrap_or_default();
-            const MAX_TRANSFER_BYTES: usize = 1 << 20;
-            {
-                let packets = if covenant {
-                    state.covenant_xfer.as_mut().map(|(_, p)| p)
-                } else {
-                    state.script_xfer.as_mut().map(|x| &mut x.packets)
-                };
-                if let Some(packets) = packets {
-                    let total: usize = packets.values().map(|d| d.len()).sum();
-                    if total + data.len() <= MAX_TRANSFER_BYTES {
-                        packets.insert(packet, data);
-                    }
+            match parts.take(inst_i64(&td, "Packet"), inst_i64(&td, "Status"), data) {
+                TransferStep::More => {}
+                TransferStep::Failed => actions.extend(fail_transfer(state, &id)),
+                TransferStep::Done(raw) if covenant => {
+                    state.covenant_xfer = None;
+                    actions.push(Action::emit(
+                        "covenant-text",
+                        json!({ "ok": true, "text": notecard_text(&raw) }),
+                    ));
                 }
-            }
-            // LLTS_DONE = 1 marks the final packet.
-            if status == 1 {
-                let assemble = |packets: BTreeMap<i64, Vec<u8>>| {
-                    let mut raw = Vec::new();
-                    for (_, chunk) in packets {
-                        raw.extend_from_slice(&chunk);
-                    }
-                    raw
-                };
-                if covenant {
-                    if let Some((_, packets)) = state.covenant_xfer.take() {
-                        actions.push(Action::emit(
-                            "covenant-text",
-                            json!({ "ok": true, "text": notecard_text(&assemble(packets)) }),
-                        ));
-                    }
-                } else if let Some(x) = state.script_xfer.take() {
-                    let raw = assemble(x.packets);
-                    if x.notecard {
-                        actions.push(Action::emit(
-                            "notecard-source",
-                            json!({
-                                "ok": true,
-                                "itemId": x.item_id,
-                                "text": notecard_text(&raw),
-                                "hasEmbeds": notecard_embedded_count(&raw) > 0,
-                            }),
-                        ));
-                    } else {
-                        let text = String::from_utf8_lossy(&raw).trim_end_matches('\0').to_string();
-                        actions.push(Action::emit(
-                            "script-source",
-                            json!({ "ok": true, "itemId": x.item_id, "text": text }),
-                        ));
+                TransferStep::Done(raw) => {
+                    if let Some(x) = state.script_xfer.take() {
+                        if x.notecard {
+                            actions.push(Action::emit(
+                                "notecard-source",
+                                json!({
+                                    "ok": true,
+                                    "itemId": x.item_id,
+                                    "text": notecard_text(&raw),
+                                    "hasEmbeds": notecard_embedded_count(&raw) > 0,
+                                }),
+                            ));
+                        } else {
+                            let text = String::from_utf8_lossy(&raw).trim_end_matches('\0').to_string();
+                            actions.push(Action::emit(
+                                "script-source",
+                                json!({ "ok": true, "itemId": x.item_id, "text": text }),
+                            ));
+                        }
                     }
                 }
             }
@@ -9416,8 +9474,8 @@ mod tests {
         assert_eq!(c["estateName"], "Bee Estate");
         assert_eq!(c["covenantId"], "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 
-        // The text arrives as transfer packets, possibly out of order.
-        st.covenant_xfer = Some(("77777777-7777-7777-7777-777777777777".into(), BTreeMap::new()));
+        // The text arrives as transfer packets.
+        st.covenant_xfer = Some(("77777777-7777-7777-7777-777777777777".into(), TransferParts::default()));
         let note = b"Linden text version 2\n{\nText length 8\nBe kind.}";
         let (head, tail) = note.split_at(20);
         let pkt = |n: i64, status: i64, data: &[u8]| json!({
@@ -9428,9 +9486,6 @@ mod tests {
                 "Data": B64.encode(data),
             }] }
         });
-        // Final packet first: it must not emit until packet 0 lands... the
-        // sim marks DONE on the LAST packet it sends, so deliver in order for
-        // the done check but verify assembly uses packet numbers.
         assert!(route(&mut st, &pkt(0, 0, head)).is_empty());
         let done = route(&mut st, &pkt(1, 1, tail));
         let t = emit_of(&done, "covenant-text").expect("covenant text");
@@ -9438,8 +9493,19 @@ mod tests {
         assert_eq!(t["text"], "Be kind.");
         assert!(st.covenant_xfer.is_none(), "transfer state cleared");
 
+        // The packet that closes the transfer can come before a lost one
+        // that is sent again: nothing is shown until that one is here too.
+        st.covenant_xfer = Some(("77777777-7777-7777-7777-777777777777".into(), TransferParts::default()));
+        assert!(route(&mut st, &pkt(1, 1, tail)).is_empty(), "half a covenant is not shown");
+        assert!(st.covenant_xfer.is_some(), "the download goes on");
+        let whole = route(&mut st, &pkt(0, 0, head));
+        let t = emit_of(&whole, "covenant-text").expect("covenant text");
+        assert_eq!(t["ok"], true);
+        assert_eq!(t["text"], "Be kind.");
+        assert!(st.covenant_xfer.is_none(), "transfer state cleared");
+
         // A refused transfer reports instead of hanging.
-        st.covenant_xfer = Some(("88888888-8888-8888-8888-888888888888".into(), BTreeMap::new()));
+        st.covenant_xfer = Some(("88888888-8888-8888-8888-888888888888".into(), TransferParts::default()));
         let fail = route(&mut st, &json!({
             "name": "TransferInfo",
             "blocks": { "TransferInfo": [{
@@ -9492,6 +9558,206 @@ mod tests {
         let e = emit_of(&fail, "script-source").expect("failure event");
         assert_eq!(e["ok"], false);
         assert_eq!(e["itemId"], "aa000000-0000-0000-0000-000000000001");
+    }
+
+    #[test]
+    fn the_packets_of_a_download_join_by_number() {
+        use TransferStep::{Done, Failed, More};
+        let text = |s: &str| s.as_bytes().to_vec();
+
+        // In order.
+        let mut parts = TransferParts::default();
+        assert_eq!(parts.take(0, 0, text("one ")), More);
+        assert_eq!(parts.take(1, 0, text("two ")), More);
+        assert_eq!(parts.take(2, 1, text("three")), Done(text("one two three")));
+
+        // The closing packet first, the rest in any order.
+        let mut parts = TransferParts::default();
+        assert_eq!(parts.take(3, 1, text("four")), More);
+        assert_eq!(parts.take(1, 0, text("two ")), More);
+        assert_eq!(parts.take(0, 0, text("one ")), More);
+        assert_eq!(parts.take(2, 0, text("three ")), Done(text("one two three four")));
+
+        // A single packet that opens and closes the transfer.
+        assert_eq!(TransferParts::default().take(0, 1, text("all")), Done(text("all")));
+        assert_eq!(TransferParts::default().take(0, 1, Vec::new()), Done(Vec::new()));
+
+        // The copy of a packet already joined, or of one that waits, changes
+        // nothing - whatever the copy carries.
+        let mut parts = TransferParts::default();
+        assert_eq!(parts.take(0, 0, text("one ")), More);
+        assert_eq!(parts.take(0, 0, text("ONE ")), More);
+        assert_eq!(parts.take(0, 1, text("ONE ")), More);
+        assert_eq!(parts.take(2, 1, text("three")), More);
+        assert_eq!(parts.take(2, 0, text("THREE")), More);
+        assert_eq!(parts.take(-1, 0, text("before the start ")), More);
+        assert_eq!(parts.take(1, 0, text("two ")), Done(text("one two three")));
+
+        // The transfer ends with the packet that closes it: one numbered
+        // past it is left out.
+        let mut parts = TransferParts::default();
+        assert_eq!(parts.take(5, 0, text("stray")), More);
+        assert_eq!(parts.take(1, 1, text("two")), More);
+        assert_eq!(parts.take(0, 0, text("one ")), Done(text("one two")));
+
+        // Any status but "more follow" and "last" is the sim giving up,
+        // whichever packet carries it.
+        for status in [-3, -2, -1, 2, 3, 99] {
+            let mut parts = TransferParts::default();
+            assert_eq!(parts.take(0, 0, text("one ")), More);
+            assert_eq!(parts.take(1, status, text("two")), Failed, "status {status}");
+            assert_eq!(TransferParts::default().take(4, status, Vec::new()), Failed, "status {status}, ahead of its turn");
+        }
+    }
+
+    #[test]
+    fn a_download_has_a_size_it_cannot_pass() {
+        use TransferStep::{Done, Failed, More};
+        let chunk = vec![b'x'; 1 << 10];
+
+        // Exactly the cap is taken whole, in order or not.
+        let mut parts = TransferParts::default();
+        for n in 0..1023 {
+            assert_eq!(parts.take(n, 0, chunk.clone()), More);
+        }
+        match parts.take(1023, 1, chunk.clone()) {
+            Done(raw) => assert_eq!(raw.len(), TransferParts::MAX_BYTES),
+            other => panic!("a download of exactly the cap is whole, got {other:?}"),
+        }
+
+        // One byte more is not, whether it is joined at once or waits.
+        let mut parts = TransferParts::default();
+        for n in 0..1024 {
+            assert_eq!(parts.take(n, 0, chunk.clone()), More);
+        }
+        assert_eq!(parts.take(1024, 1, vec![b'x']), Failed);
+        let mut parts = TransferParts::default();
+        for n in 1..=1024 {
+            assert_eq!(parts.take(n, 0, chunk.clone()), More);
+        }
+        assert_eq!(parts.take(2000, 0, vec![b'x']), Failed);
+
+        // The copy of a packet is not counted twice.
+        let mut parts = TransferParts::default();
+        for _ in 0..3 {
+            assert_eq!(parts.take(1, 0, vec![b'x'; TransferParts::MAX_BYTES / 2]), More);
+        }
+        assert_eq!(parts.take(0, 0, vec![b'x'; TransferParts::MAX_BYTES / 2]), More);
+
+        // Empty packets ahead of their turn are bounded by their number.
+        let mut parts = TransferParts::default();
+        for n in 1..=TransferParts::MAX_HELD as i64 {
+            assert_eq!(parts.take(n, 0, Vec::new()), More);
+        }
+        assert_eq!(parts.take(TransferParts::MAX_HELD as i64 + 1, 0, Vec::new()), Failed);
+        // ...and the one whose turn it is still gets in.
+        let mut parts = TransferParts::default();
+        for n in 1..=TransferParts::MAX_HELD as i64 {
+            assert_eq!(parts.take(n, 0, Vec::new()), More);
+        }
+        assert_eq!(parts.take(0, 0, Vec::new()), More);
+        assert_eq!(parts.take(TransferParts::MAX_HELD as i64 + 1, 1, vec![b'!']), Done(vec![b'!']));
+    }
+
+    #[test]
+    fn a_download_the_sim_gives_up_is_reported() {
+        const COVENANT: &str = "77777777-7777-7777-7777-777777777777";
+        const SCRIPT: &str = "99999999-9999-9999-9999-999999999999";
+        const ITEM: &str = "aa000000-0000-0000-0000-000000000001";
+        const OTHER_TRANSFER: &str = "12121212-1212-1212-1212-121212121212";
+        let both = |notecard: bool| {
+            let mut st = SessionState::default();
+            st.covenant_xfer = Some((COVENANT.into(), TransferParts::default()));
+            st.script_xfer = Some(ScriptXfer {
+                transfer_id: SCRIPT.into(),
+                item_id: ITEM.into(),
+                notecard,
+                ..Default::default()
+            });
+            st
+        };
+        let pkt = |id: &str, n: i64, status: i64, data: &[u8]| json!({
+            "name": "TransferPacket",
+            "blocks": { "TransferData": [{
+                "TransferID": id, "ChannelType": 2, "Packet": n, "Status": status,
+                "Data": B64.encode(data),
+            }] }
+        });
+        let info = |id: &str, status: i64| json!({
+            "name": "TransferInfo",
+            "blocks": { "TransferInfo": [{
+                "TransferID": id, "ChannelType": 2, "TargetType": 0, "Status": status, "Size": 0,
+                "Params": B64.encode(b""),
+            }] }
+        });
+        let abort = |id: &str| json!({
+            "name": "TransferAbort",
+            "blocks": { "TransferInfo": [{ "TransferID": id, "ChannelType": 2 }] }
+        });
+
+        // A packet that says the sim gave up ends that download, and only it.
+        for status in [-1, 2, 3] {
+            let mut st = both(false);
+            let failed = route(&mut st, &pkt(SCRIPT, 0, status, b""));
+            let e = emit_of(&failed, "script-source").expect("failure event");
+            assert_eq!(e["ok"], false, "status {status}");
+            assert_eq!(e["itemId"], ITEM);
+            assert_eq!(e["errorKey"], "scripts.downloadFailed");
+            assert_eq!(failed.len(), 1);
+            assert!(st.script_xfer.is_none(), "the download is forgotten");
+            assert!(st.covenant_xfer.is_some(), "the other download goes on");
+        }
+        let mut st = both(true);
+        let failed = route(&mut st, &pkt(SCRIPT, 3, -1, b""));
+        let e = emit_of(&failed, "notecard-source").expect("failure event");
+        assert_eq!((e["ok"].clone(), e["itemId"].clone()), (json!(false), json!(ITEM)));
+        assert_eq!(e["errorKey"], "notecards.downloadFailed");
+        let mut st = both(false);
+        let failed = route(&mut st, &pkt(COVENANT, 0, -1, b""));
+        let e = emit_of(&failed, "covenant-text").expect("failure event");
+        assert_eq!(e["ok"], false);
+        assert_eq!(e["errorKey"], "land.covenantDownloadFailed");
+        assert!(st.covenant_xfer.is_none());
+        assert!(st.script_xfer.is_some(), "the other download goes on");
+
+        // The sim takes a download back.
+        let mut st = both(false);
+        let failed = route(&mut st, &abort(SCRIPT));
+        let e = emit_of(&failed, "script-source").expect("failure event");
+        assert_eq!((e["ok"].clone(), e["itemId"].clone()), (json!(false), json!(ITEM)));
+        assert!(st.script_xfer.is_none() && st.covenant_xfer.is_some());
+        let failed = route(&mut st, &abort(COVENANT));
+        assert_eq!(emit_of(&failed, "covenant-text").expect("failure event")["ok"], false);
+        assert!(st.covenant_xfer.is_none());
+        assert!(route(&mut st, &abort(COVENANT)).is_empty(), "nothing left to take back");
+
+        // The status of a transfer: 0 says the text is coming, any other
+        // that it is not.
+        for status in [-3, -2, -1, 1, 2, 3] {
+            let mut st = both(true);
+            let failed = route(&mut st, &info(SCRIPT, status));
+            let e = emit_of(&failed, "notecard-source").expect("failure event");
+            assert_eq!(e["ok"], false, "status {status}");
+            assert!(st.script_xfer.is_none() && st.covenant_xfer.is_some());
+            let failed = route(&mut st, &info(COVENANT, status));
+            assert_eq!(emit_of(&failed, "covenant-text").expect("failure event")["ok"], false, "status {status}");
+            assert!(st.covenant_xfer.is_none());
+        }
+        let mut st = both(false);
+        assert!(route(&mut st, &info(SCRIPT, 0)).is_empty());
+        assert!(route(&mut st, &info(COVENANT, 0)).is_empty());
+        assert!(st.script_xfer.is_some() && st.covenant_xfer.is_some());
+
+        // Word about a transfer nobody asked for touches neither download.
+        assert!(route(&mut st, &info(OTHER_TRANSFER, -1)).is_empty());
+        assert!(route(&mut st, &abort(OTHER_TRANSFER)).is_empty());
+        assert!(route(&mut st, &pkt(OTHER_TRANSFER, 0, -1, b"")).is_empty());
+        assert!(route(&mut st, &pkt(OTHER_TRANSFER, 0, 1, b"not ours")).is_empty());
+        assert!(st.script_xfer.is_some() && st.covenant_xfer.is_some());
+        let done = route(&mut st, &pkt(SCRIPT, 0, 1, b"default {}"));
+        assert_eq!(emit_of(&done, "script-source").expect("script source")["text"], "default {}");
+        let done = route(&mut st, &pkt(COVENANT, 0, 1, b"Be kind."));
+        assert_eq!(emit_of(&done, "covenant-text").expect("covenant text")["text"], "Be kind.");
     }
 
     #[test]
