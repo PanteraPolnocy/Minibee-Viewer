@@ -25,8 +25,8 @@ const BeeSLBridge = (function () {
   const buddyOnline = new Map(); // id -> bool
   let buddyRoster = [];          // keep the full buddy objects so a presence change can re-emit the list
   const groupNames = new Map();  // id -> name
-  const groupActionWaiters = new Map(); // "action:groupId" -> [resolve,...] (join/leave replies)
-  const parcelInfoWaiters = new Map(); // parcelId -> [resolve, ...] (concurrent lookups)
+  // Who waits for which answer of the grid (see askAndWait).
+  const answerWaiters = new Set<{ key: string; give: (data: unknown) => void }>();
 
   function normId(id) {
     return String(id || '').toLowerCase();
@@ -98,9 +98,7 @@ const BeeSLBridge = (function () {
     // pending joinGroup/leaveGroup promise and forward it to the bus for the UI.
     pending.push(BeeBridge.listen('minibee-viewer://group-action', function (data) {
       BeeTransport.emit('group-action', data);
-      const key = (data && data.action) + ':' + normId(data && data.groupId);
-      const list = groupActionWaiters.get(key);
-      if (list) { groupActionWaiters.delete(key); list.forEach(function (r) { r(data); }); }
+      answerCame((data && data.action) + ':' + normId(data && data.groupId), data);
     }));
 
     pending.push(BeeBridge.listen('minibee-viewer://buddy-online', function (data) {
@@ -120,9 +118,7 @@ const BeeSLBridge = (function () {
     // Parcel-info lookup: resolve every pending fetchParcelInfo() for this
     // parcel, so concurrent lookups of the same id each get the reply.
     pending.push(BeeBridge.listen('minibee-viewer://parcel-info', function (data) {
-      const key = normId(data && data.parcelId);
-      const waiters = key && parcelInfoWaiters.get(key);
-      if (waiters) { parcelInfoWaiters.delete(key); waiters.forEach(function (r) { r(data); }); }
+      answerCame('parcel:' + normId(data && data.parcelId), data);
     }));
 
     return Promise.all(pending);
@@ -210,6 +206,30 @@ const BeeSLBridge = (function () {
 
   function invoke(cmd: string, args?: Record<string, unknown>) {
     return BeeBridge.invoke(cmd, args || {});
+  }
+
+  // Ask the core something the grid answers with an event of its own, and wait
+  // for that answer. Whoever asks is waiting before the question leaves: the
+  // answer comes by another road than the core's word that the question was
+  // sent, and from a grid next door it can be the first to arrive. When
+  // nobody answers within `ms`, the answer is `late`.
+  function askAndWait(key, ask, ms, late) {
+    return new Promise(function (resolve, reject) {
+      const over = function () {
+        clearTimeout(timer);
+        answerWaiters.delete(waiter);
+      };
+      const timer = setTimeout(function () { over(); resolve(late); }, ms);
+      const waiter = { key: key, give: function (data) { over(); resolve(data); } };
+      answerWaiters.add(waiter);
+      ask().catch(function (err) { over(); reject(err); });
+    });
+  }
+
+  function answerCame(key, data) {
+    answerWaiters.forEach(function (waiter) {
+      if (waiter.key === key) waiter.give(data);
+    });
   }
 
   function findCap(caps, name) {
@@ -453,29 +473,13 @@ const BeeSLBridge = (function () {
   // Join/leave are async: the sim answers with JoinGroupReply/LeaveGroupReply
   // (Rust 'group-action'). Resolve with { success } so the profile UI can react,
   // instead of the fire-and-forget send ack.
-  function waitGroupAction(action, groupId) {
-    const key = action + ':' + normId(groupId);
-    return new Promise(function (resolve) {
-      const list = groupActionWaiters.get(key) || [];
-      list.push(resolve);
-      groupActionWaiters.set(key, list);
-      setTimeout(function () {
-        const cur = groupActionWaiters.get(key);
-        if (!cur) return;
-        const i = cur.indexOf(resolve);
-        if (i === -1) return;
-        cur.splice(i, 1);
-        if (!cur.length) groupActionWaiters.delete(key);
-        resolve({ success: false, timedOut: true });
-      }, 15000);
-    });
+  function groupAction(action, command, groupId) {
+    return askAndWait(action + ':' + normId(groupId), function () {
+      return invoke(command, { groupId: groupId });
+    }, 15000, { success: false, timedOut: true });
   }
-  function joinGroup(groupId) {
-    return invoke('sl_group_join', { groupId: groupId }).then(function () { return waitGroupAction('join', groupId); });
-  }
-  function leaveGroup(groupId) {
-    return invoke('sl_group_leave', { groupId: groupId }).then(function () { return waitGroupAction('leave', groupId); });
-  }
+  function joinGroup(groupId) { return groupAction('join', 'sl_group_join', groupId); }
+  function leaveGroup(groupId) { return groupAction('leave', 'sl_group_leave', groupId); }
   function activateGroup(groupId) { return sent('sl_group_activate', { groupId: groupId || '' }); }
   function saveGroupTitle(groupId, roleId) { return sent('sl_group_save_title', { groupId: groupId, roleId: roleId }); }
 
@@ -762,22 +766,9 @@ const BeeSLBridge = (function () {
   function fetchParcelInfo(parcelId) {
     const key = normId(parcelId);
     if (!key) return Promise.reject(new Error('No parcel id'));
-    return invoke('sl_request_parcel_info', { parcelId: key }).then(function () {
-      return new Promise(function (resolve) {
-        const list = parcelInfoWaiters.get(key) || [];
-        list.push(resolve);
-        parcelInfoWaiters.set(key, list);
-        setTimeout(function () {
-          const current = parcelInfoWaiters.get(key);
-          if (!current) return;
-          const i = current.indexOf(resolve);
-          if (i === -1) return;
-          current.splice(i, 1);
-          if (current.length === 0) parcelInfoWaiters.delete(key);
-          resolve(null);
-        }, 12000);
-      });
-    });
+    return askAndWait('parcel:' + key, function () {
+      return invoke('sl_request_parcel_info', { parcelId: key });
+    }, 12000, null);
   }
 
   // --- teleport ---
