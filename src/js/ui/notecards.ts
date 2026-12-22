@@ -373,6 +373,8 @@ const BeeNotecards = (function () {
   }
 
   function reset() {
+    // As in the Scripts tab: an unsaved edit outlives the session.
+    stashDraft();
     rows = [];
     loaded = false;
     loading = false;

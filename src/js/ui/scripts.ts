@@ -1102,6 +1102,9 @@ const BeeScripts = (function () {
   }
 
   function reset() {
+    // The session ended under an open editor - a region restart, a dropped
+    // connection: what was typed and not saved is kept for the next time.
+    stashDraft();
     rows = [];
     loaded = false;
     loading = false;
