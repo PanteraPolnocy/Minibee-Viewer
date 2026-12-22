@@ -28,8 +28,9 @@ const PL = {
 };
 
 // A BeeI18n with `fetch` answering from `files` (code -> dictionary object,
-// or an Error to fail the fetch) and no DOM to speak of. The module starts
-// on lang/en.json as soon as it loads.
+// an Error to fail the fetch, or a function giving a promise of either for
+// a file that takes its time) and no DOM to speak of. The module starts on
+// lang/en.json as soon as it loads.
 function load(files = { en: EN }) {
   const html = { lang: 'en' };
   const fetched = [];
@@ -43,7 +44,8 @@ function load(files = { en: EN }) {
       // fallback, so one would only be swallowed. A URL this cannot read
       // answers 404 instead, and the test sees the wrong language.
       const match = /lang\/([A-Za-z0-9-]+)\.json$/.exec(url);
-      const body = match ? files[match[1]] : undefined;
+      let body = match ? files[match[1]] : undefined;
+      if (typeof body === 'function') body = await body();
       if (body === undefined) return { ok: false, status: 404, json: async () => ({}) };
       if (body instanceof Error) throw body;
       return { ok: true, status: 200, json: async () => body };
@@ -185,6 +187,41 @@ test('a language whose file is missing or broken falls back to English, and list
   off();
   await BeeI18n.load('en');
   assert.deepEqual(heard, ['en', 'en']);
+});
+
+test('of two switches under way the one asked for last stands, whichever file is read first', async () => {
+  const slow = () => { let release; const body = new Promise((resolve) => { release = resolve; }); return { body, release }; };
+  const polish = slow();
+  const files = { en: EN, pl: () => polish.body, de: { 'common.cancel': 'Abbrechen' } };
+  const { BeeI18n, html } = load(files);
+  const heard = [];
+  BeeI18n.onChange((code) => heard.push(code));
+
+  const first = BeeI18n.load('pl'); // its file takes its time
+  const second = BeeI18n.load('de');
+  assert.equal(await second, 'de');
+  polish.release(PL);
+  assert.equal(await first, 'de', 'the late one changes nothing, and says what is in effect');
+  assert.equal(BeeI18n.lang(), 'de');
+  assert.equal(html.lang, 'de');
+  assert.equal(BeeI18n.t('common.cancel'), 'Abbrechen');
+  assert.deepEqual(heard, ['de'], 'listeners hear of the one switch that happened');
+
+  // The same with English asked for last, which has no file to wait for.
+  const again = slow();
+  files.pl = () => again.body;
+  const third = BeeI18n.load('pl');
+  assert.equal(await BeeI18n.load('en'), 'en');
+  again.release(PL);
+  await third;
+  assert.equal(BeeI18n.lang(), 'en');
+  assert.equal(BeeI18n.t('common.cancel'), 'Cancel');
+  assert.deepEqual(heard, ['de', 'en']);
+
+  // A switch on its own is not held back by the ones before it.
+  files.pl = PL;
+  assert.equal(await BeeI18n.load('pl'), 'pl');
+  assert.equal(BeeI18n.t('common.cancel'), 'Anuluj');
 });
 
 test('without lang/en.json the keys stand in for the words, and the next load tries again', async () => {

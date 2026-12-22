@@ -159,8 +159,11 @@ const BeeI18n = (function () {
 
   // Switch to `code`, retranslate the markup and tell the listeners. An
   // unknown code, or a file that cannot be read, means English. Resolves to
-  // the language in effect.
+  // the language in effect. Of two switches under way the one asked for last
+  // stands, whichever file is read first.
+  let loadSeq = 0;
   async function load(code) {
+    const mine = ++loadSeq;
     await ensureEnglish();
     let next = known(code) ? String(code) : DEFAULT;
     let words = {};
@@ -171,6 +174,7 @@ const BeeI18n = (function () {
         next = DEFAULT;
       }
     }
+    if (mine !== loadSeq) return lang;
     lang = next;
     dict = words;
     rules = pluralRules(lang) || englishRules;
