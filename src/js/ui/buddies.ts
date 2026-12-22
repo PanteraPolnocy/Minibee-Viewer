@@ -30,13 +30,6 @@ const BeeBuddies = (function () {
     return '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>';
   }
 
-  function rightsLabel(buddy) {
-    const parts = [];
-    if (buddy.rightsGiven & 1) parts.push(t('people.rightMap'));
-    if (buddy.rightsGiven & 2) parts.push(t('people.rightEdit'));
-    return parts.length ? parts.join(', ') : t('interact.permNone');
-  }
-
   function renderItem(buddy) {
     const li = document.createElement('li');
     li.className = 'entity-item';
