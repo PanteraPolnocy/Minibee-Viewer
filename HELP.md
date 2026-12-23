@@ -85,7 +85,7 @@ Links in chat and IM open the map, profiles, or your browser. Unfamiliar website
 
 **Friends** - tap for profile, IM, teleport, remove. Filter online-only; search by name or private note.
 
-**Blocked** - grid-wide mute list. Block or unblock from a profile, IM, or here. Blocked residents' chat, IMs, offers, and script prompts are hidden while blocked (objects and groups muted from a full viewer stay silenced too, even though only people are listed).
+**Blocked** - grid-wide mute list. Block or unblock from a profile, IM, or here. Blocked residents' chat, IMs, offers, and script prompts are hidden while blocked, and so are the group invitations and group notices they send (a notice you open from a group's Notices tab is still shown). Only people are listed, but the whole list holds: objects and groups blocked elsewhere on the account stay silenced too, and so does anything blocked by name alone.
 
 **Profiles** - About, picks, groups, private Notes (even on yourself). Pay, teleport offer/request, add/remove friend, block, report abuse.
 
