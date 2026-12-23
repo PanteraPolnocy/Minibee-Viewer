@@ -657,7 +657,15 @@ impl Session {
 
     pub fn set_tp_target(&self, target: Option<serde_json::Value>) {
         if let Some(st) = self.engine.lock().unwrap().as_mut() {
-            st.tp_target = target;
+            st.teleport_requested(target);
+        }
+    }
+
+    /// The user called the running teleport off (see
+    /// `SessionState::teleport_cancelled`).
+    pub fn teleport_cancelled(&self) {
+        if let Some(st) = self.engine.lock().unwrap().as_mut() {
+            st.teleport_cancelled();
         }
     }
 

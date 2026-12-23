@@ -2266,8 +2266,9 @@ pub async fn sl_teleport_home(app: AppHandle, state: State<'_, Arc<AppState>>) -
 pub async fn sl_teleport_cancel(state: State<'_, Arc<AppState>>) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
     // A cancelled trip never reaches the arrival that would consume its
-    // recorded destination, so drop it here.
-    s.set_tp_target(None);
+    // recorded destination, so that goes here, and so do the progress notes
+    // the sim may still send for it.
+    s.teleport_cancelled();
     s.send_encoded(
         "TeleportCancel",
         &json!({ "Info": [{ "AgentID": agent, "SessionID": sess }] }),
@@ -2914,7 +2915,7 @@ pub fn logout_on_exit(app: &AppHandle) {
 // Teleport flags used when accepting a lure.
 const TP_VIA_LURE: u32 = 1 << 2;
 const TP_VIA_GODLIKE_LURE: u32 = 1 << 8;
-const TP_DISABLE_CANCEL: u32 = 1 << 11;
+const TP_DISABLE_CANCEL: u32 = crate::bridge::session::TELEPORT_DISABLE_CANCEL;
 
 /// What follows a lure. A summons - a lure sent by the grid's staff - is
 /// followed as one, and not as an ordinary lure besides: the two kinds are

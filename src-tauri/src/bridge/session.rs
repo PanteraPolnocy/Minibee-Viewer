@@ -163,6 +163,10 @@ pub struct SessionState {
     /// Where the last teleport was aimed, so `teleport-started` can tell the UI the
     /// destination. TeleportStart itself only carries flags.
     pub tp_target: Option<Value>,
+    /// The user called the running teleport off. Until another begins or this
+    /// one ends, its progress notes are not passed on: nothing is under way
+    /// for them to report on.
+    pub tp_cancelled: bool,
     /// Wall-clock ms, refreshed by the IO layer before every route() call so that
     /// time-based dedup stays deterministic and testable.
     pub now_ms: u64,
@@ -1546,6 +1550,40 @@ fn tp_target_region_name(state: &SessionState) -> Option<String> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string())
+}
+
+/// The teleport flag that takes the trip out of the traveller's hands: a
+/// summons, or being sent home.
+pub const TELEPORT_DISABLE_CANCEL: u32 = 1 << 11;
+
+/// Whether a teleport's own flags leave it the traveller's to call off.
+fn teleport_may_be_cancelled(flags: i64) -> bool {
+    flags & i64::from(TELEPORT_DISABLE_CANCEL) == 0
+}
+
+impl SessionState {
+    /// A teleport was asked for: where it is aimed, when the asker knows, so
+    /// that its start and its arrival can name the place. Whatever was known
+    /// of an earlier trip goes.
+    pub(crate) fn teleport_requested(&mut self, target: Option<Value>) {
+        self.tp_target = target;
+        self.tp_cancelled = false;
+    }
+
+    /// The user called the running teleport off. A trip called off never
+    /// reaches the arrival that would use up its recorded destination, and
+    /// its progress notes stop here.
+    pub(crate) fn teleport_cancelled(&mut self) {
+        self.tp_target = None;
+        self.tp_cancelled = true;
+    }
+
+    /// The trip is over, one way or another, or the avatar is somewhere new:
+    /// nothing recorded about a teleport outlives it.
+    fn teleport_over(&mut self) {
+        self.tp_target = None;
+        self.tp_cancelled = false;
+    }
 }
 
 /// Whether an IM carries the grid's own name where a resident's would stand:
@@ -3989,15 +4027,22 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             }));
         }
 
-        // A teleport progress note.
+        // A teleport progress note, and whether the trip may still be called
+        // off. A trip that was called off has no more to say.
         "TeleportProgress" => {
-            let message = field_text(decoded, "Info", "Message").unwrap_or_default();
-            actions.push(Action::emit("teleport-progress", json!({ "message": message.trim() })));
+            if !state.tp_cancelled {
+                let message = field_text(decoded, "Info", "Message").unwrap_or_default();
+                let flags = as_i64(field(decoded, "Info", "TeleportFlags"));
+                actions.push(Action::emit(
+                    "teleport-progress",
+                    json!({ "message": message.trim(), "canCancel": teleport_may_be_cancelled(flags) }),
+                ));
+            }
         }
 
         // A teleport failure, except "could not teleport closer" actually means we arrived.
         "TeleportFailed" => {
-            state.tp_target = None; // this trip is over either way
+            state.teleport_over(); // this trip is over either way
             let reason = field_text(decoded, "Info", "Reason").unwrap_or_default();
             let reason = reason.trim();
             if reason.to_lowercase().contains("could not teleport closer") {
@@ -4036,10 +4081,13 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             }
         }
 
-        // The teleport has begun, confirmed by the sim.
+        // The teleport has begun, confirmed by the sim, which also says
+        // whether it may be called off. A start is a trip under way, whatever
+        // was called off before it.
         "TeleportStart" => {
             let flags = as_i64(field(decoded, "Info", "TeleportFlags"));
-            let mut started = json!({ "flags": flags });
+            state.tp_cancelled = false;
+            let mut started = json!({ "flags": flags, "canCancel": teleport_may_be_cancelled(flags) });
             if let Some(t) = state.tp_target.clone() {
                 if let (Some(dst), Some(obj)) = (started.as_object_mut(), t.as_object()) {
                     for (k, v) in obj {
@@ -4052,7 +4100,7 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
 
         // A within-region teleport: it completes immediately, with no sim change.
         "TeleportLocal" => {
-            state.tp_target = None;
+            state.teleport_over();
             let (px, py, pz) = vec3(field(decoded, "Info", "Position"));
             state.last_pos = Some([px, py, pz]);
             actions.extend(stand_up_on_arrival(state));
@@ -5086,7 +5134,9 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
             }
             // Consumed: the name must never outlive its own trip (a landmark
             // or lure arrival carries no target of its own to overwrite it).
-            state.tp_target = None;
+            // An arrival is followed even when the trip was called off: the
+            // avatar has been moved, and the next trip's notes are its own.
+            state.teleport_over();
             // Nobody arrives by teleport still sitting on what they left.
             actions.extend(stand_up_on_arrival(state));
             // The old region's objects and neighbours are gone whatever the
@@ -5114,7 +5164,7 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
             {
                 return actions;
             }
-            state.tp_target = None; // whatever was recorded, we're somewhere new now
+            state.teleport_over(); // whatever was recorded, we're somewhere new now
             let rd = body.get("RegionData").and_then(|v| v.as_array()).and_then(|a| a.first());
             let sim_ip = rd.map(|r| llsd_ip(r.get("SimIP"))).unwrap_or_default();
             let sim_port = rd.and_then(|r| r.get("SimPort")).and_then(|v| v.as_u64()).unwrap_or(0) as u16;
@@ -5319,7 +5369,7 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
         // A teleport failure also arrives via the EventQueue, so surface it to stop
         // the UI waiting (e.g. an invalid destination -> "invalid_tport").
         "TeleportFailed" => {
-            state.tp_target = None; // this trip is over either way
+            state.teleport_over(); // this trip is over either way
             let reason = body
                 .get("Info")
                 .and_then(|v| v.as_array())

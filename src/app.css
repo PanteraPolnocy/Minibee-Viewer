@@ -7244,6 +7244,12 @@ button.profile-uuid--menu:focus-visible {
   from { margin-left: 0; }
   to { margin-left: 65%; }
 }
+/* The way out, while the grid leaves the trip the traveller's to call off. */
+.tp-progress__cancel { margin-top: 18px; }
+.tp-progress__cancel:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
 
 /* ============================================================
    Nearby chat - optional "nearby people" strip beside the

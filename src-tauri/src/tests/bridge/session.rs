@@ -4080,6 +4080,88 @@ fn a_failed_or_local_teleport_drops_the_recorded_destination() {
 }
 
 #[test]
+fn a_teleport_says_with_its_start_and_with_every_note_whether_it_may_be_called_off() {
+    let start = |flags: u32| json!({ "name": "TeleportStart", "blocks": { "Info": [{ "TeleportFlags": flags }] } });
+    let note = |flags: u32| json!({ "name": "TeleportProgress", "blocks": {
+        "AgentData": [{ "AgentID": ME }],
+        "Info": [{ "TeleportFlags": flags, "Message": B64.encode(b"resolving\0") }],
+    } });
+    let mut st = SessionState::default();
+    // An ordinary trip is the traveller's to call off.
+    assert_eq!(emit_of(&route(&mut st, &start(1 << 4)), "teleport-started").unwrap()["canCancel"], true);
+    let a = route(&mut st, &note(1 << 4));
+    let said = emit_of(&a, "teleport-progress").unwrap();
+    assert_eq!((said["message"].as_str(), said["canCancel"].as_bool()), (Some("resolving"), Some(true)));
+    // A summons, or being sent home, is not: the grid marks it with the
+    // twelfth bit of its flags. Each note speaks for itself.
+    let forced: u32 = (1 << 11) | (1 << 4);
+    assert_eq!(emit_of(&route(&mut st, &start(forced)), "teleport-started").unwrap()["canCancel"], false);
+    assert_eq!(emit_of(&route(&mut st, &note(forced)), "teleport-progress").unwrap()["canCancel"], false);
+    assert_eq!(emit_of(&route(&mut st, &note(0)), "teleport-progress").unwrap()["canCancel"], true);
+}
+
+#[test]
+fn a_teleport_called_off_says_no_more_until_another_begins_or_it_ends() {
+    let start = json!({ "name": "TeleportStart", "blocks": { "Info": [{ "TeleportFlags": 0 }] } });
+    let note = json!({ "name": "TeleportProgress", "blocks": {
+        "Info": [{ "TeleportFlags": 0, "Message": B64.encode(b"resolving\0") }],
+    } });
+    let noted = |st: &mut SessionState| emit_of(&route(st, &note), "teleport-progress").is_some();
+    let called_off = || {
+        let mut st = SessionState { sim_ip: "1.1.1.1".into(), sim_port: 13000, ..Default::default() };
+        st.teleport_requested(Some(json!({ "regionName": "Aurora" })));
+        st.teleport_cancelled();
+        st
+    };
+
+    // Called off: the destination recorded for it goes, and the notes the
+    // sim still sends for it are not passed on, however many come.
+    let mut st = called_off();
+    assert!(st.tp_target.is_none());
+    assert!(!noted(&mut st) && !noted(&mut st));
+
+    // A start is a trip under way again, and its notes are heard.
+    assert!(emit_of(&route(&mut st, &start), "teleport-started").is_some());
+    assert!(noted(&mut st));
+
+    // So are those of a trip asked for anew.
+    let mut st = called_off();
+    st.teleport_requested(None);
+    assert!(noted(&mut st));
+
+    // A trip the sim says has failed is over, by either road it says so.
+    let mut st = called_off();
+    route(&mut st, &json!({ "name": "TeleportFailed", "blocks": { "Info": [{ "AgentID": "x", "Reason": B64.encode(b"Region full\0") }] } }));
+    assert!(noted(&mut st), "a failure over the circuit");
+    let mut st = called_off();
+    route_eq(&mut st, "TeleportFailed", &json!({ "Info": [{ "Reason": "Region full" }] }));
+    assert!(noted(&mut st), "a failure over the event queue");
+
+    // So is one that ended as a move within the region, and so is whatever
+    // was under way once the avatar has walked into the next region.
+    let mut st = called_off();
+    route(&mut st, &json!({ "name": "TeleportLocal", "blocks": { "Info": [{
+        "AgentID": "x", "LocationID": 1, "Position": [20.0, 30.0, 40.0],
+        "LookAt": [0.0, 0.0, 0.0], "TeleportFlags": 0,
+    }] } }));
+    assert!(noted(&mut st), "a move within the region");
+    let mut st = called_off();
+    route_eq(&mut st, "CrossedRegion", &json!({
+        "RegionData": [{ "SimIP": [2, 2, 2, 2], "SimPort": 13001, "SeedCapability": "https://new/seed" }],
+        "Info": [{ "Position": [10.0, 20.0, 30.0], "LookAt": [1.0, 0.0, 0.0] }],
+    }));
+    assert!(noted(&mut st), "a walk into the next region");
+
+    // An arrival that comes all the same - the sim had gone too far to stop -
+    // is followed like any other: the circuit moves and the page is told.
+    let mut st = called_off();
+    let a = route_eq(&mut st, "TeleportFinish", &json!({ "Info": [{ "SimIP": [2, 2, 2, 2], "SimPort": 13001, "SeedCapability": "" }] }));
+    assert!(a.iter().any(|x| matches!(x, Action::Retarget { .. })), "the circuit follows the avatar");
+    assert!(emit_of(&a, "teleport-finish").is_some());
+    assert!(noted(&mut st), "and the next trip's notes are its own");
+}
+
+#[test]
 fn avatar_notes_reply_yields_only_once_the_cap_has_answered() {
     let pkt = json!({
         "name": "AvatarNotesReply",

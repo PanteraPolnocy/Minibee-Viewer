@@ -488,3 +488,25 @@ test('what a blocked resident hands over is filed in Trash by the step an offer 
     'move_object(state, session, object_id, &trash).await'
   ], 'filing in Trash');
 });
+
+test('a teleport called off is the session\'s to know before the sim is told', () => {
+  // The session keeps the notes of a trip that was called off to itself, so
+  // it hears of the cancel first: no note slips out in between.
+  const cancel = between(read('commands.rs'), 'pub async fn sl_teleport_cancel(', '\n}\n');
+  inOrder(cancel, ['s.teleport_cancelled();', '"TeleportCancel"'], 'a cancel');
+  const circuit = read('bridge/circuit.rs');
+  placed(between(circuit, 'pub fn teleport_cancelled(&self) {', '\n    }\n'), ['st.teleport_cancelled();']);
+
+  // Every teleport asked for goes through one door, which also lets an
+  // earlier cancel go: the next trip's notes are its own.
+  placed(between(circuit, 'pub fn set_tp_target(&self, target: Option<serde_json::Value>) {', '\n    }\n'), [
+    'st.teleport_requested(target);'
+  ]);
+  const commands = read('commands.rs');
+  for (const ask of ['pub async fn sl_teleport_to(', 'pub async fn sl_teleport_to_agent(', 'pub async fn sl_teleport_home(',
+    'pub async fn sl_accept_teleport_offer(']) {
+    assert.ok(between(commands, ask, '\n}\n').includes('s.set_tp_target('), 'through it: ' + ask);
+  }
+  assert.ok(between(read('bridge/landmarks.rs'), 'pub async fn sl_teleport_landmark(', '\n}\n').includes('s.set_tp_target(target);'),
+    'and a landmark\'s too');
+});
