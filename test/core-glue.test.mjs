@@ -68,6 +68,27 @@ test('a logout ends a reconnect that is under way, whichever of its steps it is 
   inOrder(logout, ['state.creds.clear();', 'state.logout_gen.fetch_add(1,', 'active_ids(&state)?'], 'a logout');
 });
 
+test('a resident the name capability gave no name for is asked for over the circuit', () => {
+  // The capability can fail for a whole request, answer with an error, list
+  // an id as unknown or leave it out: each time the id is still to ask. Not
+  // one a name is held for, though: the circuit answers with a legacy name,
+  // and that would take the place of the display name held.
+  const resolve = between(read('bridge/caps.rs'), 'async fn resolve_display_names(', '\n}\n');
+  inOrder(resolve, [
+    'session.cap("GetDisplayNames")',
+    'session.request_uuid_names(ids).await;',
+    'for chunk in ids.chunks(40) {',
+    'let rows = named_rows(ex.status, &parsed);',
+    'rich.extend(rows);',
+    'let unnamed = session.filter_names_needed(ids_without_a_name(ids, &rich));',
+    'session.request_uuid_names(&unnamed).await;'
+  ], 'names asked for');
+  // One request of several that fails ends nothing: the others are made, and
+  // what it asked about is asked over the circuit with the rest.
+  const requests = between(resolve, 'for chunk in ids.chunks(40) {', 'let unnamed =');
+  assert.ok(!requests.includes('return') && !requests.includes('.await?'), 'no way out of the requests but their end');
+});
+
 test('voice endpoints of a region next door that answer late are not kept', () => {
   // They are asked for over the web, and the answer can take its time: by
   // then the session may be over, or the avatar in another region.

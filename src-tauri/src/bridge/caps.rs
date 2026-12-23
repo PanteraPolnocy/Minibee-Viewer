@@ -87,9 +87,38 @@ pub(crate) fn name_parts(row: &Value) -> (String, String, String) {
     (display, user, label)
 }
 
+/// The names one GetDisplayNames answer gives, a row for each as the page
+/// takes them. An answer that is no success gives none, whatever it carries.
+fn named_rows(status: u16, parsed: &Value) -> Vec<Value> {
+    if !(200..300).contains(&status) {
+        return Vec::new();
+    }
+    let agents = parsed.get("agents").and_then(|v| v.as_array());
+    agents
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let id = row.get("id").or_else(|| row.get("agent_id")).and_then(|v| v.as_str()).unwrap_or("");
+            let (display, user, label) = name_parts(row);
+            (!id.is_empty() && !label.is_empty())
+                .then(|| json!({ "id": id, "name": label, "displayName": display, "userName": user }))
+        })
+        .collect()
+}
+
+/// The ids asked about that no row names - listed as unknown, left out, or
+/// part of a request that failed - in the order asked. The null id is nobody.
+fn ids_without_a_name(ids: &[String], rows: &[Value]) -> Vec<String> {
+    let named: std::collections::HashSet<String> = rows.iter().map(|r| field(r, "id").to_ascii_lowercase()).collect();
+    ids.iter()
+        .filter(|id| !crate::bridge::inventory::is_zero_uuid(id) && !named.contains(&id.to_ascii_lowercase()))
+        .cloned()
+        .collect()
+}
+
 /// Resolve agent display names through the GetDisplayNames cap and feed the
 /// engine name cache (emits `names-updated`). Falls back to UDP when the cap is
-/// missing or individual ids are unresolved.
+/// missing, and for every id it gave no name for.
 pub(crate) async fn resolve_display_names(
     app: &AppHandle,
     state: &Arc<AppState>,
@@ -114,9 +143,7 @@ pub(crate) async fn resolve_display_names(
         vec![("X-SecondLife-Session-ID".to_string(), agent_session)]
     };
 
-    let mut resolved: Vec<(String, String)> = Vec::new();
     let mut rich: Vec<Value> = Vec::new();
-    let mut bad_ids: Vec<String> = Vec::new();
     for chunk in ids.chunks(40) {
         let query = chunk
             .iter()
@@ -126,7 +153,7 @@ pub(crate) async fn resolve_display_names(
         let sep = if base.contains('?') { "&" } else { "?" };
         let url = format!("{base}{sep}{query}");
         let (pin, _) = proxy::simhost_pin(&url, "").await;
-        let ex = match proxy::exchange(
+        match proxy::exchange(
             &state.ua,
             "GET",
             &url,
@@ -139,42 +166,22 @@ pub(crate) async fn resolve_display_names(
         )
         .await
         {
-            Ok(e) => e,
-            Err(e) => {
-                crate::dlog!("GetDisplayNames: chunk HTTP error, falling back to UDP: {}", e);
-                bad_ids.extend(chunk.iter().cloned());
-                continue;
-            }
-        };
-        let parsed = codec::llsd::parse(&ex.body, &ex.content_type).unwrap_or(Value::Null);
-        if let Some(agents) = parsed.get("agents").and_then(|v| v.as_array()) {
-            for row in agents {
-                let id = row
-                    .get("id")
-                    .or_else(|| row.get("agent_id"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                if id.is_empty() {
-                    continue;
+            Ok(ex) => {
+                let parsed = codec::llsd::parse(&ex.body, &ex.content_type).unwrap_or(Value::Null);
+                let rows = named_rows(ex.status, &parsed);
+                if rows.is_empty() {
+                    crate::dlog!("GetDisplayNames: HTTP {} named nobody of {}", ex.status, chunk.len());
                 }
-                let (display, user, label) = name_parts(row);
-                if !label.is_empty() {
-                    resolved.push((id.clone(), label.clone()));
-                    rich.push(json!({ "id": id, "name": label, "displayName": display, "userName": user }));
-                }
+                rich.extend(rows);
             }
-        }
-        if let Some(bad) = parsed.get("bad_ids").and_then(|v| v.as_array()) {
-            for v in bad {
-                if let Some(s) = v.as_str() {
-                    if !s.is_empty() {
-                        bad_ids.push(s.to_string());
-                    }
-                }
-            }
+            Err(e) => crate::dlog!("GetDisplayNames: chunk HTTP error, falling back to UDP: {}", e),
         }
     }
+    let resolved: Vec<(String, String)> =
+        rich.iter().map(|r| (field(r, "id").to_string(), field(r, "name").to_string())).collect();
+    // The old lookup answers with a legacy name, which would take the place of
+    // a display name held: it is for the ids nothing at all is known of.
+    let unnamed = session.filter_names_needed(ids_without_a_name(ids, &rich));
 
     let sample: String = rich
         .iter()
@@ -207,14 +214,14 @@ pub(crate) async fn resolve_display_names(
             let _ = app.emit("minibee-viewer://names-updated", json!({ "names": names_out }));
         }
     }
-    if !bad_ids.is_empty() {
-        session.request_uuid_names(&bad_ids).await;
+    if !unnamed.is_empty() {
+        session.request_uuid_names(&unnamed).await;
     }
     crate::dlog!(
         "GetDisplayNames: requested={} resolved={} fellBackToUdp={} sample=[{}]",
         ids.len(),
         resolved.len(),
-        bad_ids.len(),
+        unnamed.len(),
         sample
     );
     Ok(())
@@ -1326,6 +1333,74 @@ mod tests {
         // A default display name gives no display, so the label falls back to username.
         let row2 = json!({ "id": "y", "username": "bob.resident", "display_name": "Bob Resident", "is_display_name_default": true });
         assert_eq!(name_parts(&row2), (String::new(), "bob.resident".into(), "bob.resident".into()));
+    }
+
+    const RUTH: &str = "aaaaaaaa-0000-0000-0000-000000000001";
+    const BOB: &str = "aaaaaaaa-0000-0000-0000-000000000002";
+    const CAT: &str = "aaaaaaaa-0000-0000-0000-000000000003";
+    const DAN: &str = "aaaaaaaa-0000-0000-0000-000000000004";
+
+    fn names_answer() -> Value {
+        json!({
+            "agents": [
+                { "id": RUTH, "username": "ruth.resident", "display_name": "Ruthie", "is_display_name_default": false },
+                { "agent_id": BOB, "username": "bob.resident", "display_name": "Bob Resident", "is_display_name_default": true },
+            ],
+            "bad_ids": [CAT],
+        })
+    }
+
+    #[test]
+    fn a_names_answer_gives_a_row_for_each_name_in_it() {
+        assert_eq!(
+            named_rows(200, &names_answer()),
+            vec![
+                json!({ "id": RUTH, "name": "Ruthie", "displayName": "Ruthie", "userName": "ruth.resident" }),
+                json!({ "id": BOB, "name": "bob.resident", "displayName": "", "userName": "bob.resident" }),
+            ]
+        );
+        // A row that names nobody, or gives nobody a name, is no row.
+        let odd = json!({ "agents": [
+            { "username": "nobody.resident" },
+            { "id": CAT },
+            { "id": CAT, "username": "  " },
+            "not a row",
+            { "id": RUTH, "username": "ruth.resident" },
+        ] });
+        assert_eq!(
+            named_rows(299, &odd),
+            vec![json!({ "id": RUTH, "name": "ruth.resident", "displayName": "", "userName": "ruth.resident" })]
+        );
+        for no_list in [Value::Null, json!([]), json!("agents"), json!({ "agents": RUTH }), json!({ "bad_ids": [RUTH] })] {
+            assert!(named_rows(200, &no_list).is_empty(), "{no_list}");
+        }
+    }
+
+    #[test]
+    fn an_answer_that_is_no_success_names_nobody() {
+        for status in [0, 199, 300, 304, 404, 429, 500, 503] {
+            assert!(named_rows(status, &names_answer()).is_empty(), "{status}");
+        }
+    }
+
+    #[test]
+    fn every_id_left_without_a_name_is_one_to_ask_the_old_way() {
+        let asked = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let rows = named_rows(200, &names_answer());
+        // Listed as unknown, or simply left out of the answer.
+        assert_eq!(ids_without_a_name(&asked(&[RUTH, CAT, BOB, DAN]), &rows), asked(&[CAT, DAN]));
+        // A request that failed named nobody: all of it is still to ask.
+        assert_eq!(ids_without_a_name(&asked(&[RUTH, BOB]), &[]), asked(&[RUTH, BOB]));
+        // The case an id is written in makes no other resident of it.
+        let shouted = RUTH.to_ascii_uppercase();
+        assert!(ids_without_a_name(&asked(&[shouted.as_str()]), &rows).is_empty());
+        let loud = named_rows(200, &json!({ "agents": [{ "id": shouted, "username": "ruth.resident" }] }));
+        assert!(ids_without_a_name(&asked(&[RUTH]), &loud).is_empty());
+        // Nobody is behind the null id, or behind none at all.
+        assert_eq!(
+            ids_without_a_name(&asked(&["00000000-0000-0000-0000-000000000000", "", CAT]), &rows),
+            asked(&[CAT])
+        );
     }
 
     fn caps_from(pairs: &[(&str, &str)]) -> std::collections::HashMap<String, String> {
