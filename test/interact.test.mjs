@@ -511,6 +511,47 @@ test('a mark\'s menu is the row\'s own, opened where the mark is', async () => {
   assert.deepEqual(page.calls[page.calls.length - 1], { cmd: 'sl_object_sit', args: { objectId: second.id } });
 });
 
+test('a row\'s menu opened from the keys stands at the row', async () => {
+  const page = boot({ sl_nearby_objects: scan([root(1), root(2)]) });
+  await page.load();
+  const menu = page.el('context-menu');
+  menu.hidden = true;
+  // Where the menu was last put. A key press carries no pointer, and the
+  // menu used to stay there, wherever on the page that was.
+  menu.style.left = '700px';
+  menu.style.top = '40px';
+  const row = page.rows()[1];
+  row.getBoundingClientRect = () => ({ left: 300, top: 150, width: 400, height: 28 });
+  let held = false;
+  row.fire('keydown', { key: 'Enter', preventDefault() { held = true; } });
+  assert.equal(menu.hidden, false);
+  assert.equal(held, true, 'the key is the row\'s own');
+  assert.equal(menu.style.left, '312px', 'a little in from the row\'s edge');
+  assert.equal(menu.style.top, '178px', 'and under it');
+  // It is that row's menu.
+  menu.children[1].click();
+  assert.deepEqual(page.calls[page.calls.length - 1], { cmd: 'sl_object_touch', args: { localId: 102 } });
+
+  // Space opens it as well, and no other key does.
+  row.fire('keydown', { key: ' ' });
+  assert.equal(menu.hidden, false);
+  menu.hidden = true;
+  held = false;
+  row.fire('keydown', { key: 'ArrowDown', preventDefault() { held = true; } });
+  assert.equal(menu.hidden, true);
+  assert.equal(held, false, 'an arrow is left to move the focus');
+
+  // A pointer still opens it where the pointer is.
+  row.fire('click', { clientX: 420, clientY: 160 });
+  assert.equal(menu.style.left, '420px');
+  assert.equal(menu.style.top, '160px');
+  // And a row at the foot of the page has its menu kept on the page.
+  row.getBoundingClientRect = () => ({ left: 300, top: 660, width: 400, height: 28 });
+  row.fire('keydown', { key: 'Enter' });
+  assert.equal(menu.style.left, '312px');
+  assert.equal(menu.style.top, (700 - 200 - 8) + 'px');
+});
+
 test('the owner named under the picture is the one the list names', async () => {
   const owner = '11111111-1111-1111-1111-111111111111';
   const stranger = '22222222-2222-2222-2222-222222222222';

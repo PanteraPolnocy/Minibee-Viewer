@@ -231,7 +231,9 @@ const BeeInteract = (function () {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       if (e.target.closest('.objects-cell--expandable')) return;
       e.preventDefault();
-      showRowMenu(e, obj);
+      // A key press has no pointer to open the menu at: it opens at the row.
+      const box = row.getBoundingClientRect();
+      showRowMenu({ clientX: box.left + 12, clientY: box.top + box.height }, obj);
     });
   }
 

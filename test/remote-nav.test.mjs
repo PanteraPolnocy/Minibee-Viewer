@@ -34,9 +34,14 @@ function load(shell) {
     body: {},
     activeElement: null
   };
+  // A click the module makes itself, kept as what it was made of.
+  class MouseEvent {
+    constructor(type, init) { this.type = type; this.init = init; }
+  }
   const BeeRemoteNav = loadBeeModule('js/ui/remote-nav.ts', 'BeeRemoteNav', {
     window: win,
     document: doc,
+    MouseEvent,
     BeeState: { on: () => {} },
     BeeUtils: { showToast: () => {}, storageGet: (_key, fallback) => fallback, storageSet: () => {} },
     BeeNavigation: { switchTab: () => {} }
@@ -349,6 +354,57 @@ test('typing that reaches a field which never asked for the keyboard wakes it', 
   const enter = keyPress('Enter');
   env.capturing.keydown(enter);
   assert.equal(enter.defaultPrevented, false, 'its Enter sends; it is not taken for a first Select');
+});
+
+// --- the centre key under another name ---
+//
+// A button, a link and a row of the object list hear Enter by themselves. A
+// pad whose centre key arrives as "Select", or only as key code 23, presses
+// none of them: for those the module makes the click.
+
+test('the centre key under another name is a click on what hears only Enter by itself', () => {
+  const env = television();
+  const clicks = [];
+  const stop = (tagName, attrs = {}) => ({
+    tagName,
+    isContentEditable: false,
+    getAttribute: (name) => (name in attrs ? attrs[name] : null),
+    hasAttribute: (name) => name in attrs,
+    getBoundingClientRect: () => ({ left: 100, top: 200, right: 500, bottom: 228 }),
+    dispatchEvent: (event) => { clicks.push(event); return true; }
+  });
+  const press = (el, key, keyCode) => {
+    env.doc.activeElement = el;
+    const e = keyPress(key);
+    if (keyCode) e.keyCode = keyCode;
+    env.listeners.keydown(e);
+    return e;
+  };
+
+  // A row of the object list, which opens its menu on Enter by itself.
+  const row = stop('DIV', { role: 'row', tabindex: '0' });
+  assert.equal(press(row, 'Enter').defaultPrevented, false, 'Enter is the row\'s own');
+  assert.equal(clicks.length, 0);
+  assert.equal(press(row, 'Select').defaultPrevented, true);
+  assert.equal(clicks.length, 1, 'it used to be left unpressed');
+  assert.equal(clicks[0].type, 'click');
+  assert.deepEqual([clicks[0].init.clientX, clicks[0].init.clientY], [124, 214], 'where the row is, for a menu that opens at the pointer');
+  assert.equal(press(row, 'Unidentified', 23).defaultPrevented, true, 'the key code alone says it too');
+  assert.equal(clicks.length, 2);
+
+  // A button, the same.
+  const button = stop('BUTTON');
+  assert.equal(press(button, 'Enter').defaultPrevented, false);
+  assert.equal(press(button, 'Select').defaultPrevented, true);
+  assert.equal(clicks.length, 3);
+
+  // A stretch of text the page made focusable only scrolls: nothing to press.
+  const text = stop('DIV', { tabindex: '0' });
+  assert.equal(press(text, 'Select').defaultPrevented, false);
+  assert.equal(clicks.length, 3);
+  // And any other key is nobody's click.
+  assert.equal(press(row, 'a').defaultPrevented, false);
+  assert.equal(clicks.length, 3);
 });
 
 test('the shell reports the centre key by the name the page answers to', () => {

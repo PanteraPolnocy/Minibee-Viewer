@@ -724,7 +724,9 @@ const BeeRemoteNav = (function () {
       }
       return;
     }
-    if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') {
+    // A row with keys of its own hears Enter as a button does, and no more
+    // than a button the centre key under another name.
+    if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY' || el.getAttribute('role') === 'row') {
       if (!isEnter) {
         e.preventDefault();
         clickAt(el);
