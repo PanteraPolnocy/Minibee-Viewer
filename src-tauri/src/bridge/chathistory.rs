@@ -370,10 +370,8 @@ fn same_id(a: &str, b: &str) -> bool {
 /// hold up is left out and the others stand.
 pub fn parse_page(page: &Value, me: &str, peer: &str) -> Option<Vec<Row>> {
     let wanted = conversation_id(me, peer);
-    if let Some(echoed) = page.get("conversation_id").and_then(|v| v.as_str()) {
-        if echoed != wanted {
-            return None;
-        }
+    if let Some(echoed) = page.get("conversation_id").and_then(|v| v.as_str()) && echoed != wanted {
+        return None;
     }
     let messages = page.get("messages")?.as_array()?;
     let mut seen = HashSet::new();
@@ -388,10 +386,10 @@ pub fn parse_page(page: &Value, me: &str, peer: &str) -> Option<Vec<Row>> {
             if !outgoing && !same_id(from_id, peer) {
                 return None;
             }
-            if let Some(conversation) = m.get("conversation_id").and_then(|v| v.as_str()) {
-                if conversation != wanted {
-                    return None;
-                }
+            if let Some(conversation) = m.get("conversation_id").and_then(|v| v.as_str())
+                && conversation != wanted
+            {
+                return None;
             }
             // A row without a kind is taken for a plain message.
             let dialog = m.get("dialog").map_or(Some(0), |d| d.as_i64())?;
@@ -415,7 +413,7 @@ pub fn parse_page(page: &Value, me: &str, peer: &str) -> Option<Vec<Row>> {
         })
         .filter(|row| seen.insert(row.id.clone()))
         .collect();
-    rows.sort_by(|a, b| a.key.cmp(&b.key));
+    rows.sort_by_key(|a| a.key);
     Some(rows)
 }
 

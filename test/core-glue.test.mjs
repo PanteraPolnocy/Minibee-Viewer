@@ -535,7 +535,7 @@ test('what a blocked resident hands over is filed in Trash by the step an offer 
   const respond = between(read('commands.rs'), 'pub async fn sl_inventory_offer_respond(', '\n}\n');
   inOrder(respond, [
     '"ImprovedInstantMessage"',
-    'if decline_leaves_a_copy(group_notice, task, accept) {',
+    'if decline_leaves_a_copy(group_notice, task, accept)',
     'crate::bridge::inventory::discard_offer(&state, &session, &item).await;'
   ], 'a decline');
 

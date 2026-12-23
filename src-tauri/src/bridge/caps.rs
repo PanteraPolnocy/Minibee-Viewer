@@ -208,7 +208,7 @@ pub(crate) async fn resolve_display_names(
             .collect();
         let names_out: Vec<Value> = rich
             .into_iter()
-            .filter(|r| r.get("id").and_then(|v| v.as_str()).map_or(false, |id| changed_ids.contains(id)))
+            .filter(|r| r.get("id").and_then(|v| v.as_str()).is_some_and(|id| changed_ids.contains(id)))
             .collect();
         if !names_out.is_empty() {
             let _ = app.emit("minibee-viewer://names-updated", json!({ "names": names_out }));
@@ -855,10 +855,8 @@ pub async fn sl_remote_parcel(
 
 fn cap_str(v: &Value, keys: &[&str]) -> String {
     for k in keys {
-        if let Some(s) = v.get(k).and_then(|x| x.as_str()) {
-            if !s.is_empty() {
-                return s.to_string();
-            }
+        if let Some(s) = v.get(k).and_then(|x| x.as_str()) && !s.is_empty() {
+            return s.to_string();
         }
     }
     String::new()
@@ -1010,7 +1008,7 @@ pub async fn sl_fetch_agent_profile(app: AppHandle, state: State<'_, Arc<AppStat
 /// failure where nothing works - and `Some(map)` after a successful fetch, where
 /// an individual cap may still be missing.
 fn assess_caps(caps: Option<&std::collections::HashMap<String, String>>) -> (bool, Option<UiText>, Option<UiText>) {
-    let has = |name: &str| caps.map_or(false, |m| m.get(name).map_or(false, |v| !v.trim().is_empty()));
+    let has = |name: &str| caps.is_some_and(|m| m.get(name).is_some_and(|v| !v.trim().is_empty()));
     let cap_count = caps.map_or(0, |m| m.len());
 
     // Non-fatal caps: losing one degrades a specific feature rather than the whole
@@ -1068,7 +1066,7 @@ fn emit_assessment(
     let mut status = json!({
         "ok": ok,
         "capCount": caps.map_or(0, |m| m.len()),
-        "eventQueue": caps.map_or(false, |m| m.get("EventQueueGet").map_or(false, |v| !v.trim().is_empty())),
+        "eventQueue": caps.is_some_and(|m| m.get("EventQueueGet").is_some_and(|v| !v.trim().is_empty())),
         "title": "",
         "detail": "",
         "source": source,

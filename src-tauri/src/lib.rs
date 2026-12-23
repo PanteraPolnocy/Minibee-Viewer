@@ -20,10 +20,10 @@ use tauri::{Emitter, Manager};
 #[cfg(target_os = "windows")]
 fn silence_native_context_menu(window: &tauri::WebviewWindow) {
     let _ = window.with_webview(|webview| unsafe {
-        if let Ok(core) = webview.controller().CoreWebView2() {
-            if let Ok(settings) = core.Settings() {
-                let _ = settings.SetAreDefaultContextMenusEnabled(false.into());
-            }
+        if let Ok(core) = webview.controller().CoreWebView2()
+            && let Ok(settings) = core.Settings()
+        {
+            let _ = settings.SetAreDefaultContextMenusEnabled(false);
         }
     });
 }

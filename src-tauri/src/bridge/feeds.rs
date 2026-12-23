@@ -156,20 +156,16 @@ fn item_link(node: roxmltree::Node) -> String {
 fn item_image(node: roxmltree::Node, body_html: &str) -> String {
     for c in node.children().filter(|c| c.is_element()) {
         let name = c.tag_name().name();
-        if matches!(name, "content" | "thumbnail") {
-            if let Some(url) = c.attribute("url") {
-                let ty = c.attribute("type").unwrap_or("image");
-                if ty.starts_with("image") || name == "thumbnail" {
-                    return url.to_string();
-                }
+        if matches!(name, "content" | "thumbnail") && let Some(url) = c.attribute("url") {
+            let ty = c.attribute("type").unwrap_or("image");
+            if ty.starts_with("image") || name == "thumbnail" {
+                return url.to_string();
             }
         }
         if name == "enclosure" {
             let ty = c.attribute("type").unwrap_or("");
-            if ty.starts_with("image") {
-                if let Some(url) = c.attribute("url") {
-                    return url.to_string();
-                }
+            if ty.starts_with("image") && let Some(url) = c.attribute("url") {
+                return url.to_string();
             }
         }
     }

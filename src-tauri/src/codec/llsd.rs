@@ -54,10 +54,8 @@ fn parse_int_prefix(s: &str) -> i64 {
     while end < b.len() && b[end].is_ascii_digit() {
         end += 1;
     }
-    if end > digits_start {
-        if let Ok(n) = t[..end].parse::<i64>() {
-            return n;
-        }
+    if end > digits_start && let Ok(n) = t[..end].parse::<i64>() {
+        return n;
     }
     t.parse::<f64>().ok().map(|f| f as i64).unwrap_or(0)
 }

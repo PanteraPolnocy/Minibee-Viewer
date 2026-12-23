@@ -137,11 +137,9 @@ pub fn log(source: &str, msg: &str) {
     if !is_enabled() {
         return;
     }
-    if let Ok(mut guard) = SINK.lock() {
-        if let Some(file) = guard.as_mut() {
-            let _ = writeln!(file, "{} [{}] {}", millis(), source, msg);
-            let _ = file.flush();
-        }
+    if let Ok(mut guard) = SINK.lock() && let Some(file) = guard.as_mut() {
+        let _ = writeln!(file, "{} [{}] {}", millis(), source, msg);
+        let _ = file.flush();
     }
 }
 

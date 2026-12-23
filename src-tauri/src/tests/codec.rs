@@ -29,7 +29,7 @@ fn zerocode_expand_wrap_form() {
 fn zerocode_expand_is_capped() {
     // A ~64KB all-zero zerocoded body must not amplify without bound.
     let mut pkt = vec![0x80u8, 0, 0, 0, 1, 0];
-    pkt.extend(std::iter::repeat(0u8).take(64_000));
+    pkt.extend(std::iter::repeat_n(0u8, 64_000));
     let out = zerocode_expand(&pkt);
     assert!(out.len() <= 0x2000 + 256, "expanded {} bytes", out.len());
 }

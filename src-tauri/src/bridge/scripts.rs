@@ -592,10 +592,8 @@ pub async fn sl_lsl_language(app: tauri::AppHandle, state: State<'_, Arc<AppStat
     let Some(cap) = session.cap("LSLSyntax") else {
         return Ok(fallback_language());
     };
-    if let Some((url, cached)) = state.lsl_syntax.lock().unwrap().as_ref() {
-        if *url == cap {
-            return Ok(cached.clone());
-        }
+    if let Some((url, cached)) = state.lsl_syntax.lock().unwrap().as_ref() && *url == cap {
+        return Ok(cached.clone());
     }
     let cache_path = syntax_cache_path(&app);
     let disk = cache_path.as_deref().and_then(read_syntax_cache);
@@ -619,10 +617,8 @@ pub async fn sl_lsl_language(app: tauri::AppHandle, state: State<'_, Arc<AppStat
         Some(doc) => {
             let mut lang = transform_syntax(&doc);
             lang["cacheVersion"] = json!(SYNTAX_CACHE_VERSION);
-            if let Some(path) = &cache_path {
-                if let Ok(text) = serde_json::to_string(&lang) {
-                    let _ = std::fs::write(path, text);
-                }
+            if let Some(path) = &cache_path && let Ok(text) = serde_json::to_string(&lang) {
+                let _ = std::fs::write(path, text);
             }
             lang
         }

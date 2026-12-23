@@ -481,7 +481,7 @@ fn quantized_pos_at(data: &[u8], off: usize) -> Option<[f32; 3]> {
 }
 
 /// The table itself, plus the bookkeeping the list command needs.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ObjectTable {
     rows: HashMap<u32, ObjectRow>,
     /// LocalIDs of rows thrown away on the way out of a region - see
@@ -500,19 +500,6 @@ pub struct ObjectTable {
     /// its updates name it. Beside the rows and not in them: few objects in
     /// a region are worn, and every row would have paid for the field.
     worn_items: HashMap<u32, [u8; 16]>,
-}
-
-impl Default for ObjectTable {
-    fn default() -> Self {
-        Self {
-            rows: HashMap::new(),
-            dropped: Vec::new(),
-            dropped_region: (0, 0),
-            cached_ids: HashSet::new(),
-            coarse_agents: HashMap::new(),
-            worn_items: HashMap::new(),
-        }
-    }
 }
 
 /// What an avatar wears, as far as the updates of its attachments say.
@@ -991,12 +978,11 @@ impl ObjectTable {
         if row.attachment_state == 0 && !self.is_parented_to_avatar(root) {
             return None;
         }
-        if row.parent_id != 0 {
-            if let Some(parent) = self.rows.get(&row.parent_id) {
-                if parent.pcode == PCODE_AVATAR {
-                    return Some(row.parent_id);
-                }
-            }
+        if row.parent_id != 0
+            && let Some(parent) = self.rows.get(&row.parent_id)
+            && parent.pcode == PCODE_AVATAR
+        {
+            return Some(row.parent_id);
         }
         if !is_zero_id(&row.owner_id) {
             return self
@@ -1181,12 +1167,10 @@ impl ObjectTable {
 
         let mut children_by_root: HashMap<u32, Vec<u32>> = HashMap::new();
         for &id in by_id.keys() {
-            if let Some(row) = self.rows.get(&id) {
-                if row.parent_id != 0 {
-                    let root = self.root_local_id(id);
-                    if root != id {
-                        children_by_root.entry(root).or_default().push(id);
-                    }
+            if let Some(row) = self.rows.get(&id) && row.parent_id != 0 {
+                let root = self.root_local_id(id);
+                if root != id {
+                    children_by_root.entry(root).or_default().push(id);
                 }
             }
         }
@@ -1358,10 +1342,10 @@ impl ObjectTable {
                 continue;
             }
             tracked += 1;
-            if let Some(pos) = self.region_pos_for_list(root) {
-                if distance_sq(from, pos) <= range_sq {
-                    in_range += 1;
-                }
+            if let Some(pos) = self.region_pos_for_list(root)
+                && distance_sq(from, pos) <= range_sq
+            {
+                in_range += 1;
             }
         }
         (tracked, in_range)

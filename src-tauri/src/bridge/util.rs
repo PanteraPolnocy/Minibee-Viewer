@@ -89,10 +89,8 @@ pub fn normalize_sim_ip_str(raw: &str) -> String {
     if is_valid_ip(s) {
         return s.to_string();
     }
-    if s.chars().all(|c| c.is_ascii_digit()) {
-        if let Ok(u) = s.parse::<u64>() {
-            return long2ip((u & 0xFFFF_FFFF) as u32);
-        }
+    if s.chars().all(|c| c.is_ascii_digit()) && let Ok(u) = s.parse::<u64>() {
+        return long2ip((u & 0xFFFF_FFFF) as u32);
     }
     // Hostname: leave it unchanged. DNS gets resolved asynchronously at the
     // point of use (circuit::open via lookup_host); a blocking getaddrinfo
@@ -170,29 +168,28 @@ pub fn normalize_seed_url(url: &str) -> String {
     }
 
     // Parsed-URL branch: a `simhost-N` host with `/HEX.agni.secondlife.io.../cap/...`.
-    if let Ok(parsed) = reqwest::Url::parse(&url) {
-        if let Some(host) = parsed.host_str() {
-            if SIMHOST_HOST.is_match(host) {
-                let mut full_path = parsed.path().to_string();
-                if let Some(q) = parsed.query() {
-                    full_path.push('?');
-                    full_path.push_str(q);
-                }
-                if let Some(f) = parsed.fragment() {
-                    full_path.push('#');
-                    full_path.push_str(f);
-                }
-                if let Some(caps) = SEED_SIMHOST_PATH.captures(&full_path) {
-                    let hex = &caps[1];
-                    let port = caps
-                        .get(2)
-                        .map(|m| m.as_str().to_string())
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or_else(|| parsed.port().map(|p| format!(":{p}")).unwrap_or_default());
-                    let tail = &caps[3];
-                    return format!("https://{host}{hex}.agni.secondlife.io{port}{tail}");
-                }
-            }
+    if let Ok(parsed) = reqwest::Url::parse(&url)
+        && let Some(host) = parsed.host_str()
+        && SIMHOST_HOST.is_match(host)
+    {
+        let mut full_path = parsed.path().to_string();
+        if let Some(q) = parsed.query() {
+            full_path.push('?');
+            full_path.push_str(q);
+        }
+        if let Some(f) = parsed.fragment() {
+            full_path.push('#');
+            full_path.push_str(f);
+        }
+        if let Some(caps) = SEED_SIMHOST_PATH.captures(&full_path) {
+            let hex = &caps[1];
+            let port = caps
+                .get(2)
+                .map(|m| m.as_str().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| parsed.port().map(|p| format!(":{p}")).unwrap_or_default());
+            let tail = &caps[3];
+            return format!("https://{host}{hex}.agni.secondlife.io{port}{tail}");
         }
     }
 

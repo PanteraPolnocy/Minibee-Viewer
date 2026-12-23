@@ -253,11 +253,11 @@ impl Session {
     }
 
     pub fn clear_objects_for_teleport(&self, grid_x: i64, grid_y: i64) {
-        if let Some(st) = self.engine.lock().unwrap().as_mut() {
-            if st.region_grid_x != grid_x || st.region_grid_y != grid_y {
-                let here = (st.region_grid_x, st.region_grid_y);
-                st.objects.clear_for_teleport(here);
-            }
+        if let Some(st) = self.engine.lock().unwrap().as_mut()
+            && (st.region_grid_x != grid_x || st.region_grid_y != grid_y)
+        {
+            let here = (st.region_grid_x, st.region_grid_y);
+            st.objects.clear_for_teleport(here);
         }
     }
 
@@ -950,18 +950,18 @@ impl Session {
         // when it arrives by UDP, where whoever sits on the path can forge it:
         // the template marks those, and the grid names more at login. Nothing
         // of such a packet is used - not its acks, not its sequence number.
-        if let Some(name) = decoded.get("name").and_then(|v| v.as_str()) {
-            if refused_over_udp(&reg, &self.udp_banned, name) {
-                crate::dlog!("recv: dropped {} - never valid over UDP", name);
-                return;
-            }
+        if let Some(name) = decoded.get("name").and_then(|v| v.as_str())
+            && refused_over_udp(&reg, &self.udp_banned, name)
+        {
+            crate::dlog!("recv: dropped {} - never valid over UDP", name);
+            return;
         }
         // Log inbound message names, skipping the constant keepalive/ack chatter, so
         // a diagnostic run shows exactly which sim replies are landing.
-        if let Some(name) = decoded.get("name").and_then(|v| v.as_str()) {
-            if !matches!(name, "PacketAck" | "StartPingCheck" | "CompletePingCheck") {
-                crate::dlog!("recv {}", name);
-            }
+        if let Some(name) = decoded.get("name").and_then(|v| v.as_str())
+            && !matches!(name, "PacketAck" | "StartPingCheck" | "CompletePingCheck")
+        {
+            crate::dlog!("recv {}", name);
         }
 
         // Clear out the reliable sends the sim just acked (both piggybacked and via PacketAck).
@@ -969,47 +969,47 @@ impl Session {
             let ids: Vec<u32> = acks.iter().filter_map(|v| v.as_u64().map(|n| n as u32)).collect();
             self.clear_acks(&ids);
         }
-        if decoded.get("name").and_then(|v| v.as_str()) == Some("PacketAck") {
-            if let Some(pkts) = decoded.get("blocks").and_then(|b| b.get("Packets")).and_then(|a| a.as_array()) {
-                let ids: Vec<u32> = pkts.iter().filter_map(|p| p.get("ID").and_then(|v| v.as_u64()).map(|n| n as u32)).collect();
-                self.clear_acks(&ids);
-            }
+        if decoded.get("name").and_then(|v| v.as_str()) == Some("PacketAck")
+            && let Some(pkts) = decoded.get("blocks").and_then(|b| b.get("Packets")).and_then(|a| a.as_array())
+        {
+            let ids: Vec<u32> = pkts.iter().filter_map(|p| p.get("ID").and_then(|v| v.as_u64()).map(|n| n as u32)).collect();
+            self.clear_acks(&ids);
         }
 
         // We owe an ack for reliable inbound, and we drop duplicate resends: a
         // packet carrying the RESENT flag whose seq we've already processed gets
         // re-acked (so the sim stops resending) but isn't routed a second time.
         let mut duplicate_resend = false;
-        if decoded.get("reliable").and_then(|v| v.as_bool()) == Some(true) {
-            if let Some(seq) = decoded.get("seq").and_then(|v| v.as_u64()) {
-                let seq = seq as u32;
-                self.pending_acks.lock().unwrap().push(seq);
-                let resent = decoded
-                    .get("flags")
-                    .and_then(|v| v.as_u64())
-                    .map(|f| (f as u8) & codec::FLAG_RESENT != 0)
-                    .unwrap_or(false);
-                let now = mono_ms();
-                let mut recent = self.recent_reliable.lock().unwrap();
-                // Drop entries past the sim's ~60s resend window; anything still
-                // inside it stays put, so a genuine resend is always caught.
-                while let Some(&(_, t)) = recent.front() {
-                    if now.saturating_sub(t) > 60_000 {
-                        recent.pop_front();
-                    } else {
-                        break;
-                    }
-                }
-                if recent.iter().any(|&(s, _)| s == seq) {
-                    if resent {
-                        duplicate_resend = true;
-                    }
+        if decoded.get("reliable").and_then(|v| v.as_bool()) == Some(true)
+            && let Some(seq) = decoded.get("seq").and_then(|v| v.as_u64())
+        {
+            let seq = seq as u32;
+            self.pending_acks.lock().unwrap().push(seq);
+            let resent = decoded
+                .get("flags")
+                .and_then(|v| v.as_u64())
+                .map(|f| (f as u8) & codec::FLAG_RESENT != 0)
+                .unwrap_or(false);
+            let now = mono_ms();
+            let mut recent = self.recent_reliable.lock().unwrap();
+            // Drop entries past the sim's ~60s resend window; anything still
+            // inside it stays put, so a genuine resend is always caught.
+            while let Some(&(_, t)) = recent.front() {
+                if now.saturating_sub(t) > 60_000 {
+                    recent.pop_front();
                 } else {
-                    recent.push_back((seq, now));
-                    // Purely a memory backstop, set well above any 60s burst of reliables.
-                    while recent.len() > 8192 {
-                        recent.pop_front();
-                    }
+                    break;
+                }
+            }
+            if recent.iter().any(|&(s, _)| s == seq) {
+                if resent {
+                    duplicate_resend = true;
+                }
+            } else {
+                recent.push_back((seq, now));
+                // Purely a memory backstop, set well above any 60s burst of reliables.
+                while recent.len() > 8192 {
+                    recent.pop_front();
                 }
             }
         }
@@ -1151,11 +1151,11 @@ impl Session {
                         .filter(|id| !id.is_empty())
                         .filter(|id| {
                             let key = id.to_ascii_lowercase();
-                            if recent.contains_key(&key) {
-                                false
-                            } else {
-                                recent.insert(key, now);
+                            if let std::collections::hash_map::Entry::Vacant(e) = recent.entry(key) {
+                                e.insert(now);
                                 true
+                            } else {
+                                false
                             }
                         })
                         .collect()
@@ -1409,8 +1409,8 @@ fn now_ms() -> u64 {
 }
 
 /// Monotonic milliseconds since process start. Circuit liveness, resend, and
-/// dedup timing all use this, so a wall-clock jump (NTP/VM/manual) can't fake a
-/// >100s silence and trigger a spurious session-lost; `now_ms` (wall) stays for
+/// dedup timing all use this, so a wall-clock jump (NTP/VM/manual) can't fake a >100s
+/// silence and trigger a spurious session-lost; `now_ms` (wall) stays for
 /// the UI timestamps that genuinely want real time.
 static MONO_BASE: Lazy<Instant> = Lazy::new(Instant::now);
 fn mono_ms() -> u64 {
@@ -1764,10 +1764,8 @@ const NO_FIX: [f32; 3] = [128.0, 128.0, 25.0];
 /// Where distances are measured from: the avatar's object-update position when known,
 /// otherwise the last coarse/teleport position we emitted.
 fn agent_eye(st: &SessionState) -> [f32; 3] {
-    if !st.agent_id.is_empty() {
-        if let Some(pos) = st.objects.agent_region_pos(&st.agent_id) {
-            return pos;
-        }
+    if !st.agent_id.is_empty() && let Some(pos) = st.objects.agent_region_pos(&st.agent_id) {
+        return pos;
     }
     st.last_pos
         .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])

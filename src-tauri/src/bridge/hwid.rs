@@ -109,10 +109,8 @@ fn windows_ids() -> (Option<String>, Option<String>, Option<u32>) {
     ) -> Option<String> {
         let rows: Vec<HashMap<String, Variant>> = con.raw_query(query).ok()?;
         for row in rows {
-            if let Some(Variant::String(s)) = row.get(field) {
-                if !s.trim().is_empty() {
-                    return Some(s.trim().to_string());
-                }
+            if let Some(Variant::String(s)) = row.get(field) && !s.trim().is_empty() {
+                return Some(s.trim().to_string());
             }
         }
         None

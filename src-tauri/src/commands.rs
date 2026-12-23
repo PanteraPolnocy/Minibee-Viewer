@@ -352,10 +352,8 @@ fn parse_cargo_lock(text: &str) -> Vec<(String, String)> {
             name = None;
         } else if let Some(v) = line.strip_prefix("name = \"") {
             name = Some(v.trim_end_matches('"').to_string());
-        } else if let Some(v) = line.strip_prefix("version = \"") {
-            if let Some(n) = name.take() {
-                out.push((n, v.trim_end_matches('"').to_string()));
-            }
+        } else if let Some(v) = line.strip_prefix("version = \"") && let Some(n) = name.take() {
+            out.push((n, v.trim_end_matches('"').to_string()));
         }
     }
     out
@@ -377,7 +375,7 @@ pub fn app_packages() -> Cmd {
     for section in ["dependencies", "devDependencies"] {
         if let Some(map) = manifest.get(section).and_then(|v| v.as_object()) {
             for (name, ver) in map {
-                let ver = ver.as_str().unwrap_or("").trim_start_matches(|c| c == '^' || c == '~');
+                let ver = ver.as_str().unwrap_or("").trim_start_matches(['^', '~']);
                 node.push((name.clone(), ver.to_string()));
             }
         }
@@ -981,14 +979,14 @@ pub async fn sl_inventory_offer_respond(
     // side, since the server never takes it back. Best effort, off the
     // command's own path - the decline has gone out, and a failed move must
     // not turn into a failed decline. Unknown Trash folder or item: skip.
-    if decline_leaves_a_copy(group_notice, task, accept) {
-        if let Some(item) = item_id.as_deref().and_then(|raw| require_uuid(raw, "item").ok()) {
-            let state = state.inner().clone();
-            let session = s.clone();
-            tokio::spawn(async move {
-                crate::bridge::inventory::discard_offer(&state, &session, &item).await;
-            });
-        }
+    if decline_leaves_a_copy(group_notice, task, accept)
+        && let Some(item) = item_id.as_deref().and_then(|raw| require_uuid(raw, "item").ok())
+    {
+        let state = state.inner().clone();
+        let session = s.clone();
+        tokio::spawn(async move {
+            crate::bridge::inventory::discard_offer(&state, &session, &item).await;
+        });
     }
     Ok(json!({ "ok": true, "sent": true }))
 }
@@ -1336,10 +1334,10 @@ async fn await_dir_results(s: &Arc<crate::bridge::circuit::Session>, query_id: &
 fn dir_wait_over(progress: Option<(usize, u64)>, wall_now: u64, waited: Duration) -> bool {
     const IDLE_MS: u64 = 700;
     const DEADLINE: Duration = Duration::from_millis(8_000);
-    if let Some((rows, last_ms)) = progress {
-        if rows > DIR_PAGE || wall_now.saturating_sub(last_ms) >= IDLE_MS {
-            return true;
-        }
+    if let Some((rows, last_ms)) = progress
+        && (rows > DIR_PAGE || wall_now.saturating_sub(last_ms) >= IDLE_MS)
+    {
+        return true;
     }
     waited >= DEADLINE
 }
@@ -1612,11 +1610,9 @@ async fn send_one_agent_update(
 pub async fn sl_set_data_saver(state: State<'_, Arc<AppState>>, enabled: bool) -> Cmd {
     crate::bridge::session::set_data_saver(enabled);
     let mut applied = false;
-    if let Some(s) = state.active() {
-        if let Some(body) = s.agent_throttle_body() {
-            s.send_encoded("AgentThrottle", &body, true).await;
-            applied = true;
-        }
+    if let Some(s) = state.active() && let Some(body) = s.agent_throttle_body() {
+        s.send_encoded("AgentThrottle", &body, true).await;
+        applied = true;
     }
     crate::dlog!("data saver {} (live session told: {})", if enabled { "on" } else { "off" }, applied);
     Ok(json!({ "ok": true, "dataSaver": enabled, "applied": applied }))
@@ -1648,10 +1644,8 @@ pub async fn sl_set_message_options(
     // Only the switch going on fetches here. The same call arrives when the
     // other setting changes, and a login's own fetch must be left to wait
     // for the block list.
-    if offline_messages && !fetched_before {
-        if let Some(s) = state.active() {
-            s.request_offline_messages(true).await;
-        }
+    if offline_messages && !fetched_before && let Some(s) = state.active() {
+        s.request_offline_messages(true).await;
     }
     Ok(json!({ "ok": true, "offlineMessages": offline_messages, "gridHistory": grid_history }))
 }
@@ -2321,7 +2315,7 @@ pub async fn sl_block_agent(
     // Lindens can't be blocked - but only where Lindens exist, and judged by the
     // resolved account name when we have it, not whatever label the UI passed
     // (which can be a display name that merely ends in "Linden").
-    let linden_grid = state.currency.lock().unwrap().as_ref().map_or(false, |c| c.linden_grid);
+    let linden_grid = state.currency.lock().unwrap().as_ref().is_some_and(|c| c.linden_grid);
     let check = s.cached_name_of(&agent_id).unwrap_or_else(|| label.clone());
     if linden_grid && is_linden_name(&check) {
         return Err(ui_err("err.lindensCannotBeBlocked", json!({})));
@@ -3411,13 +3405,11 @@ pub async fn sl_start_session(app: AppHandle, state: State<'_, Arc<AppState>>, p
 
     if let Some(connected) = params.get("connected") {
         let mut connected = connected.clone();
-        if let Some(p) = session.last_position() {
-            if let Some(obj) = connected.as_object_mut() {
-                obj.insert(
-                    "position".into(),
-                    json!({ "x": p[0], "y": p[1], "z": p[2] }),
-                );
-            }
+        if let Some(p) = session.last_position() && let Some(obj) = connected.as_object_mut() {
+            obj.insert(
+                "position".into(),
+                json!({ "x": p[0], "y": p[1], "z": p[2] }),
+            );
         }
         let _ = app.emit("minibee-viewer://connected", connected);
     }

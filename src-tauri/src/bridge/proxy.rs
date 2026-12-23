@@ -64,10 +64,8 @@ pub fn egress_block_reason(url: &str) -> Option<String> {
     }
     // `url` wraps IPv6 hosts in brackets when it serializes them, so strip those before parsing.
     let host_ip = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(&host);
-    if let Ok(ip) = host_ip.parse::<IpAddr>() {
-        if ip_is_private(&ip) {
-            return Some(format!("target is a private/loopback address: {ip}"));
-        }
+    if let Ok(ip) = host_ip.parse::<IpAddr>() && ip_is_private(&ip) {
+        return Some(format!("target is a private/loopback address: {ip}"));
     }
     None
 }
@@ -178,7 +176,7 @@ pub(crate) const MAX_RESPONSE_BYTES: u64 = 64 * 1024 * 1024;
 /// Whether a declared Content-Length fits under the cap (none declared: fine,
 /// the streamed check below still applies).
 fn declared_length_ok(content_length: Option<u64>, cap: u64) -> bool {
-    content_length.map_or(true, |len| len <= cap)
+    content_length.is_none_or(|len| len <= cap)
 }
 
 /// Whether appending `chunk` bytes to `so_far` stays under the cap.
@@ -287,18 +285,17 @@ pub async fn simhost_pin(url: &str, sim_ip: &str) -> (Option<(String, SocketAddr
     // never pin to it when it points at a private/loopback address - otherwise the
     // guard validates the public DNS while the connection is quietly rerouted
     // internally (SSRF). The DNS fallback below follows the same rule.
-    if !sim_ip.is_empty() {
-        if let Ok(addr) = format!("{}:{}", sim_ip, port).parse::<SocketAddr>() {
-            if !ip_is_private(&addr.ip()) {
-                return (Some((host, addr)), sim_ip.to_string());
-            }
-        }
+    if !sim_ip.is_empty()
+        && let Ok(addr) = format!("{}:{}", sim_ip, port).parse::<SocketAddr>()
+        && !ip_is_private(&addr.ip())
+    {
+        return (Some((host, addr)), sim_ip.to_string());
     }
-    if let Ok(addrs) = tokio::net::lookup_host(format!("{}:{}", host, port)).await {
-        if let Some(addr) = addrs.filter(|a| a.is_ipv4()).find(|a| !ip_is_private(&a.ip())) {
-            let ip = addr.ip().to_string();
-            return (Some((host, addr)), ip);
-        }
+    if let Ok(addrs) = tokio::net::lookup_host(format!("{}:{}", host, port)).await
+        && let Some(addr) = addrs.filter(|a| a.is_ipv4()).find(|a| !ip_is_private(&a.ip()))
+    {
+        let ip = addr.ip().to_string();
+        return (Some((host, addr)), ip);
     }
     (None, String::new())
 }
@@ -452,10 +449,8 @@ fn resolve_location(base: &str, location: &str) -> String {
     if Url::parse(location).is_ok() {
         return normalize_seed_url(location);
     }
-    if let Ok(base_url) = Url::parse(base) {
-        if let Ok(joined) = base_url.join(location) {
-            return joined.to_string();
-        }
+    if let Ok(base_url) = Url::parse(base) && let Ok(joined) = base_url.join(location) {
+        return joined.to_string();
     }
     location.to_string()
 }

@@ -405,15 +405,13 @@ impl ScriptXfer {
 /// like a notecard comes back as-is - old covenants can be bare text.
 pub(crate) fn notecard_text(raw: &[u8]) -> String {
     let looks_notecard = raw.starts_with(b"Linden text version");
-    if looks_notecard {
-        if let Some(idx) = raw.windows(12).position(|w| w == b"Text length ") {
-            let after = &raw[idx + 12..];
-            if let Some(nl) = after.iter().position(|&b| b == b'\n') {
-                let n: usize = String::from_utf8_lossy(&after[..nl]).trim().parse().unwrap_or(0);
-                let body = &after[nl + 1..];
-                let take = n.min(body.len());
-                return String::from_utf8_lossy(&body[..take]).to_string();
-            }
+    if looks_notecard && let Some(idx) = raw.windows(12).position(|w| w == b"Text length ") {
+        let after = &raw[idx + 12..];
+        if let Some(nl) = after.iter().position(|&b| b == b'\n') {
+            let n: usize = String::from_utf8_lossy(&after[..nl]).trim().parse().unwrap_or(0);
+            let body = &after[nl + 1..];
+            let take = n.min(body.len());
+            return String::from_utf8_lossy(&body[..take]).to_string();
         }
     }
     String::from_utf8_lossy(raw).trim_end_matches('\0').to_string()
@@ -1153,13 +1151,11 @@ fn llsd_ip(v: Option<&Value>) -> String {
 /// then global Y) into region grid coordinates (global / 256), so the UI map can
 /// recenter on the destination region once a teleport lands.
 fn llsd_region_grid(v: Option<&Value>) -> Option<(i64, i64)> {
-    if let Some(Value::Array(a)) = v {
-        if a.len() >= 8 {
-            let u32be = |o: usize| -> i64 {
-                (0..4).fold(0i64, |acc, i| (acc << 8) | (a[o + i].as_i64().unwrap_or(0) & 0xff))
-            };
-            return Some((u32be(0) / 256, u32be(4) / 256));
-        }
+    if let Some(Value::Array(a)) = v && a.len() >= 8 {
+        let u32be = |o: usize| -> i64 {
+            (0..4).fold(0i64, |acc, i| (acc << 8) | (a[o + i].as_i64().unwrap_or(0) & 0xff))
+        };
+        return Some((u32be(0) / 256, u32be(4) / 256));
     }
     None
 }
@@ -2343,10 +2339,8 @@ fn track_self(state: &mut SessionState, inst: &Value) -> Vec<Action> {
     let local = crate::bridge::objects::position_from_object_data(&blob);
 
     // A seated rotation is seat-relative; keep the last standing heading then.
-    if parent_id == 0 {
-        if let Some(r) = crate::bridge::objects::rotation_from_object_data(&blob) {
-            state.last_rot = Some([r[0] as f64, r[1] as f64, r[2] as f64, r[3] as f64]);
-        }
+    if parent_id == 0 && let Some(r) = crate::bridge::objects::rotation_from_object_data(&blob) {
+        state.last_rot = Some([r[0] as f64, r[1] as f64, r[2] as f64, r[3] as f64]);
     }
 
     if let Some(local) = local {
@@ -2408,7 +2402,7 @@ fn sync_self_from_avatar_row(state: &mut SessionState) -> Vec<Action> {
         return Vec::new();
     };
     let new_pos = [p[0] as f64, p[1] as f64, p[2] as f64];
-    let moved = state.last_pos.map_or(true, |old| {
+    let moved = state.last_pos.is_none_or(|old| {
         (old[0] - new_pos[0]).abs() > 0.25
             || (old[1] - new_pos[1]).abs() > 0.25
             || (old[2] - new_pos[2]).abs() > 0.25
@@ -2711,27 +2705,23 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                 }
             };
             actions.push(confirm_xfer(id, seq));
-            if done {
-                if let Some(x) = state.xfers.remove(&id) {
-                    if x.kind == "mute-list" {
-                        let text = String::from_utf8_lossy(&x.data).to_string();
-                        let entries = state.take_mute_list(&text);
-                        crate::dlog!("mute list: {} entry/entries", entries.len());
-                        // Only a resident's name is the name service's to tell.
-                        let ids: Vec<String> = entries
-                            .iter()
-                            .filter(|entry| inst_i64(entry, "type") == MUTE_TYPE_AGENT)
-                            .map(|entry| inst_str(entry, "id"))
-                            .collect();
-                        actions.push(Action::emit("mute-list", json!({ "entries": entries })));
-                        if !ids.is_empty() {
-                            actions.push(Action::ResolveNames(ids));
-                        }
-                        // With the list in, stored messages can be asked for:
-                        // a blocked sender's are dropped on the way in.
-                        actions.extend(state.offline_messages_on_block_list(offline_messages()));
-                    }
+            if done && let Some(x) = state.xfers.remove(&id) && x.kind == "mute-list" {
+                let text = String::from_utf8_lossy(&x.data).to_string();
+                let entries = state.take_mute_list(&text);
+                crate::dlog!("mute list: {} entry/entries", entries.len());
+                // Only a resident's name is the name service's to tell.
+                let ids: Vec<String> = entries
+                    .iter()
+                    .filter(|entry| inst_i64(entry, "type") == MUTE_TYPE_AGENT)
+                    .map(|entry| inst_str(entry, "id"))
+                    .collect();
+                actions.push(Action::emit("mute-list", json!({ "entries": entries })));
+                if !ids.is_empty() {
+                    actions.push(Action::ResolveNames(ids));
                 }
+                // With the list in, stored messages can be asked for:
+                // a blocked sender's are dropped on the way in.
+                actions.extend(state.offline_messages_on_block_list(offline_messages()));
             }
         }
 
@@ -2893,11 +2883,9 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             // A sit refusal while our request is in flight: stop pretending the
             // sit might still land, and tell the user why it didn't.
             let sit_reason = sit_failure_line(&alert_id);
-            if state.sit_pending {
-                if let Some(reason) = &sit_reason {
-                    state.sit_pending = false;
-                    actions.push(Action::emit("sit-state", state.sit_not_done(reason)));
-                }
+            if state.sit_pending && let Some(reason) = &sit_reason {
+                state.sit_pending = false;
+                actions.push(Action::emit("sit-state", state.sit_not_done(reason)));
             }
             // Prefer the friendly wording for ids we know; otherwise show the raw
             // text (when there is any - AlertInfo-only alerts used to vanish here).
@@ -2979,7 +2967,7 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                 let wild_jump = far && !confirmed_repair;
                 let moved = state
                     .last_pos
-                    .map_or(true, |p| (p[0] - sp[0]).abs() > 0.25 || (p[1] - sp[1]).abs() > 0.25 || (p[2] - sp[2]).abs() > 0.25);
+                    .is_none_or(|p| (p[0] - sp[0]).abs() > 0.25 || (p[1] - sp[1]).abs() > 0.25 || (p[2] - sp[2]).abs() > 0.25);
                 if !garbage && !wild_jump && moved {
                     state.last_pos = Some(sp);
                     actions.push(Action::emit(
@@ -4113,11 +4101,11 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             let flags = as_i64(field(decoded, "Info", "TeleportFlags"));
             state.tp_cancelled = false;
             let mut started = json!({ "flags": flags, "canCancel": teleport_may_be_cancelled(flags) });
-            if let Some(t) = state.tp_target.clone() {
-                if let (Some(dst), Some(obj)) = (started.as_object_mut(), t.as_object()) {
-                    for (k, v) in obj {
-                        dst.insert(k.clone(), v.clone());
-                    }
+            if let Some(t) = state.tp_target.clone()
+                && let (Some(dst), Some(obj)) = (started.as_object_mut(), t.as_object())
+            {
+                for (k, v) in obj {
+                    dst.insert(k.clone(), v.clone());
                 }
             }
             actions.push(Action::emit("teleport-started", started));
@@ -4218,7 +4206,7 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                 }
                 // The same callback tags every item this client creates; the
                 // item type says which editor asked.
-                let event = if inst_i64(&item, "Type") == crate::bridge::inventory::AT_NOTECARD {
+                let event = if inst_i64(item, "Type") == crate::bridge::inventory::AT_NOTECARD {
                     "notecard-created"
                 } else {
                     "script-created"
@@ -4226,10 +4214,10 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                 actions.push(Action::emit(
                     event,
                     json!({
-                        "itemId": inst_str(&item, "ItemID").to_ascii_lowercase(),
-                        "assetId": inst_str(&item, "AssetID").to_ascii_lowercase(),
-                        "folderId": inst_str(&item, "FolderID"),
-                        "name": inst_text(&item, "Name"),
+                        "itemId": inst_str(item, "ItemID").to_ascii_lowercase(),
+                        "assetId": inst_str(item, "AssetID").to_ascii_lowercase(),
+                        "folderId": inst_str(item, "FolderID"),
+                        "name": inst_text(item, "Name"),
                     }),
                 ));
             }
@@ -4566,10 +4554,8 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
         }
         // First contact with a region: record it, tell the UI, and ack exactly once.
         "RegionHandshake" => {
-            if let Some(sim) = field_text(decoded, "RegionInfo", "SimName") {
-                if !sim.is_empty() {
-                    state.region_name = sim;
-                }
+            if let Some(sim) = field_text(decoded, "RegionInfo", "SimName") && !sim.is_empty() {
+                state.region_name = sim;
             }
             match field(decoded, "RegionInfo2", "RegionID").and_then(|v| v.as_str()) {
                 Some(id) => state.region_id = id.to_string(),
@@ -4583,10 +4569,10 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             if access != 0 {
                 state.region_access = access;
             }
-            if let Some(product) = field_text(decoded, "RegionInfo3", "ProductName") {
-                if !product.is_empty() {
-                    state.region_product = product;
-                }
+            if let Some(product) = field_text(decoded, "RegionInfo3", "ProductName")
+                && !product.is_empty()
+            {
+                state.region_product = product;
             }
             let flags_ext = block_instances(decoded, "RegionInfo4")
                 .first()
@@ -4633,10 +4619,8 @@ fn looks_uuid_or_b64(s: &str) -> bool {
 /// The first non-empty string among several candidate keys (LLSD naming varies).
 fn str_field(v: &Value, keys: &[&str]) -> String {
     for k in keys {
-        if let Some(s) = v.get(k).and_then(|x| x.as_str()) {
-            if !s.is_empty() {
-                return s.to_string();
-            }
+        if let Some(s) = v.get(k).and_then(|x| x.as_str()) && !s.is_empty() {
+            return s.to_string();
         }
     }
     String::new()
@@ -5057,7 +5041,7 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
                         // reset an omitted field to false, dropping a MOD badge or hiding the
                         // local moderator's controls.
                         let prior = roster.participants.get(aid).copied().unwrap_or_default();
-                        let has_mod = agent_info.map_or(false, |i| i.get("is_moderator").is_some());
+                        let has_mod = agent_info.is_some_and(|i| i.get("is_moderator").is_some());
                         let mutes = agent_info.and_then(|i| i.get("mutes"));
                         // LLSD bools sometimes arrive as 0/1 ints (OpenSim), so accept both.
                         let is_mod = if has_mod { truthy(agent_info.and_then(|i| i.get("is_moderator"))) } else { prior.moderator };
@@ -5230,10 +5214,10 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
         // kept: once EstablishAgentCommunication brings its seed capability,
         // spatial voice can reach across that border.
         "EnableSimulator" => {
-            if let Some(si) = body.get("SimulatorInfo").and_then(|v| v.as_array()).and_then(|a| a.first()) {
-                if let Some((gx, gy)) = llsd_region_grid(si.get("Handle")) {
-                    note_neighbour_sim(state, &llsd_ip(si.get("IP")), inst_i64(si, "Port"), gx, gy);
-                }
+            if let Some(si) = body.get("SimulatorInfo").and_then(|v| v.as_array()).and_then(|a| a.first())
+                && let Some((gx, gy)) = llsd_region_grid(si.get("Handle"))
+            {
+                note_neighbour_sim(state, &llsd_ip(si.get("IP")), inst_i64(si, "Port"), gx, gy);
             }
         }
 
@@ -5243,16 +5227,16 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
         "EstablishAgentCommunication" => {
             let ip_port = body.get("sim-ip-and-port").and_then(|v| v.as_str()).unwrap_or("");
             let seed = body.get("seed-capability").and_then(|v| v.as_str()).unwrap_or("");
-            if !ip_port.is_empty() && !seed.is_empty() {
-                if let Some(&(gx, gy)) = state.neighbour_sims.get(ip_port) {
-                    actions.push(Action::NeighbourVoiceCaps {
-                        key: ip_port.to_string(),
-                        grid_x: gx,
-                        grid_y: gy,
-                        seed_url: seed.to_string(),
-                        sim_ip: ip_port.split(':').next().unwrap_or("").to_string(),
-                    });
-                }
+            if !ip_port.is_empty() && !seed.is_empty()
+                && let Some(&(gx, gy)) = state.neighbour_sims.get(ip_port)
+            {
+                actions.push(Action::NeighbourVoiceCaps {
+                    key: ip_port.to_string(),
+                    grid_x: gx,
+                    grid_y: gy,
+                    seed_url: seed.to_string(),
+                    sim_ip: ip_port.split(':').next().unwrap_or("").to_string(),
+                });
             }
         }
 

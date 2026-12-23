@@ -160,10 +160,8 @@ impl RegionLookups {
         let mut waiter = self.waiter.lock().unwrap();
         let Some((wanted, _)) = waiter.as_ref() else { return };
         let Some(list) = blocks.as_array() else { return };
-        if let Some(answer) = map_name_answer(wanted, list) {
-            if let Some((_, tx)) = waiter.take() {
-                let _ = tx.send(answer);
-            }
+        if let Some(answer) = map_name_answer(wanted, list) && let Some((_, tx)) = waiter.take() {
+            let _ = tx.send(answer);
         }
     }
 }
@@ -350,19 +348,18 @@ async fn fetch_region_name_at(state: &AppState, grid_x: i64, grid_y: i64) -> Res
             .timeout(Duration::from_secs(12))
             .send()
             .await;
-        if let Ok(r) = resp {
-            if r.status().is_success() {
-                if let Ok(body) = proxy::read_text_capped(r, MAX_LOOKUP_BYTES).await {
-                    if let Some(name) = parse_region_cap_js(&body) {
-                        if !name.is_empty() {
-                            return Ok(Some(name));
-                        }
-                        answered = true;
-                    } else if says_no_such_region(&body) {
-                        // The service looked, and there is no region there.
-                        answered = true;
-                    }
+        if let Ok(r) = resp
+            && r.status().is_success()
+            && let Ok(body) = proxy::read_text_capped(r, MAX_LOOKUP_BYTES).await
+        {
+            if let Some(name) = parse_region_cap_js(&body) {
+                if !name.is_empty() {
+                    return Ok(Some(name));
                 }
+                answered = true;
+            } else if says_no_such_region(&body) {
+                // The service looked, and there is no region there.
+                answered = true;
             }
         }
     }

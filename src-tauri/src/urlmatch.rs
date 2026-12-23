@@ -70,7 +70,7 @@ fn host_of(url: &str) -> Option<String> {
     // like `http://evil.com\.secondlife.com/` really targets evil.com. Leaving '\'
     // in the host would let that phishing URL read as a trusted domain.
     let host = after_scheme
-        .split(|c| c == '/' || c == '\\' || c == '?' || c == '#')
+        .split(['/', '\\', '?', '#'])
         .next()
         .unwrap_or("");
     let host = host.split('@').next_back().unwrap_or(host); // drop any userinfo

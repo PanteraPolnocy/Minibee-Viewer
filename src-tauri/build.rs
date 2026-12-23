@@ -5,10 +5,8 @@ fn login_build_number() -> u64 {
     println!("cargo:rerun-if-env-changed=MINIBEE_BUILD_NUMBER");
     println!("cargo:rerun-if-env-changed=GITHUB_RUN_NUMBER");
     for key in ["MINIBEE_BUILD_NUMBER", "GITHUB_RUN_NUMBER"] {
-        if let Ok(raw) = std::env::var(key) {
-            if let Ok(n) = raw.parse::<u64>() {
-                return n;
-            }
+        if let Ok(raw) = std::env::var(key) && let Ok(n) = raw.parse::<u64>() {
+            return n;
         }
     }
     0

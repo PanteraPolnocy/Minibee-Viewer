@@ -292,10 +292,8 @@ pub fn build_registry() -> Registry {
                                     }
                                 }
                                 // step past the field's closing `}`
-                                if i < n {
-                                    if let Tok::RBrace = &toks[i] {
-                                        i += 1;
-                                    }
+                                if i < n && let Tok::RBrace = &toks[i] {
+                                    i += 1;
                                 }
                                 if fw.len() >= 2 {
                                     let cnt = fw.get(2).and_then(|s| parse_number(s));

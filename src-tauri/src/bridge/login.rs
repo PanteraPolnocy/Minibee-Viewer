@@ -415,7 +415,7 @@ pub fn trash_folder_id(login: &Map<String, Value>) -> String {
 pub fn udp_blacklist_names(login: &Map<String, Value>) -> std::collections::HashSet<String> {
     map_str(login, "udp_blacklist")
         .split(',')
-        .map(|name| trim_quotes(name))
+        .map(trim_quotes)
         .filter(|name| !name.is_empty())
         .collect()
 }
