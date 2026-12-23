@@ -44,8 +44,12 @@ pub struct ObjectRow {
     pub parent_id: u32,
     /// PCode from the sim. Only primitives (9) appear in the nearby list.
     pub pcode: u8,
-    /// Region-local position, metres.
+    /// Position in the parent's frame (the region's, for a root), metres.
     pub pos: [f32; 3],
+    /// Rotation in the same frame: x, y and z of a unit quaternion whose w
+    /// is not negative, in 32767ths. Six bytes that fit the row's padding,
+    /// where three floats would have grown every row.
+    pub rot: [i16; 3],
     /// Filled in later, from the properties reply. Boxed so an unnamed object costs a
     /// pointer rather than a full String.
     pub name: Option<Box<str>>,
@@ -76,6 +80,7 @@ impl Default for ObjectRow {
             parent_id: 0,
             pcode: PCODE_PRIM,
             pos: [0.0; 3],
+            rot: [0; 3],
             name: None,
             sale_price: 0,
             sale_type: 0,
@@ -250,18 +255,58 @@ pub fn position_from_object_data(data: &[u8]) -> Option<[f32; 3]> {
     }
 }
 
-/// Rotation out of a full ObjectUpdate blob: the packed quaternion (x, y, z
-/// with w reconstructed) that follows position/velocity/acceleration. Only
-/// the full-precision forms carry one worth reading.
+/// Rotation out of a full ObjectUpdate blob, as x, y, z, w. It follows the
+/// position, the velocity and the acceleration, so where it stands goes by
+/// the blob's length like the position does.
 pub fn rotation_from_object_data(data: &[u8]) -> Option<[f32; 4]> {
-    let off = match data.len() {
-        76 | 140 => 52,
-        60 | 124 => 40,
-        _ => return None,
-    };
-    let v = vec3_at(data, off)?;
+    match data.len() {
+        76 | 140 => packed_quat_at(data, 52),
+        60 | 124 => packed_quat_at(data, 36),
+        48 => quantized_quat_at(data, 34),
+        32 => quantized_quat_at(data, 18),
+        _ => None,
+    }
+}
+
+/// A rotation the wire packs into three floats: x, y and z of a unit
+/// quaternion, its w - never negative - left for the reader to work out.
+fn packed_quat_at(b: &[u8], off: usize) -> Option<[f32; 4]> {
+    let v = vec3_at(b, off)?;
     let w2 = (1.0 - (v[0] * v[0] + v[1] * v[1] + v[2] * v[2])).max(0.0);
     Some([v[0], v[1], v[2], w2.sqrt()])
+}
+
+/// A rotation the wire packs into four 16-bit steps over -1..1.
+fn quantized_quat_at(b: &[u8], off: usize) -> Option<[f32; 4]> {
+    let raw = b.get(off..off + 8)?;
+    let part = |i: usize| u16_to_f32(u16::from_le_bytes([raw[2 * i], raw[2 * i + 1]]), -1.0, 1.0);
+    Some([part(0), part(1), part(2), part(3)])
+}
+
+/// A rotation as a row keeps it. q and -q turn a vector the same way: with
+/// w kept from going negative, three numbers say all four. Four numbers
+/// that are no rotation - all zero, or one not finite - come out as no turn
+/// at all: their division leaves nothing a whole number can hold.
+pub fn pack_rot(q: [f32; 4]) -> [i16; 3] {
+    let len = q.iter().map(|c| c * c).sum::<f32>().sqrt();
+    let scale = if q[3] < 0.0 { -32767.0 } else { 32767.0 } / len;
+    [0, 1, 2].map(|i| (q[i] * scale).round() as i16)
+}
+
+/// `v` turned by a rotation a row keeps.
+fn rotate(rot: [i16; 3], v: [f32; 3]) -> [f32; 3] {
+    let u = rot.map(|c| f32::from(c) / 32767.0);
+    let w = (1.0 - (u[0] * u[0] + u[1] * u[1] + u[2] * u[2])).max(0.0).sqrt();
+    let cross = |a: [f32; 3], b: [f32; 3]| {
+        [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    };
+    let t = cross(u, v).map(|c| 2.0 * c);
+    let ut = cross(u, t);
+    [0, 1, 2].map(|i| v[i] + w * t[i] + ut[i])
+}
+
+fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
 /// Decode one ObjectUpdateCompressed data blob (compressed, non-terse layout).
@@ -280,6 +325,7 @@ pub fn decode_compressed(data: &[u8]) -> Option<(ObjectRow, bool)> {
     let attachment_state = *data.get(21)?;
     let click_action = *data.get(27)?;
     let pos = vec3_at(data, 40)?;
+    let rot = packed_quat_at(data, 52).map(pack_rot).unwrap_or_default();
     let special = u32_at(data, 64)?;
     let mut owner_id = [0u8; 16];
     owner_id.copy_from_slice(data.get(68..84)?);
@@ -304,6 +350,7 @@ pub fn decode_compressed(data: &[u8]) -> Option<(ObjectRow, bool)> {
             parent_id,
             pcode,
             pos,
+            rot,
             click_action,
             attachment_state,
             ..Default::default()
@@ -313,8 +360,10 @@ pub fn decode_compressed(data: &[u8]) -> Option<(ObjectRow, bool)> {
 }
 
 /// Decode ImprovedTerseObjectUpdate `Data`: LocalID, State, agent flag, optional
-/// collision plane, then a full-precision parent-relative position.
-pub fn decode_terse_improved(data: &[u8]) -> Option<(u32, [f32; 3])> {
+/// collision plane, then a full-precision parent-relative position. Velocity
+/// and acceleration (six bytes each) stand between it and the rotation, which
+/// a blob cut short of it does not give.
+pub fn decode_terse_improved(data: &[u8]) -> Option<(u32, [f32; 3], Option<[i16; 3]>)> {
     if data.len() < 18 {
         return None;
     }
@@ -329,10 +378,8 @@ pub fn decode_terse_improved(data: &[u8]) -> Option<(u32, [f32; 3])> {
         6
     };
     let pos = vec3_at(data, pos_off)?;
-    if !pos[0].is_finite() || !pos[1].is_finite() || !pos[2].is_finite() {
-        return None;
-    }
-    Some((local_id, pos))
+    let rot = quantized_quat_at(data, pos_off + 24).map(pack_rot);
+    Some((local_id, pos, rot))
 }
 
 const REGION_SIZE: f32 = 256.0;
@@ -456,10 +503,7 @@ impl ObjectTable {
     pub fn region_pos(&self, local_id: u32) -> Option<[f32; 3]> {
         let root_id = self.root_local_id(local_id);
         let root_pos = self.resolve_root_region_pos(root_id)?;
-        if local_id == root_id {
-            return Some(root_pos);
-        }
-        self.pos_from_resolved_root(local_id, root_id, root_pos)
+        self.carried_up(local_id, [0.0; 3], Some((root_id, root_pos)))
     }
 
     /// How many attachment roots hang directly off the given avatar. Used after
@@ -522,54 +566,21 @@ impl ObjectTable {
         self.attachment_region_pos(root)
     }
 
-    /// Region position for a worn attachment root: avatar anchor, then wearer radar.
+    /// Region position for a worn attachment root: where its wearer is, and
+    /// as far from there as the attachment says. The wearer's row answers
+    /// when it can be carried up to the region. One whose seat is not held
+    /// says only where on that seat the wearer sits, which is no place in the
+    /// region: the radar's spot answers then, as it does for a wearer with no
+    /// row at all.
     fn attachment_region_pos(&self, root_id: u32) -> Option<[f32; 3]> {
         let row = self.rows.get(&root_id)?;
-        let offset = row.pos;
-        if let Some(avatar_id) = self.attachment_anchor_avatar(root_id) {
-            if let Some(anchor) = self.anchor_region_pos(avatar_id) {
-                return Some([
-                    anchor[0] + offset[0],
-                    anchor[1] + offset[1],
-                    anchor[2] + offset[2],
-                ]);
-            }
-            if let Some(avatar) = self.rows.get(&avatar_id) {
-                if let Some(&coarse) = self.coarse_agents.get(&avatar.full_id) {
-                    return Some([
-                        coarse[0] + offset[0],
-                        coarse[1] + offset[1],
-                        coarse[2] + offset[2],
-                    ]);
-                }
-            }
-        }
-        if let Some(wearer) = self.wearer_region_pos(&row.owner_id) {
-            return Some([
-                wearer[0] + offset[0],
-                wearer[1] + offset[1],
-                wearer[2] + offset[2],
-            ]);
-        }
-        None
-    }
-
-    /// Best known region position for a resident (avatar row or coarse radar).
-    fn wearer_region_pos(&self, wearer_id: &[u8; 16]) -> Option<[f32; 3]> {
-        if is_zero_id(wearer_id) {
-            return None;
-        }
-        if let Some(avatar) = self
-            .rows
-            .values()
-            .find(|r| r.pcode == PCODE_AVATAR && r.full_id == *wearer_id)
-        {
-            if let Some(pos) = self.anchor_region_pos(avatar.local_id) {
-                return Some(pos);
-            }
-            return Some(avatar.pos);
-        }
-        self.coarse_agents.get(wearer_id).copied()
+        let wearer = match self.attachment_anchor_avatar(root_id) {
+            Some(avatar_id) => self
+                .frame_to_region(avatar_id, [0.0; 3])
+                .or_else(|| self.coarse_agents.get(&self.rows.get(&avatar_id)?.full_id).copied()),
+            None => self.coarse_agents.get(&row.owner_id).copied(),
+        };
+        wearer.map(|at| add(at, row.pos))
     }
 
     /// Region position for a linkset root. The sim's own update position is
@@ -586,50 +597,35 @@ impl ObjectTable {
         Some(row.pos)
     }
 
-    /// Region position for an avatar or seat used as an attachment / sit anchor.
-    fn anchor_region_pos(&self, local_id: u32) -> Option<[f32; 3]> {
-        self.summed_parent_chain_pos(local_id)
+    /// Where a point given in the frame of the row `id` is in the region:
+    /// every row on the way up turns it by its own rotation and moves it by
+    /// its own position, as far as a row without a parent. Bounded like
+    /// `root_local_id`: the sim recycles local ids, so a stale parent link
+    /// can close a cycle (A -> B -> A), and an unbounded walk there
+    /// overflowed the stack and took the whole app down. Past the cap there
+    /// is no root to anchor to, so the position is unknown.
+    pub fn frame_to_region(&self, id: u32, at: [f32; 3]) -> Option<[f32; 3]> {
+        self.carried_up(id, at, None)
     }
 
-    /// Sum a row's stored position with every ancestor's up to a parent-less
-    /// root. Bounded like `root_local_id`: the sim recycles local ids, so a
-    /// stale parent link can close a cycle (A -> B -> A), and an unbounded
-    /// walk there overflowed the stack and took the whole app down. Past the
-    /// cap there is no root to anchor to, so the position is unknown.
-    fn summed_parent_chain_pos(&self, local_id: u32) -> Option<[f32; 3]> {
-        let mut sum = [0.0f32; 3];
-        let mut id = local_id;
+    /// The walk of `frame_to_region`. `root` names a row whose place the
+    /// caller knows better than the row does (what is worn is put where its
+    /// wearer is): the walk ends there, the point turned as that row is and
+    /// set where the caller says the row stands.
+    fn carried_up(&self, mut id: u32, mut at: [f32; 3], root: Option<(u32, [f32; 3])>) -> Option<[f32; 3]> {
         for _ in 0..PARENT_CHAIN_CAP {
             let row = self.rows.get(&id)?;
-            sum = [sum[0] + row.pos[0], sum[1] + row.pos[1], sum[2] + row.pos[2]];
+            at = rotate(row.rot, at);
+            match root {
+                Some((root_id, root_pos)) if id == root_id => return Some(add(root_pos, at)),
+                _ => at = add(row.pos, at),
+            }
             if row.parent_id == 0 {
-                return Some(sum);
+                return Some(at);
             }
             id = row.parent_id;
         }
         None
-    }
-
-    /// Walk parent-relative offsets from an already-resolved root position.
-    fn pos_from_resolved_root(
-        &self,
-        local_id: u32,
-        root_id: u32,
-        root_pos: [f32; 3],
-    ) -> Option<[f32; 3]> {
-        if local_id == root_id {
-            return Some(root_pos);
-        }
-        let row = self.rows.get(&local_id)?;
-        if row.parent_id == 0 {
-            return None;
-        }
-        let parent_pos = self.pos_from_resolved_root(row.parent_id, root_id, root_pos)?;
-        Some([
-            parent_pos[0] + row.pos[0],
-            parent_pos[1] + row.pos[1],
-            parent_pos[2] + row.pos[2],
-        ])
     }
 
     /// True 3D distance from `from` to a prim's resolved region position.
@@ -754,6 +750,7 @@ impl ObjectTable {
                     // compressed updates omit the field and must not undo that.
                 }
                 existing.pos = row.pos;
+                existing.rot = row.rot;
                 existing.click_action = row.click_action;
                 if row.attachment_state != 0 {
                     existing.attachment_state = row.attachment_state;
@@ -780,10 +777,14 @@ impl ObjectTable {
         self.rows.contains_key(&local_id)
     }
 
-    /// Apply a movement update (parent-relative or region-local, same as the sim).
-    pub fn update_movement(&mut self, local_id: u32, pos: [f32; 3]) {
+    /// Apply a movement update (parent-relative or region-local, same as the
+    /// sim). One too short to say how the object is turned leaves that be.
+    pub fn update_movement(&mut self, local_id: u32, pos: [f32; 3], rot: Option<[i16; 3]>) {
         if let Some(row) = self.rows.get_mut(&local_id) {
             row.pos = pos;
+            if let Some(rot) = rot {
+                row.rot = rot;
+            }
         }
     }
 
@@ -905,25 +906,10 @@ impl ObjectTable {
         }
     }
 
-    /// World position for sit-offset math: parent chain summed with raw stored
-    /// positions, without skybox linkset heuristics (a seat at altitude is real).
-    pub fn sit_anchor_pos(&self, local_id: u32) -> Option<[f32; 3]> {
-        self.summed_parent_chain_pos(local_id)
-    }
-
-    /// Region position of the agent's own avatar row, if we have one.
+    /// Region position of a resident's avatar row, if we have one: its own
+    /// when standing, carried up from its seat when sitting.
     pub fn agent_region_pos(&self, agent_id: &str) -> Option<[f32; 3]> {
-        let id = self.agent_local_id(agent_id)?;
-        let row = self.rows.get(&id)?;
-        if row.parent_id == 0 {
-            return Some(row.pos);
-        }
-        let parent_pos = self.region_pos(row.parent_id)?;
-        Some([
-            parent_pos[0] + row.pos[0],
-            parent_pos[1] + row.pos[1],
-            parent_pos[2] + row.pos[2],
-        ])
+        self.frame_to_region(self.agent_local_id(agent_id)?, [0.0; 3])
     }
 
     /// True when a prim is parented directly to an avatar (wearable attachment).
@@ -2291,9 +2277,10 @@ mod tests {
         blob.extend_from_slice(&128.0f32.to_le_bytes());
         blob.extend_from_slice(&235.0f32.to_le_bytes());
         blob.extend_from_slice(&1020.0f32.to_le_bytes());
-        let (id, pos) = decode_terse_improved(&blob).expect("decode");
+        let (id, pos, rot) = decode_terse_improved(&blob).expect("decode");
         assert_eq!(id, 42);
         assert!((pos[2] - 1020.0).abs() < 0.01);
+        assert_eq!(rot, None, "a blob that ends at the position says nothing of the turn");
     }
 
     #[test]
@@ -2398,8 +2385,8 @@ mod tests {
         let mut t = ObjectTable::default();
         t.upsert(ObjectRow { local_id: 1, parent_id: 2, pos: [1.0, 0.0, 0.0], ..Default::default() });
         t.upsert(ObjectRow { local_id: 2, parent_id: 1, pos: [0.0, 1.0, 0.0], ..Default::default() });
-        assert_eq!(t.sit_anchor_pos(1), None);
-        assert_eq!(t.anchor_region_pos(2), None);
+        assert_eq!(t.frame_to_region(1, [0.0; 3]), None);
+        assert_eq!(t.frame_to_region(2, [0.0; 3]), None);
         assert_eq!(t.region_pos(1), None);
         // Marking one of them an attachment routes through the anchor walk too.
         t.rows.get_mut(&1).unwrap().attachment_state = 5;
@@ -2408,8 +2395,18 @@ mod tests {
         // A well-formed chain still sums its offsets up to the root.
         t.upsert(ObjectRow { local_id: 10, parent_id: 0, pos: [10.0, 20.0, 30.0], ..Default::default() });
         t.upsert(ObjectRow { local_id: 11, parent_id: 10, pos: [1.0, 2.0, 3.0], ..Default::default() });
-        assert_eq!(t.sit_anchor_pos(11), Some([11.0, 22.0, 33.0]));
-        assert_eq!(t.anchor_region_pos(11), Some([11.0, 22.0, 33.0]));
+        assert_eq!(t.frame_to_region(11, [0.0; 3]), Some([11.0, 22.0, 33.0]));
+        assert_eq!(t.frame_to_region(11, [0.5, 0.0, -1.0]), Some([11.5, 22.0, 32.0]));
+        // A chain as long as the cap allows still ends at its root; one row
+        // more and there is no telling where it ends.
+        let mut deep = ObjectTable::default();
+        for id in 1..=(PARENT_CHAIN_CAP as u32 + 1) {
+            deep.upsert(ObjectRow { local_id: id, parent_id: id - 1, pos: [1.0, 0.0, 0.0], ..Default::default() });
+        }
+        let cap = PARENT_CHAIN_CAP as u32;
+        assert_eq!(deep.frame_to_region(cap, [0.0; 3]), Some([cap as f32, 0.0, 0.0]));
+        assert_eq!(deep.frame_to_region(cap + 1, [0.0; 3]), None);
+        assert_eq!(deep.region_pos(cap), Some([cap as f32, 0.0, 0.0]));
     }
 
     // The nearby list walked up the parents with no cap of its own. A cycle
@@ -2497,5 +2494,267 @@ mod tests {
                 .any(|(r, _)| r.local_id == 200),
             "attachment should stay listable after parent-preserving upsert"
         );
+    }
+
+    const HALF: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    /// A quarter turn to the left about the vertical: what faced east faces north.
+    const QUARTER_Z: [f32; 4] = [0.0, 0.0, HALF, HALF];
+
+    fn near(got: [f32; 3], want: [f32; 3]) -> bool {
+        got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.01)
+    }
+
+    fn floats(values: &[f32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    /// Four numbers of -1..1 as the 16-bit steps a movement update sends.
+    fn steps(q: [f32; 4]) -> Vec<u8> {
+        q.iter().flat_map(|c| ((((c + 1.0) / 2.0) * 65535.0).round() as u16).to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn a_kept_rotation_turns_a_vector_as_its_quaternion_does() {
+        let east = [1.0, 0.0, 0.0];
+        let north = [0.0, 1.0, 0.0];
+        let up = [0.0, 0.0, 1.0];
+        let turned = |q: [f32; 4], v: [f32; 3]| rotate(pack_rot(q), v);
+        assert!(near(turned(QUARTER_Z, east), north));
+        assert!(near(turned(QUARTER_Z, north), [-1.0, 0.0, 0.0]));
+        assert!(near(turned(QUARTER_Z, up), up));
+        assert!(near(turned([HALF, 0.0, 0.0, HALF], north), up), "a quarter turn about east");
+        assert!(near(turned([0.0, HALF, 0.0, HALF], up), east), "a quarter turn about north");
+        // An axis of its own, a third of a turn: east to north to up to east.
+        assert!(near(turned([0.5, 0.5, 0.5, 0.5], east), north));
+        assert!(near(turned([0.5, 0.5, 0.5, 0.5], [3.0, -2.0, 7.0]), [7.0, 3.0, -2.0]));
+        // The same turn said with a negative w, and with numbers of another length.
+        assert!(near(turned([0.0, 0.0, -HALF, -HALF], east), north));
+        assert!(near(turned([0.0, 0.0, 3.0, 3.0], east), north));
+        assert!(near(turned([0.0, 0.0, HALF, -HALF], east), [0.0, -1.0, 0.0]), "a quarter turn the other way");
+        // Half a turn has no w left at all.
+        assert!(near(turned([0.0, 0.0, 1.0, 0.0], [1.0, 2.0, 3.0]), [-1.0, -2.0, 3.0]));
+        // About an axis between two others, the steps kept come out a hair
+        // over one in length: still half a turn, east and north changing places.
+        assert!(near(turned([HALF, HALF, 0.0, 0.0], [1.0, 2.0, 3.0]), [2.0, 1.0, -3.0]));
+        // Each number is kept as the step nearest to it.
+        assert_eq!(pack_rot(QUARTER_Z), [0, 0, 23170]);
+        // No turn is kept as three zeros and leaves a vector as it was, to the bit.
+        assert_eq!(pack_rot([0.0, 0.0, 0.0, 1.0]), [0; 3]);
+        assert_eq!(rotate([0; 3], [1.5, -2.25, 1020.125]), [1.5, -2.25, 1020.125]);
+        // What is no rotation is no turn.
+        assert_eq!(pack_rot([0.0; 4]), [0; 3]);
+        assert_eq!(pack_rot([f32::NAN, 0.0, 0.0, 1.0]), [0; 3]);
+        assert_eq!(pack_rot([0.0, f32::INFINITY, 0.0, 1.0]), [0; 3]);
+    }
+
+    #[test]
+    fn a_full_update_keeps_its_rotation_after_the_acceleration() {
+        // Position, velocity, acceleration, rotation, angular velocity: every
+        // number its own, so a read from the wrong place is a wrong answer.
+        let object = floats(&[1.0, 2.0, 3.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.0, 0.0, HALF, 0.7, 0.8, 0.9]);
+        assert_eq!(object.len(), 60);
+        let quarter = |data: &[u8]| {
+            let q = rotation_from_object_data(data).expect("a rotation");
+            near([q[0], q[1], q[2]], [0.0, 0.0, HALF]) && (q[3] - HALF).abs() < 0.01
+        };
+        assert!(quarter(&object));
+        let mut avatar = floats(&[0.0, 0.0, 1.0, 20.0]);
+        avatar.extend_from_slice(&object);
+        assert!(quarter(&avatar), "the collision plane comes first");
+        let (mut object124, mut avatar140) = (object.clone(), avatar.clone());
+        object124.resize(124, 0);
+        avatar140.resize(140, 0);
+        assert!(quarter(&object124) && quarter(&avatar140));
+        // The 16-bit forms: three steps each of position, velocity and
+        // acceleration, then four of rotation.
+        let mut short = vec![0x11u8; 18];
+        short.extend_from_slice(&steps(QUARTER_Z));
+        short.resize(32, 0x22);
+        assert!(quarter(&short));
+        let mut short_avatar = vec![0x33u8; 16];
+        short_avatar.extend_from_slice(&short);
+        assert!(quarter(&short_avatar));
+        // A length that is no form has no rotation either.
+        assert_eq!(rotation_from_object_data(&[0u8; 44]), None);
+        // Three numbers a hair over one in length - the sender's rounding -
+        // leave a w of nothing, not one that is no number.
+        let over = floats(&[1.0, 2.0, 3.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.0, 0.0, 1.0000001, 0.7, 0.8, 0.9]);
+        assert_eq!(rotation_from_object_data(&over).expect("a rotation")[3], 0.0);
+    }
+
+    #[test]
+    fn a_compressed_update_keeps_its_rotation_after_the_position() {
+        let mut blob = compressed_blob(7, [1.0, 2.0, 3.0], 0xcd, 0, 0);
+        blob[28..40].copy_from_slice(&floats(&[0.5, 0.25, 0.125])); // Scale
+        blob[52..64].copy_from_slice(&floats(&[0.0, 0.0, HALF]));
+        let (row, _) = decode_compressed(&blob).expect("decoded");
+        assert_eq!(row.rot, pack_rot(QUARTER_Z));
+        // A rotation that is no number is no turn, and the object is kept.
+        blob[52..56].copy_from_slice(&f32::NAN.to_le_bytes());
+        let (row, _) = decode_compressed(&blob).expect("still an object");
+        assert_eq!((row.rot, row.pos), ([0; 3], [1.0, 2.0, 3.0]));
+    }
+
+    /// An ImprovedTerseObjectUpdate blob: `plane` says an avatar's form.
+    fn terse_blob(local_id: u32, plane: bool, pos: [f32; 3], rot: [f32; 4]) -> Vec<u8> {
+        let mut b = local_id.to_le_bytes().to_vec();
+        b.push(0); // State
+        b.push(plane as u8);
+        if plane {
+            b.extend_from_slice(&floats(&[0.0, 0.0, 1.0, 20.0]));
+        }
+        b.extend_from_slice(&floats(&pos));
+        b.extend_from_slice(&[0x11; 12]); // velocity, acceleration
+        b.extend_from_slice(&steps(rot));
+        b.extend_from_slice(&[0x22; 6]); // angular velocity
+        b
+    }
+
+    #[test]
+    fn a_movement_update_keeps_its_rotation_after_the_acceleration() {
+        let turned = |rot: Option<[i16; 3]>| rotate(rot.expect("a rotation"), [1.0, 0.0, 0.0]);
+        let object = terse_blob(42, false, [128.0, 235.0, 1020.0], QUARTER_Z);
+        assert_eq!(object.len(), 44);
+        let (id, pos, rot) = decode_terse_improved(&object).expect("an object's form");
+        assert_eq!((id, pos), (42, [128.0, 235.0, 1020.0]));
+        assert!(near(turned(rot), [0.0, 1.0, 0.0]));
+        let avatar = terse_blob(43, true, [1.0, 2.0, 3.0], [0.0, 0.0, HALF, -HALF]);
+        assert_eq!(avatar.len(), 60);
+        let (id, pos, rot) = decode_terse_improved(&avatar).expect("an avatar's form");
+        assert_eq!((id, pos), (43, [1.0, 2.0, 3.0]));
+        assert!(near(turned(rot), [0.0, -1.0, 0.0]), "the collision plane comes first, and w may be negative");
+        // Cut anywhere inside the rotation, the place still counts and the turn does not.
+        let (_, pos, rot) = decode_terse_improved(&object[..37]).expect("a place");
+        assert_eq!((pos, rot), ([128.0, 235.0, 1020.0], None));
+        // One that ends with its rotation says it.
+        let (_, _, rot) = decode_terse_improved(&object[..38]).expect("a place");
+        assert!(near(turned(rot), [0.0, 1.0, 0.0]));
+        // Each of the four steps is its own number: a quarter turn about east takes north up.
+        let about_east = terse_blob(44, false, [1.0, 2.0, 3.0], [HALF, 0.0, 0.0, HALF]);
+        let (_, _, rot) = decode_terse_improved(&about_east).expect("an object's form");
+        assert!(near(rotate(rot.expect("a rotation"), [0.0, 1.0, 0.0]), [0.0, 0.0, 1.0]));
+    }
+
+    // A child's place is given in its root's frame: a root that is turned
+    // turns it too. Added on as it stood, something ten metres from the root
+    // of a linkset turned half way round was listed twenty metres from where
+    // it is.
+    #[test]
+    fn what_hangs_on_a_turned_root_is_where_the_turn_puts_it() {
+        let mut t = ObjectTable::default();
+        let quarter = pack_rot(QUARTER_Z);
+        t.upsert(ObjectRow { local_id: 1, pos: [100.0, 100.0, 20.0], rot: quarter, ..Default::default() });
+        t.upsert(ObjectRow { local_id: 2, parent_id: 1, pos: [10.0, 0.0, 0.0], rot: quarter, ..Default::default() });
+        t.upsert(ObjectRow { local_id: 3, parent_id: 2, pos: [1.0, 0.0, 0.5], ..Default::default() });
+        // The root stands where it says, however it is turned.
+        assert_eq!(t.region_pos(1), Some([100.0, 100.0, 20.0]));
+        assert!(near(t.region_pos(2).unwrap(), [100.0, 110.0, 20.0]));
+        // Each level turns what hangs below it: the child's own turn moves
+        // the grandchild, not the child.
+        assert!(near(t.region_pos(3).unwrap(), [99.0, 110.0, 20.5]));
+        // The list measures to the same places.
+        let (entries, _) = t.nearby_list_entries([100.0, 110.0, 20.0], 5.0, ListFilters::default());
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["children"][0]["localId"], 2);
+        assert_eq!(entries[0]["children"][0]["distance"], 0.0);
+    }
+
+    #[test]
+    fn a_seated_resident_is_where_the_seat_puts_them() {
+        let mut t = ObjectTable::default();
+        let rider = "bb000000-0000-0000-0000-000000000002";
+        t.upsert(ObjectRow { local_id: 1, pos: [100.0, 100.0, 20.0], rot: pack_rot(QUARTER_Z), ..Default::default() });
+        t.upsert(ObjectRow {
+            local_id: 9,
+            pcode: PCODE_AVATAR,
+            full_id: id_bytes(rider),
+            parent_id: 1,
+            pos: [2.0, 0.0, 1.0],
+            // How the rider is turned on the seat does not move them.
+            rot: pack_rot([HALF, 0.0, 0.0, HALF]),
+            ..Default::default()
+        });
+        assert!(near(t.agent_region_pos(rider).unwrap(), [100.0, 102.0, 21.0]));
+        assert!(near(t.resident_region_pos(rider).unwrap(), [100.0, 102.0, 21.0]));
+        // The same for a place given in the seat's frame, before the rider has a row.
+        assert!(near(t.frame_to_region(1, [2.0, 0.0, 1.0]).unwrap(), [100.0, 102.0, 21.0]));
+        // What the rider wears is put where the rider is, as far from them as it says...
+        t.upsert(ObjectRow {
+            local_id: 20,
+            parent_id: 9,
+            attachment_state: 0x31,
+            pos: [0.0, 0.0, 0.5],
+            rot: pack_rot(QUARTER_Z),
+            ..Default::default()
+        });
+        t.upsert(ObjectRow { local_id: 21, parent_id: 20, pos: [0.2, 0.0, 0.0], ..Default::default() });
+        assert!(near(t.region_pos(20).unwrap(), [100.0, 102.0, 21.5]));
+        // ...and its links hang on it as it is turned.
+        assert!(near(t.region_pos(21).unwrap(), [100.0, 102.2, 21.5]));
+        // The seat turns half way round: everybody on it goes with it.
+        t.update_movement(1, [100.0, 100.0, 20.0], Some(pack_rot([0.0, 0.0, 1.0, 0.0])));
+        assert!(near(t.agent_region_pos(rider).unwrap(), [98.0, 100.0, 21.0]));
+        // A movement update too short to say how the seat is turned leaves the turn be.
+        t.update_movement(1, [50.0, 100.0, 20.0], None);
+        assert!(near(t.agent_region_pos(rider).unwrap(), [48.0, 100.0, 21.0]));
+        // A full update says it anew.
+        t.upsert(ObjectRow { local_id: 1, pos: [50.0, 100.0, 20.0], ..Default::default() });
+        assert!(near(t.agent_region_pos(rider).unwrap(), [52.0, 100.0, 21.0]));
+    }
+
+    // A resident's row says where on the seat they sit. With the seat not
+    // held that is no place in the region, and what they wore was listed
+    // near the region's corner.
+    #[test]
+    fn what_is_worn_on_a_seat_not_held_is_not_put_at_the_corner() {
+        let mut t = ObjectTable::default();
+        let wearer = "bb000000-0000-0000-0000-000000000002";
+        t.upsert(ObjectRow {
+            local_id: 9,
+            pcode: PCODE_AVATAR,
+            full_id: id_bytes(wearer),
+            parent_id: 77,
+            pos: [0.5, 0.0, 1.0],
+            ..Default::default()
+        });
+        // One worn thing hangs on the wearer's row, the other is known as
+        // theirs by its owner alone.
+        t.upsert(ObjectRow { local_id: 20, parent_id: 9, pos: [0.0, 0.0, 0.5], ..Default::default() });
+        t.upsert(ObjectRow {
+            local_id: 30,
+            attachment_state: 0x31,
+            owner_id: id_bytes(wearer),
+            pos: [0.0, 0.25, 0.0],
+            ..Default::default()
+        });
+        assert_eq!((t.region_pos(20), t.region_pos(30)), (None, None));
+        assert_eq!(t.region_pos_for_list(30), None);
+        // The radar knows roughly where the wearer is.
+        t.note_coarse_agent(wearer, [100.0, 102.0, 21.0]);
+        assert_eq!(t.region_pos(20), Some([100.0, 102.0, 21.5]));
+        assert_eq!(t.region_pos(30), Some([100.0, 102.25, 21.0]));
+        // The seat arrives, and the row is exact again.
+        t.upsert(ObjectRow { local_id: 77, pos: [50.0, 60.0, 20.0], ..Default::default() });
+        assert_eq!(t.region_pos(20), Some([50.5, 60.0, 21.5]));
+        // Somebody the table holds no row of is where the radar says, too.
+        let other = "dd000000-0000-0000-0000-000000000004";
+        t.upsert(ObjectRow {
+            local_id: 40,
+            attachment_state: 0x31,
+            owner_id: id_bytes(other),
+            pos: [0.0, 0.0, 1.0],
+            ..Default::default()
+        });
+        assert_eq!(t.region_pos(40), None);
+        t.note_coarse_agent(other, [10.0, 20.0, 30.0]);
+        assert_eq!(t.region_pos(40), Some([10.0, 20.0, 31.0]));
+    }
+
+    // A full region is a hundred thousand rows: what a row weighs is what
+    // the table weighs.
+    #[test]
+    fn a_row_has_not_grown() {
+        let size = std::mem::size_of::<ObjectRow>();
+        assert!(size <= 112, "{size} bytes");
     }
 }

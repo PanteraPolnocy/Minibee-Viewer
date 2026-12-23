@@ -2250,10 +2250,7 @@ fn track_self(state: &mut SessionState, inst: &Value) -> Vec<Action> {
         let region_pos = if parent_id == 0 {
             Some(local)
         } else {
-            state
-                .objects
-                .sit_anchor_pos(parent_id)
-                .map(|seat| [seat[0] + local[0], seat[1] + local[1], seat[2] + local[2]])
+            state.objects.frame_to_region(parent_id, local)
         };
         if let Some(p) = region_pos {
             let moved = state
@@ -3546,74 +3543,43 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
         // The uncompressed form. Rarer than the compressed one, but a linkset's root
         // often arrives this way - and it's the only place our OWN avatar is described.
         "ObjectUpdate" => {
+            use crate::bridge::objects::{ObjectRow, PCODE_AVATAR, PCODE_PRIM};
             for inst in block_instances(decoded, "ObjectData") {
-                let pcode = inst_i64(inst, "PCode") as u8;
+                let full_id = inst_str(inst, "FullID");
+                // Our own avatar is one whatever the block calls it, and is
+                // followed before anything else looks at it.
+                let own = !state.agent_id.is_empty() && same_uuid(&full_id, &state.agent_id);
+                let pcode = if own { PCODE_AVATAR } else { inst_i64(inst, "PCode") as u8 };
+                if own {
+                    actions.extend(track_self(state, inst));
+                } else if pcode != PCODE_AVATAR && pcode != PCODE_PRIM {
+                    continue;
+                }
                 let local_id = inst_i64(inst, "ID") as u32;
                 let parent_id = inst_i64(inst, "ParentID") as u32;
                 let flags = inst_i64(inst, "UpdateFlags") as u32;
                 let click_action = inst_i64(inst, "ClickAction") as u8;
                 let attachment_state = inst_i64(inst, "State") as u8;
-                // Our own avatar first, before the prim filter throws it away.
-                if !state.agent_id.is_empty() && same_uuid(&inst_str(inst, "FullID"), &state.agent_id) {
-                    actions.extend(track_self(state, inst));
-                    if let Some(pos) = crate::bridge::objects::position_from_object_data(
-                        &B64.decode(inst_str(inst, "ObjectData")).unwrap_or_default(),
-                    ) {
-                        state.objects.upsert(crate::bridge::objects::ObjectRow {
-                            local_id,
-                            full_id: crate::bridge::objects::id_bytes(&inst_str(inst, "FullID")),
-                            parent_id,
-                            pcode: crate::bridge::objects::PCODE_AVATAR,
-                            pos,
-                            flags,
-                            click_action,
-                            attachment_state,
-                            ..Default::default()
-                        });
-                    }
-                    continue;
-                }
-                if pcode == crate::bridge::objects::PCODE_AVATAR {
-                    let blob = B64.decode(inst_str(inst, "ObjectData")).unwrap_or_default();
-                    if let Some(pos) = crate::bridge::objects::position_from_object_data(&blob) {
-                        state.objects.upsert(crate::bridge::objects::ObjectRow {
-                            local_id,
-                            full_id: crate::bridge::objects::id_bytes(&inst_str(inst, "FullID")),
-                            parent_id,
-                            pcode,
-                            pos,
-                            flags,
-                            click_action,
-                            attachment_state,
-                            ..Default::default()
-                        });
-                    }
-                    continue;
-                }
-                if pcode != 9 {
-                    continue; // 9 = primitive; avatars handled above
-                }
                 let blob = B64.decode(inst_str(inst, "ObjectData")).unwrap_or_default();
                 if let Some(pos) = crate::bridge::objects::position_from_object_data(&blob) {
-                    state.objects.upsert(crate::bridge::objects::ObjectRow {
+                    let rot = crate::bridge::objects::rotation_from_object_data(&blob)
+                        .map(crate::bridge::objects::pack_rot)
+                        .unwrap_or_default();
+                    state.objects.upsert(ObjectRow {
                         local_id,
-                        full_id: crate::bridge::objects::id_bytes(&inst_str(inst, "FullID")),
+                        full_id: crate::bridge::objects::id_bytes(&full_id),
                         parent_id,
                         pcode,
                         pos,
+                        rot,
                         flags,
                         click_action,
                         attachment_state,
                         ..Default::default()
                     });
-                } else {
-                    state.objects.merge_partial(
-                        local_id,
-                        parent_id,
-                        flags,
-                        click_action,
-                        attachment_state,
-                    );
+                } else if pcode == PCODE_PRIM {
+                    // A prim's update without a place still says what it is linked to.
+                    state.objects.merge_partial(local_id, parent_id, flags, click_action, attachment_state);
                 }
             }
         }
@@ -3625,8 +3591,8 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                     Ok(b) => b,
                     Err(_) => continue,
                 };
-                if let Some((local_id, pos)) = crate::bridge::objects::decode_terse_improved(&blob) {
-                    state.objects.update_movement(local_id, pos);
+                if let Some((local_id, pos, rot)) = crate::bridge::objects::decode_terse_improved(&blob) {
+                    state.objects.update_movement(local_id, pos, rot);
                     // A terse position is parent-frame but carries no parenting,
                     // so for OUR OWN avatar it's only trustworthy as a region
                     // position while we're verifiably standing. Across a sit
@@ -6225,6 +6191,105 @@ mod tests {
         })
     }
 
+    /// A full ObjectUpdate for a prim, in the object form of the blob (60
+    /// bytes): position, velocity, acceleration, then `turn` - the x, y and
+    /// z the wire packs a rotation into.
+    fn prim_update(local_id: u32, parent: u32, pos: [f32; 3], turn: [f32; 3]) -> Value {
+        let mut b = Vec::with_capacity(60);
+        for v in pos.iter().chain([0.0f32; 6].iter()).chain(turn.iter()) {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b.resize(60, 0);
+        json!({
+            "name": "ObjectUpdate",
+            "blocks": { "ObjectData": [{
+                "ID": local_id, "FullID": format!("cc000000-0000-0000-0000-{local_id:012x}"),
+                "PCode": 9, "ParentID": parent, "ObjectData": B64.encode(b),
+            }] },
+        })
+    }
+
+    /// An ImprovedTerseObjectUpdate for a prim: no collision plane, and the
+    /// rotation as four 16-bit steps after the velocity and the acceleration.
+    fn terse_prim_update(local_id: u32, pos: [f32; 3], rot: [f32; 4]) -> Value {
+        let mut b = local_id.to_le_bytes().to_vec();
+        b.extend_from_slice(&[0, 0]); // State, agent flag
+        for v in pos {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b.extend_from_slice(&[0; 12]); // velocity, acceleration
+        for c in rot {
+            b.extend_from_slice(&((((c + 1.0) / 2.0) * 65535.0).round() as u16).to_le_bytes());
+        }
+        b.extend_from_slice(&[0; 6]); // angular velocity
+        json!({
+            "name": "ImprovedTerseObjectUpdate",
+            "blocks": { "ObjectData": [{ "Data": B64.encode(b) }] },
+        })
+    }
+
+    // Where we sit is said in the seat's frame, and a seat that is turned
+    // turns it: taken as it stood, it put us on the wrong side of a turned
+    // seat, and with us every distance measured from where we are.
+    #[test]
+    fn sitting_on_a_turned_seat_puts_us_where_the_turn_does() {
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        let near = |got: [f64; 3], want: [f64; 3]| got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.01);
+        let mut st = SessionState { agent_id: SELF_AGENT.into(), ..Default::default() };
+        // A quarter turn to the left: the seat's east is the region's north.
+        route(&mut st, &prim_update(4242, 0, [100.0, 100.0, 2000.0], [0.0, 0.0, half]));
+        let a = route(&mut st, &self_update(SELF_AGENT, 4242, [2.0, 0.0, 1.0]));
+        let at = st.last_pos.expect("a position");
+        assert!(near(at, [100.0, 102.0, 2001.0]), "{at:?}");
+        assert!(emit_of(&a, "position").is_some());
+        // Our row is read the same way by whoever asks where we are.
+        let row = st.objects.agent_region_pos(SELF_AGENT).expect("our row");
+        assert!(near(row.map(f64::from), [100.0, 102.0, 2001.0]), "{row:?}");
+        // The seat swings half way round and says so in a movement update:
+        // the next word about us is read against the new turn.
+        route(&mut st, &terse_prim_update(4242, [100.0, 100.0, 2000.0], [0.0, 0.0, 1.0, 0.0]));
+        route(&mut st, &self_update(SELF_AGENT, 4242, [2.0, 0.0, 1.0]));
+        let at = st.last_pos.expect("a position");
+        assert!(near(at, [98.0, 100.0, 2001.0]), "{at:?}");
+    }
+
+    #[test]
+    fn an_object_update_is_kept_by_what_it_describes() {
+        let mut st = SessionState { agent_id: SELF_AGENT.into(), ..Default::default() };
+        let block = |id: u32, full: &str, pcode: u8, parent: u32, data: String| {
+            json!({ "name": "ObjectUpdate", "blocks": { "ObjectData": [{
+                "ID": id, "FullID": full, "PCode": pcode, "ParentID": parent,
+                "UpdateFlags": 128, "ClickAction": 1, "State": 0, "ObjectData": data,
+            }] } })
+        };
+        let here = [64.0, 192.0, 20.0];
+        // Ours is an avatar whatever the block calls it: never a thing in the list.
+        route(&mut st, &block(99, SELF_AGENT, 9, 0, self_blob(here)));
+        assert_eq!(st.objects.agent_local_id(SELF_AGENT), Some(99));
+        assert!(st.objects.nearby(here, 96.0).is_empty());
+        // Another resident is kept as one, a tree is not kept at all.
+        route(&mut st, &block(77, OTHER, 47, 0, self_blob([60.0, 192.0, 20.0])));
+        assert_eq!(st.objects.agent_local_id(OTHER), Some(77));
+        route(&mut st, &block(55, "dd000000-0000-0000-0000-000000000055", 255, 0, self_blob(here)));
+        assert!(!st.objects.contains(55));
+        // A prim is listed, with what the block says of it.
+        route(&mut st, &prim_update(10, 0, [65.0, 192.0, 20.0], [0.0; 3]));
+        route(&mut st, &prim_update(11, 0, [66.0, 192.0, 20.0], [0.0; 3]));
+        assert_eq!(st.objects.nearby(here, 96.0).len(), 2);
+        // An update that gives a prim no place still says what it is linked
+        // to and how it is clicked; one that gives a resident none says nothing.
+        let prim = "cc000000-0000-0000-0000-00000000000b";
+        route(&mut st, &block(11, prim, 9, 10, String::new()));
+        assert_eq!(st.objects.parent_id_of(11), Some(10));
+        let (entries, _) = st.objects.nearby_list_entries(here, 512.0, Default::default());
+        assert_eq!(entries[0]["children"][0]["clickAction"], 1);
+        assert_eq!(entries[0]["children"][0]["canTouch"], true);
+        route(&mut st, &block(77, OTHER, 47, 10, String::new()));
+        assert_eq!(st.objects.parent_id_of(77), Some(0));
+        route(&mut st, &block(99, SELF_AGENT, 47, 10, String::new()));
+        assert_eq!(st.objects.parent_id_of(99), Some(0));
+    }
+
     #[test]
     fn terse_self_update_moves_us_while_standing() {
         let mut st = SessionState { agent_id: SELF_AGENT.into(), ..Default::default() };
@@ -6282,7 +6347,7 @@ mod tests {
         });
         // Our own row holds something that is not where we are: an offset
         // from a seat the engine has not been told about yet.
-        st.objects.update_movement(99, [0.0, 0.0, 1.0]);
+        st.objects.update_movement(99, [0.0, 0.0, 1.0], None);
         let a = route(&mut st, &terse_update(77, [12.0, 10.0, 2088.0]));
         assert!(emit_of(&a, "position").is_none());
         assert_eq!(st.last_pos, Some([197.0, 171.0, 2088.0]));
