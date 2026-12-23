@@ -52,7 +52,31 @@ const BeeChat = (function () {
     return '';
   }
 
+  // One answer per card. A card counts as answered only once the core has
+  // taken the answer, so until then a second press - of the same button or of
+  // another - would send a second answer.
+  const answering = new Set();
+  function answerOnce(msg, answer) {
+    if (!msg || answering.has(msg.id)) return Promise.resolve();
+    answering.add(msg.id);
+    const done = function () { answering.delete(msg.id); };
+    return new Promise(function (resolve) { resolve(answer()); })
+      .then(done, function (err) { done(); throw err; });
+  }
+
   function resolveScriptDialog(msg, el, responseLabel, sendReply?) {
+    return answerOnce(msg, function () { return answerScriptDialog(msg, el, responseLabel, sendReply); });
+  }
+
+  function resolveScriptPermission(msg, el, granted) {
+    return answerOnce(msg, function () { return answerScriptPermission(msg, el, granted); });
+  }
+
+  function resolveInteractivePrompt(msg, el, action, responseLabel?) {
+    return answerOnce(msg, function () { return answerInteractivePrompt(msg, el, action, responseLabel); });
+  }
+
+  function answerScriptDialog(msg, el, responseLabel, sendReply?) {
     if (!msg || !msg.dialog || msg.dialog.resolved) return;
     const dialog = msg.dialog;
     const finish = function () {
@@ -99,7 +123,7 @@ const BeeChat = (function () {
     });
   }
 
-  function resolveScriptPermission(msg, el, granted) {
+  function answerScriptPermission(msg, el, granted) {
     if (!msg || !msg.permission || msg.permission.resolved) return;
     const perm = msg.permission;
     const responseLabel = granted ? 'allowed' : 'denied';
@@ -274,7 +298,7 @@ const BeeChat = (function () {
     });
   }
 
-  function resolveInteractivePrompt(msg, el, action, responseLabel?) {
+  function answerInteractivePrompt(msg, el, action, responseLabel?) {
     if (!msg || !msg.prompt || msg.prompt.resolved) return Promise.resolve();
     const prompt = msg.prompt;
     const finish = function (label) {
