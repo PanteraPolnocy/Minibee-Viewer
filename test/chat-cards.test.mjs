@@ -244,3 +244,134 @@ test('an invitation that costs to accept asks once, and a no leaves it open', as
   await settled();
   assert.deepEqual(v.patches, [['g1', { prompt: { resolved: true, response: 'joined' } }]]);
 });
+
+// --- the owner of an object that asks to open a page -----------------------
+
+const ANN = 'aaaaaaaa-0000-0000-0000-00000000000a';
+const GUILD = 'cccccccc-0000-0000-0000-00000000000c';
+
+// The real state under the real cards, names held where the adapter keeps
+// them, and the module's own listeners bound.
+function bootWithNames() {
+  const BeeState = loadBeeModule('js/state.ts', 'BeeState', {
+    BeeUtils: { storageGet: (_key, fallback) => fallback, storageSet: () => {}, xorSessionId: () => '' },
+    console: { error: () => {} }
+  });
+  const residents = new Map();
+  const groups = new Map();
+  const handlers = {};
+  const updated = [];
+  BeeState.on('event-updated', (msg) => updated.push(msg.id));
+  const field = { addEventListener() {} };
+  const BeeChat = loadBeeModule('js/ui/chat.ts', 'BeeChat', {
+    document: {
+      createElement: () => makeCard(),
+      getElementById: (id) => (id === 'chat-form' || id === 'chat-input' ? field : null)
+    },
+    BeeI18n: i18n,
+    BeeUtils: Object.assign({}, loadBeeModule('js/utils.ts', 'BeeUtils', {
+      window: {}, document: { createElement: () => ({}) }, navigator: {}, localStorage: {}
+    }), { bindAutoGrowTextarea: () => () => {} }),
+    BeeSlurl: {},
+    BeeState,
+    BeeTransport: {
+      on(name, fn) { (handlers[name] = handlers[name] || []).push(fn); },
+      getCachedName: (id) => residents.get(id) || '',
+      getGroupName: (id) => groups.get(id) || ''
+    },
+    BeeBridge: {}
+  });
+  BeeChat.init();
+  return {
+    BeeChat, BeeState, residents, groups, updated,
+    heard(name) { (handlers[name] || []).forEach((fn) => fn({})); },
+    card(id) {
+      const msg = BeeState.get().eventMessages.find((m) => m.id === id);
+      const owner = /<span class="script-dialog__owner">([^<]*)<\/span>/.exec(BeeChat.renderMessage(msg).innerHTML);
+      return owner ? owner[1] : null;
+    }
+  };
+}
+
+const page = (id, prompt) => ({
+  id, kind: 'interactive-prompt', timestamp: 0,
+  prompt: Object.assign({ type: 'load-url', objectName: 'Board', message: 'Visit us', url: 'https://example.org/' }, prompt)
+});
+
+test('a card that asks to open a page names the owner it was given', () => {
+  const v = bootWithNames();
+  v.BeeState.addEventMessage(page('p1', { ownerId: ANN, ownerName: 'Ann Onymous', ownerIsGroup: false }));
+  v.BeeState.addEventMessage(page('p2', { ownerId: GUILD, ownerName: 'The Guild', ownerIsGroup: true }));
+  v.BeeState.addEventMessage(page('p3', { ownerId: '', ownerName: '' }));
+  assert.equal(v.card('p1'), t('chat.ownerLine', { name: 'Ann Onymous' }));
+  assert.equal(v.card('p2'), t('chat.ownerGroupLine', { name: 'The Guild' }));
+  assert.equal(v.card('p3'), null, 'nobody to name, no line');
+
+  // A name the card has is not looked up, whatever is held for that id.
+  v.residents.set(ANN, 'Somebody Else');
+  assert.equal(v.card('p1'), t('chat.ownerLine', { name: 'Ann Onymous' }));
+});
+
+test('a card made before its owner\'s name is known says the name once it arrives', () => {
+  const v = bootWithNames();
+  v.BeeState.addEventMessage(page('p1', { ownerId: ANN, ownerName: '', ownerIsGroup: false }));
+  v.BeeState.addEventMessage(page('p2', { ownerId: GUILD, ownerName: '', ownerIsGroup: true }));
+  // Cards of other kinds, one of them with an owner's id of its own.
+  v.BeeState.addEventMessage({ id: 'd1', kind: 'script-dialog', timestamp: 0, dialog: { objectName: 'Vendor', buttons: [] } });
+  v.BeeState.addEventMessage({
+    id: 't1', kind: 'interactive-prompt', timestamp: 0,
+    prompt: { type: 'script-teleport', ownerId: ANN, regionName: 'Here', objectName: 'Gate' }
+  });
+  assert.equal(v.card('p1'), t('chat.ownerResolving'));
+  assert.equal(v.card('p2'), t('chat.ownerResolving'));
+
+  // Names arrive, none of them these owners'.
+  v.heard('names-updated');
+  v.heard('group-names');
+  assert.deepEqual(v.updated, [], 'a card still waiting is left as it is');
+
+  // A resident's name under the group's id, a group's under the resident's:
+  // neither is the owner's.
+  v.residents.set(GUILD, 'Not A Group');
+  v.groups.set(ANN, 'Not A Resident');
+  v.heard('names-updated');
+  v.heard('group-names');
+  assert.deepEqual(v.updated, []);
+  assert.equal(v.card('p1'), t('chat.ownerResolving'));
+  assert.equal(v.card('p2'), t('chat.ownerResolving'));
+
+  // The resident's name arrives: that card is given it, and whoever shows
+  // the card hears that it changed.
+  v.residents.set(ANN, 'Ann Onymous');
+  v.heard('names-updated');
+  assert.deepEqual(v.updated, ['p1']);
+  const held = v.BeeState.get().eventMessages[0].prompt;
+  assert.equal(held.ownerName, 'Ann Onymous');
+  assert.equal(held.url, 'https://example.org/', 'the rest of the card is as it was');
+  assert.equal(v.card('p1'), t('chat.ownerLine', { name: 'Ann Onymous' }));
+  assert.equal(v.card('p2'), t('chat.ownerResolving'));
+
+  // The group's name arrives.
+  v.groups.set(GUILD, 'The Guild');
+  v.heard('group-names');
+  assert.deepEqual(v.updated, ['p1', 'p2']);
+  assert.equal(v.card('p2'), t('chat.ownerGroupLine', { name: 'The Guild' }));
+
+  // More names later: a card that has its owner's is not touched again.
+  v.residents.set(ANN, 'Ann The Second');
+  v.heard('names-updated');
+  v.heard('group-names');
+  assert.deepEqual(v.updated, ['p1', 'p2']);
+  assert.equal(v.card('p1'), t('chat.ownerLine', { name: 'Ann Onymous' }));
+});
+
+test('a name already held when the card is drawn is shown at once', () => {
+  const v = bootWithNames();
+  // Held from earlier in this run; the card itself came without it.
+  v.residents.set(ANN, 'Ann Onymous');
+  v.groups.set(GUILD, 'The Guild');
+  v.BeeState.addEventMessage(page('p1', { ownerId: ANN, ownerName: '', ownerIsGroup: false }));
+  v.BeeState.addEventMessage(page('p2', { ownerId: GUILD, ownerName: '', ownerIsGroup: true }));
+  assert.equal(v.card('p1'), t('chat.ownerLine', { name: 'Ann Onymous' }));
+  assert.equal(v.card('p2'), t('chat.ownerGroupLine', { name: 'The Guild' }));
+});

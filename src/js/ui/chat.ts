@@ -298,6 +298,26 @@ const BeeChat = (function () {
     });
   }
 
+  // The grid names the owner of an object that asks to open a page by id
+  // alone, so the card can be made before the name is known. The owner's name
+  // is the one the card was given, else the one held for that id by now.
+  function ownerNameOf(prompt) {
+    if (prompt.ownerName || !prompt.ownerId) return prompt.ownerName || '';
+    return prompt.ownerIsGroup
+      ? BeeTransport.getGroupName(prompt.ownerId)
+      : BeeTransport.getCachedName(prompt.ownerId);
+  }
+
+  // Names have arrived: a card made without its owner's name is given it.
+  function nameCardOwners() {
+    BeeState.get().eventMessages.forEach(function (msg) {
+      const prompt = msg.prompt;
+      if (!prompt || prompt.type !== 'load-url' || prompt.ownerName) return;
+      const name = ownerNameOf(prompt);
+      if (name) BeeState.patchMessage(msg.id, { prompt: { ownerName: name } });
+    });
+  }
+
   function answerInteractivePrompt(msg, el, action, responseLabel?) {
     if (!msg || !msg.prompt || msg.prompt.resolved) return Promise.resolve();
     const prompt = msg.prompt;
@@ -585,10 +605,11 @@ const BeeChat = (function () {
     if (prompt.type === 'load-url') {
       badge = t('chat.badgeWeb');
       badgeClass = 'script-dialog__badge--web';
-      const ownerLine = prompt.ownerName
+      const ownerName = ownerNameOf(prompt);
+      const ownerLine = ownerName
         ? (prompt.ownerIsGroup
-          ? t('chat.ownerGroupLine', { name: prompt.ownerName })
-          : t('chat.ownerLine', { name: prompt.ownerName }))
+          ? t('chat.ownerGroupLine', { name: ownerName })
+          : t('chat.ownerLine', { name: ownerName }))
         : (prompt.ownerId ? t('chat.ownerResolving') : '');
       const message = String(prompt.message || msg.text || '').trim();
       const url = String(prompt.url || '').trim();
@@ -1452,6 +1473,11 @@ const BeeChat = (function () {
     BeeI18n.onChange(function () {
       if (BeeState.get().activeTab === 'chat') renderAll();
     });
+
+    // A card that says its owner's name is being looked up says the name
+    // once it is held.
+    BeeTransport.on('names-updated', nameCardOwners);
+    BeeTransport.on('group-names', nameCardOwners);
 
     // A mention renders as "Resident profile" until the name arrives; the
     // moment it does, every such link on the page (chat, IM, events) is
