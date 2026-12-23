@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::bridge::session::{Maturity, ParcelSnapshot};
 use crate::bridge::state::{viewer_identity_for_product, AppState};
-use crate::bridge::util::normalize_sim_ip;
+use crate::bridge::util::{normalize_sim_ip, vstr};
 use crate::bridge::{circuit, login, map, proxy};
 use crate::uitext::{ui_err, UiText};
 use crate::urlmatch;
@@ -631,11 +631,6 @@ pub async fn bridge_log_path() -> Cmd {
 // UI paints its own optimistic echo (e.g. an outgoing IM), so these only send.
 
 const ZERO_UUID: &str = "00000000-0000-0000-0000-000000000000";
-
-/// NUL-terminate a string and base64-encode it for a Variable field.
-fn vstr(s: &str) -> Value {
-    json!(B64.encode(format!("{s}\0").as_bytes()))
-}
 
 /// A trimmed, lowercased, non-null UUID, or an error naming what was missing
 /// (see `missing` for the nouns).

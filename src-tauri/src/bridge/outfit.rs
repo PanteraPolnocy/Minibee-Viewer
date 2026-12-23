@@ -13,13 +13,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
 use serde_json::{json, Value};
 
 use crate::bridge::circuit::Session;
 use crate::bridge::inventory::{fetch_folder, fetch_items, item_i64, item_str, link_target, AT_OBJECT};
 use crate::bridge::state::AppState;
+use crate::bridge::util::vstr;
 
 /// AttachmentPt high bit: "add" (keep the point's other attachments). With the
 /// point byte 0 the sim uses the item's own stored attachment point.
@@ -28,11 +27,6 @@ const ATTACHMENT_ADD: u8 = 0x80;
 /// One attachment per message, spaced out. Batched rez requests are known to
 /// misbehave server-side, especially when replacing already-worn items.
 const REZ_SPACING_MS: u64 = 300;
-
-/// NUL-terminate a string and base64-encode it for a Variable message field.
-fn vstr(s: &str) -> Value {
-    json!(B64.encode(format!("{s}\0").as_bytes()))
-}
 
 /// Build one RezMultipleAttachmentsFromInv for one inventory object,
 /// FirstDetachAll=false and point "add" so nothing already worn is disturbed.

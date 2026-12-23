@@ -3,9 +3,19 @@
 
 use std::collections::HashMap;
 
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine;
 use once_cell::sync::Lazy;
 use regex::Regex;
-use serde_json::Value;
+use serde_json::{json, Value};
+
+/// A Variable text field for the wire: NUL-terminated, pre-encoded as base64.
+/// The codec decodes a plain string as base64 first, so a raw name such as
+/// "Test" or "Door" (any base64-shaped word) used to go out as three junk
+/// bytes - every text field must take this route.
+pub fn vstr(s: &str) -> Value {
+    json!(B64.encode(format!("{s}\0").as_bytes()))
+}
 
 /// Format 16 raw bytes as the canonical lowercase UUID string.
 pub fn format_uuid_bytes(b: &[u8; 16]) -> String {
@@ -269,7 +279,13 @@ pub fn truthy(v: Option<&Value>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+
+    #[test]
+    fn a_text_for_the_wire_ends_in_a_nul_and_is_not_read_as_base64() {
+        // "Test" is base64 for three bytes, and those are what a bare "Test" sent.
+        assert_eq!(B64.decode(vstr("Test").as_str().unwrap()).unwrap(), b"Test\0");
+        assert_eq!(B64.decode(vstr("").as_str().unwrap()).unwrap(), b"\0");
+    }
 
     #[test]
     fn xml_escape_covers_entities() {

@@ -14,6 +14,7 @@ use tauri::State;
 use crate::bridge::inventory::{self, AT_LSL_TEXT};
 use crate::bridge::proxy;
 use crate::bridge::state::AppState;
+use crate::bridge::util::vstr;
 use crate::codec;
 use crate::uitext::ui_err;
 
@@ -168,14 +169,6 @@ pub async fn sl_script_source(state: State<'_, Arc<AppState>>, item_id: String, 
 /// Tags our CreateInventoryItem so the UpdateCreateInventoryItem reply can be
 /// told apart from item creations we didn't ask for.
 pub const SCRIPT_CREATE_CALLBACK: i64 = 0x4D69_4265; // "MiBe"
-
-/// A Variable text field for the wire: NUL-terminated, pre-encoded as base64.
-/// The codec decodes a plain string as base64 first, so a raw name such as
-/// "Test" or "Door" (any base64-shaped word) used to go out as three junk
-/// bytes - every text field must take this route.
-fn vstr(s: &str) -> Value {
-    json!(B64.encode(format!("{s}\0").as_bytes()))
-}
 
 /// An inventory-legal item name: trimmed, no control characters, cut to the
 /// server's 63-byte limit.
