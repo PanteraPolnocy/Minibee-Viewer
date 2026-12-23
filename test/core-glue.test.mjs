@@ -374,6 +374,23 @@ test('a sit nobody answered is reported by the wait of that request, to the sess
   );
 });
 
+test('a seat on the ground is the core\'s own to remember, and standing or flying ends it', () => {
+  // The sim has no message for a seat on the ground, so the command that
+  // asks for one is the only word of it - and the commands that end a seat
+  // have to end that one too, or the avatar is held to be sitting for good.
+  const commands = read('commands.rs');
+  const ground = between(commands, 'pub async fn sl_sit_ground(', '\n}\n');
+  inOrder(ground, ['AGENT_CONTROL_SIT_ON_GROUND).await;', 's.sit_on_ground();'], 'a sit on the ground');
+  const standUp = between(commands, 'async fn send_stand_up(', '\n}\n');
+  inOrder(standUp, ['AGENT_CONTROL_STAND_UP).await;', 's.stand();'], 'standing up');
+  const fly = between(commands, 'pub async fn sl_set_flying(', '\n}\n');
+  inOrder(fly, ['if flying && s.is_sitting() {', 's.stand();', 'AGENT_CONTROL_STAND_UP'], 'flying up from a seat');
+  const circuit = read('bridge/circuit.rs');
+  assert.ok(between(circuit, 'pub fn sit_on_ground(', '\n    }\n').includes('st.sit_on_ground();'));
+  assert.ok(between(circuit, 'pub fn stand(', '\n    }\n').includes('st.stand();'));
+  assert.ok(!circuit.includes('st.sitting ='), 'the seat is changed by the engine\'s own rules, not past them');
+});
+
 test('the object list looks again by itself sooner than a question may be asked again', () => {
   // After a Load the panel asks for the list twice more by itself, and every
   // asking is also the retry for what the simulator has left unanswered. A

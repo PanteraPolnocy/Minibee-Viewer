@@ -1738,7 +1738,7 @@ pub async fn sl_network_changed(app: AppHandle, state: State<'_, Arc<AppState>>)
 /// Stand the avatar up. Harmless when we aren't sitting - the sim ignores it.
 async fn send_stand_up(s: &Arc<crate::bridge::circuit::Session>, agent: &str, sess: &str) {
     send_agent_update(s, agent, sess, AGENT_CONTROL_STAND_UP).await;
-    s.set_sitting(false);
+    s.stand();
     // The sim now plays the "standup" clip on us and waits for the viewer to
     // declare it finished; without this reply other viewers see the avatar
     // frozen mid-stand. The AvatarAnimation handler also triggers this, but
@@ -1785,7 +1785,7 @@ pub async fn sl_sit_ground(state: State<'_, Arc<AppState>>) -> Cmd {
     send_agent_update(&s, &agent, &sess, AGENT_CONTROL_SIT_ON_GROUND).await;
     // The sim only sends AvatarSitResponse for sitting on an object, so record the
     // ground sit ourselves - teleports need to know we have to stand up first.
-    s.set_sitting(true);
+    s.sit_on_ground();
     Ok(json!({ "ok": true, "sitting": true, "flying": false }))
 }
 
@@ -1795,7 +1795,7 @@ pub async fn sl_sit_ground(state: State<'_, Arc<AppState>>) -> Cmd {
 pub async fn sl_set_flying(state: State<'_, Arc<AppState>>, flying: bool) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
     let one_shot = if flying && s.is_sitting() {
-        s.set_sitting(false);
+        s.stand();
         AGENT_CONTROL_STAND_UP
     } else {
         0

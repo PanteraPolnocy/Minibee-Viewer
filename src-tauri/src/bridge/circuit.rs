@@ -673,12 +673,17 @@ impl Session {
         self.engine.lock().unwrap().as_ref().map(|s| s.sitting).unwrap_or(false)
     }
 
-    pub fn set_sitting(&self, sitting: bool) {
+    /// We asked to sit down on the ground (see `SessionState::sit_on_ground`).
+    pub fn sit_on_ground(&self) {
         if let Some(st) = self.engine.lock().unwrap().as_mut() {
-            st.sitting = sitting;
-            if !sitting {
-                st.sit_object.clear();
-            }
+            st.sit_on_ground();
+        }
+    }
+
+    /// We asked to stand up (see `SessionState::stand`).
+    pub fn stand(&self) {
+        if let Some(st) = self.engine.lock().unwrap().as_mut() {
+            st.stand();
         }
     }
 

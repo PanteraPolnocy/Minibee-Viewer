@@ -139,6 +139,9 @@ pub struct SessionState {
     pub sitting: bool,
     /// The object we're sitting on, when we are.
     pub sit_object: String,
+    /// True while the seat is the ground. That one is ours to remember: the sim
+    /// has no message for it, and describes the avatar as it does one standing.
+    pub ground_sit: bool,
     /// True between sending AgentRequestSit and hearing back. A named alert
     /// (CantSitNoRoom and friends) arriving while this is set means the sim
     /// refused the sit; a timeout in `sl_object_sit` covers the silent refusals.
@@ -2218,6 +2221,20 @@ impl SessionState {
 }
 
 impl SessionState {
+    /// We asked to sit down where we stand. The sim answers that with no
+    /// message, so this is the only word of the seat.
+    pub fn sit_on_ground(&mut self) {
+        self.sitting = true;
+        self.ground_sit = true;
+    }
+
+    /// We asked to stand up, from whatever the seat was.
+    pub fn stand(&mut self) {
+        self.sitting = false;
+        self.ground_sit = false;
+        self.sit_object.clear();
+    }
+
     /// A sit is asked for, and its answer waited for from here on. The number
     /// handed back is this request's own.
     pub fn begin_sit(&mut self) -> u64 {
@@ -2253,8 +2270,7 @@ fn stand_up_on_arrival(state: &mut SessionState) -> Vec<Action> {
     if !state.sitting {
         return Vec::new();
     }
-    state.sitting = false;
-    state.sit_object.clear();
+    state.stand();
     vec![Action::emit(
         "sit-state",
         crate::bridge::events::payload(crate::bridge::events::SitState {
@@ -2309,7 +2325,13 @@ fn track_self(state: &mut SessionState, inst: &Value) -> Vec<Action> {
         }
     }
 
-    let sitting = parent_id != 0;
+    // A parent is a seat on an object. Without one the avatar stands - or
+    // sits on the ground, which this message tells from standing by nothing.
+    let seated = parent_id != 0;
+    if seated {
+        state.ground_sit = false;
+    }
+    let sitting = seated || state.ground_sit;
     if sitting != state.sitting {
         state.sitting = sitting;
         if !sitting {
@@ -3816,6 +3838,7 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             let obj = inst_str(block0(decoded, "SitObject").unwrap_or(&Value::Null), "ID");
             state.sit_pending = false;
             state.sitting = true;
+            state.ground_sit = false;
             state.sit_object = obj.clone();
             actions.push(Action::send(
                 "AgentSit",
@@ -6430,6 +6453,73 @@ mod tests {
         assert!(!st.sitting);
         assert!(st.sit_object.is_empty());
         assert_eq!(emit_of(&a, "sit-state").expect("sit-state")["sitting"], false);
+    }
+
+    #[test]
+    fn a_seat_on_the_ground_is_not_ended_by_word_of_the_avatar_that_names_no_seat() {
+        // The sim has no message for a seat on the ground, and describes the
+        // avatar there as it does one standing: without a parent. It does so
+        // again whenever the avatar's tag changes - a group title, say - and
+        // that used to be read as having stood up.
+        let mut st = SessionState { agent_id: "me".into(), ..Default::default() };
+        st.sit_on_ground();
+        assert!(st.sitting && st.ground_sit);
+        let a = route(&mut st, &self_update("me", 0, [10.0, 10.0, 25.0]));
+        assert!(st.sitting, "still on the ground");
+        assert!(emit_of(&a, "sit-state").is_none(), "and nothing new to say of it");
+        // Standing up is our own doing, and ends it.
+        st.stand();
+        assert!(!st.sitting && !st.ground_sit);
+        let a = route(&mut st, &self_update("me", 0, [10.0, 10.0, 25.0]));
+        assert!(!st.sitting);
+        assert!(emit_of(&a, "sit-state").is_none());
+        // And standing up from an object leaves no seat named.
+        let mut st = SessionState { sitting: true, sit_object: "sofa".into(), ..Default::default() };
+        st.stand();
+        assert!(!st.sitting && st.sit_object.is_empty());
+    }
+
+    #[test]
+    fn a_seat_on_an_object_takes_the_place_of_one_on_the_ground() {
+        const SEAT: &str = "44444444-4444-4444-4444-444444444444";
+        // Seated with the sim's approval: the ground is left, and losing
+        // that seat later is standing up.
+        let mut st = SessionState { agent_id: "me".into(), ..Default::default() };
+        st.sit_on_ground();
+        route(&mut st, &json!({ "name": "AvatarSitResponse", "blocks": { "SitObject": [{ "ID": SEAT }] } }));
+        assert!(st.sitting && !st.ground_sit);
+        assert_eq!(st.sit_object, SEAT);
+        let a = route(&mut st, &self_update("me", 0, [10.0, 10.0, 25.0]));
+        assert!(!st.sitting);
+        assert_eq!(emit_of(&a, "sit-state").expect("sit-state")["sitting"], false);
+        // Seated by a script, which only the avatar's parent tells of.
+        let mut st = SessionState { agent_id: "me".into(), ..Default::default() };
+        st.sit_on_ground();
+        let a = route(&mut st, &self_update("me", 4242, [0.5, 0.0, 0.5]));
+        assert!(st.sitting && !st.ground_sit);
+        assert!(emit_of(&a, "sit-state").is_none(), "seated before and after");
+        let a = route(&mut st, &self_update("me", 0, [10.0, 10.0, 25.0]));
+        assert!(!st.sitting, "the parent gone, nothing holds the avatar down");
+        assert_eq!(emit_of(&a, "sit-state").expect("sit-state")["sitting"], false);
+    }
+
+    #[test]
+    fn arriving_by_teleport_ends_a_seat_on_the_ground() {
+        let mut st = SessionState { agent_id: "me".into(), ..Default::default() };
+        st.sit_on_ground();
+        let a = route(&mut st, &json!({
+            "name": "TeleportLocal",
+            "blocks": { "Info": [{
+                "AgentID": "me", "LocationID": 1, "Position": [20.0, 30.0, 40.0],
+                "LookAt": [0.0, 0.0, 0.0], "TeleportFlags": 0,
+            }] },
+        }));
+        assert!(!st.sitting && !st.ground_sit);
+        assert_eq!(emit_of(&a, "sit-state").expect("sit-state")["sitting"], false);
+        // The avatar as the place arrived at describes it is one standing.
+        let a = route(&mut st, &self_update("me", 0, [20.0, 30.0, 40.0]));
+        assert!(!st.sitting);
+        assert!(emit_of(&a, "sit-state").is_none());
     }
 
     #[test]
