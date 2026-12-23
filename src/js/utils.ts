@@ -182,6 +182,13 @@ const BeeUtils = (function () {
     const el = document.createElement('div');
     el.className = 'toast' + (type ? ' toast--' + type : '');
     el.textContent = message;
+    // A tap takes the message away at once - on a phone it lies over the
+    // menu at the bottom of the screen until it goes - and means no more
+    // than that to anything under it.
+    el.addEventListener('click', function (e) {
+      e.stopPropagation();
+      el.remove();
+    });
     container.appendChild(el);
     setTimeout(function () {
       el.remove();

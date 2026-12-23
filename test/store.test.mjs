@@ -64,7 +64,7 @@ function boot(file, backend) {
   const notices = [];
   const corner = { parentNode: {}, appendChild(el) { notices.push(el); } };
   const document = {
-    createElement: () => ({ remove() { notices.splice(notices.indexOf(this), 1); } }),
+    createElement: () => ({ addEventListener() {}, remove() { notices.splice(notices.indexOf(this), 1); } }),
     getElementById: (id) => (id === 'toast-container' ? corner : null),
     elementFromPoint: () => null,
     visibilityState: 'visible',

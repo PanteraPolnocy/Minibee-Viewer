@@ -1,9 +1,10 @@
-// Tests for where a toast is shown, in src/js/utils.ts (BeeUtils.showToast
-// and BeeUtils.dismissDialog). A modal dialog is painted over everything
-// that is not inside it, so a toast shown while one is open has to be inside
-// the dialog on top to be seen at all. The page here is a handful of plain
-// nodes that keep track of their parents, and a top layer the test opens
-// and closes dialogs on.
+// Tests for where a toast is shown and how it goes, in src/js/utils.ts
+// (BeeUtils.showToast and BeeUtils.dismissDialog). A modal dialog is painted
+// over everything that is not inside it, so a toast shown while one is open
+// has to be inside the dialog on top to be seen at all. And a toast goes when
+// its time is up, or at once when it is tapped. The page here is a handful of
+// plain nodes that keep track of their parents, and a top layer the test
+// opens and closes dialogs on.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,7 +16,7 @@ function boot() {
   const timers = [];
   function node(tag, id) {
     const n = {
-      tag, id: id || '', open: false, parentNode: null, children: [], heard: [], transform: 'none',
+      tag, id: id || '', open: false, parentNode: null, children: [], heard: [], stopped: 0, transform: 'none',
       className: '', textContent: '', style: { display: '' }, offsetHeight: 0,
       appendChild(child) {
         child.remove();
@@ -38,11 +39,12 @@ function boot() {
         return null;
       },
       addEventListener(name, fn, options) { n.heard.push({ name, fn, once: !!(options && options.once) }); },
-      // The page tells the node of something, as a browser would.
+      // The page tells the node of something, as a browser would. A listener
+      // can keep the word from going on to whatever the node lies in.
       tell(name) {
         const due = n.heard.filter((entry) => entry.name === name);
         n.heard = n.heard.filter((entry) => !(entry.name === name && entry.once));
-        due.forEach((entry) => entry.fn({ type: name }));
+        due.forEach((entry) => entry.fn({ type: name, stopPropagation() { n.stopped += 1; } }));
       },
       showModal() { n.open = true; topLayer.push(n); },
       // Closing takes the dialog off the top layer at once; the word that it
@@ -104,6 +106,42 @@ test('a toast shown with no dialog open stands in its own place on the page', ()
   v.timers[2].fn();
   v.timers[1].fn();
   assert.deepEqual(v.shown(), []);
+});
+
+test('a tap takes a toast away at once, that one alone, and goes no further', () => {
+  const v = boot();
+  v.BeeUtils.showToast('First');
+  v.BeeUtils.showToast('Second', 'warning');
+  v.BeeUtils.showToast('Third');
+  const [first, second, third] = v.toasts.children.slice();
+  second.tell('click');
+  assert.deepEqual(v.shown(), ['First', 'Third']);
+  // The tap was for the message: what lies under it hears nothing of it.
+  assert.equal(second.stopped, 1);
+  assert.equal(first.stopped + third.stopped, 0);
+
+  // Its time runs out all the same, and finds nothing left to take away.
+  assert.doesNotThrow(() => v.timers[1].fn());
+  assert.deepEqual(v.shown(), ['First', 'Third']);
+  // A second tap on one already gone changes nothing either.
+  assert.doesNotThrow(() => second.tell('click'));
+  assert.deepEqual(v.shown(), ['First', 'Third']);
+
+  third.tell('click');
+  first.tell('click');
+  assert.deepEqual(v.shown(), []);
+  assert.equal(v.toasts.parentNode, v.body, 'the place for toasts stays where it is');
+});
+
+test('a toast tapped inside a dialog leaves the others in it', () => {
+  const v = boot();
+  v.profile.showModal();
+  v.BeeUtils.showToast('Copied name');
+  v.BeeUtils.showToast('Copied UUID');
+  v.toasts.children[0].tell('click');
+  assert.deepEqual(v.shown(), ['Copied UUID']);
+  assert.equal(v.toasts.parentNode, v.profile);
+  assert.equal(v.profile.open, true, 'the dialog is not closed by it');
 });
 
 test('a toast shown while a dialog is open is put inside the dialog on top', () => {
