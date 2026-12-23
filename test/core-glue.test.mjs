@@ -338,6 +338,19 @@ test('a block made here is kept under the name its write to the grid carries', (
   assert.ok(between(circuit, 'pub fn note_unblock(', '\n    }\n').includes('st.note_unblock(id);'), 'as an unblock is');
 });
 
+test('a lure accepted is followed as the kind the core said it was', () => {
+  // An offer and a summons reach the page as the same question, with the
+  // core's word on which it is. The answer hands that word back, and the one
+  // place that writes the request reads it: nothing said means an offer.
+  const accept = between(read('commands.rs'), 'pub async fn sl_accept_teleport_offer(', '\n}\n');
+  inOrder(accept, [
+    'godlike: Option<bool>',
+    'stand_before_teleport(&s, &agent, &sess).await;',
+    's.set_tp_target(None);',
+    's.send_encoded("TeleportLureRequest", &lure_request(&agent, &sess, &lure_id, godlike.unwrap_or(false)), true)'
+  ], 'a lure accepted');
+});
+
 test('the object list looks again by itself sooner than a question may be asked again', () => {
   // After a Load the panel asks for the list twice more by itself, and every
   // asking is also the retry for what the simulator has left unanswered. A

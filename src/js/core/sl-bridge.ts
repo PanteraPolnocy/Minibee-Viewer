@@ -819,7 +819,14 @@ const BeeSLBridge = (function () {
   function teleportHome() { return invoke('sl_teleport_home'); }
   function sendTeleportOffer(targetId, message) { return invoke('sl_send_teleport_offer', { toId: targetId, message: message || '' }); }
   function sendTeleportRequest(targetId, message) { return invoke('sl_send_teleport_request', { toId: targetId, message: message || '' }); }
-  function acceptTeleportOffer(offer) { return invoke('sl_accept_teleport_offer', { lureId: (offer && offer.lureId) || '' }); }
+  // Whether the offer is a summons is the core's word on it, handed back as
+  // it came: the core then follows the lure as the kind it is.
+  function acceptTeleportOffer(offer) {
+    return invoke('sl_accept_teleport_offer', {
+      lureId: (offer && offer.lureId) || '',
+      godlike: !!(offer && offer.godlike)
+    });
+  }
   function declineTeleportOffer(offer) {
     return invoke('sl_decline_teleport_offer', { toId: (offer && offer.fromId) || '', lureId: (offer && offer.lureId) || '' });
   }

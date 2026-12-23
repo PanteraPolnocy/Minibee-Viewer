@@ -5536,14 +5536,17 @@ fn route_im(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             actions.push(Action::emit("teleport-accepted", json!({ "fromId": &from_id, "fromName": &display })));
             return actions;
         }
-        22 => {
+        // An offer, or a summons (25: a lure sent by the grid's staff). Both
+        // carry their lure and its destination the same way, and both are the
+        // user's to answer; `godlike` says which it is, for the answer.
+        22 | 25 => {
             actions.push(Action::emit(
                 "teleport-offer",
                 json!({
                     "fromId": &from_id, "fromName": &display,
                     "message": strip_slurl(&text), "lureId": &im_id,
                     "location": parse_lure_bucket(&bucket).unwrap_or(Value::Null),
-                    "rawMessage": &text,
+                    "rawMessage": &text, "godlike": dialog == 25,
                 }),
             ));
             return actions;
@@ -7904,6 +7907,36 @@ mod tests {
         assert_eq!(p["lureId"], "33333333-3333-3333-3333-333333333333");
         assert_eq!(p["location"]["gridX"], 1000.0);
         assert_eq!(p["location"]["regionAccess"], "Mature");
+    }
+
+    #[test]
+    fn a_summons_is_an_offer_marked_as_one() {
+        const LURE: &str = "33333333-3333-3333-3333-333333333333";
+        let arrives = |dialog: i64| {
+            let mut st = me_state();
+            route(&mut st, &im_packet(dialog, OTHER, ME, false, LURE, "Come here", "256000|256512|128|64|25|129|64|25|PG"))
+        };
+        // A summons (25) used to arrive as a line in an IM tab, its lure lost.
+        let a = arrives(25);
+        assert!(emit_of(&a, "im").is_none(), "an offer to answer, not a message");
+        let summons = emit_of(&a, "teleport-offer").expect("a summons is an offer");
+        assert_eq!(summons["godlike"], true);
+        assert_eq!(summons["lureId"], LURE);
+        assert_eq!(summons["fromId"], OTHER);
+        assert_eq!(summons["message"], "Come here");
+        assert_eq!(summons["location"]["gridX"], 1000.0);
+        // An ordinary offer says that it is none.
+        let a = arrives(22);
+        let ordinary = emit_of(&a, "teleport-offer").expect("an offer");
+        assert_eq!(ordinary["godlike"], false);
+        assert_eq!(ordinary["lureId"], LURE);
+        // Neither comes through from a blocked sender.
+        for dialog in [22, 25] {
+            let mut st = me_state();
+            st.note_block(OTHER, "Ruth Resident");
+            let a = route(&mut st, &im_packet(dialog, OTHER, ME, false, LURE, "Come here", ""));
+            assert!(emit_of(&a, "teleport-offer").is_none() && emit_of(&a, "im").is_none(), "{dialog}");
+        }
     }
 
     #[test]

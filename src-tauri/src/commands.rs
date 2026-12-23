@@ -2987,24 +2987,23 @@ const TP_VIA_LURE: u32 = 1 << 2;
 const TP_VIA_GODLIKE_LURE: u32 = 1 << 8;
 const TP_DISABLE_CANCEL: u32 = 1 << 11;
 
+/// What follows a lure. A summons - a lure sent by the grid's staff - is
+/// followed as one, and not as an ordinary lure besides: the two kinds are
+/// told apart by their flag, and a summons cannot be cancelled on the way.
+fn lure_request(agent: &str, sess: &str, lure_id: &str, godlike: bool) -> Value {
+    let flags = if godlike { TP_VIA_GODLIKE_LURE | TP_DISABLE_CANCEL } else { TP_VIA_LURE };
+    json!({ "Info": [{ "AgentID": agent, "SessionID": sess, "LureID": lure_id, "TeleportFlags": flags }] })
+}
+
 #[tauri::command]
 pub async fn sl_accept_teleport_offer(state: State<'_, Arc<AppState>>, lure_id: String, godlike: Option<bool>) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
-    let flags = if godlike.unwrap_or(false) {
-        TP_VIA_LURE | TP_VIA_GODLIKE_LURE | TP_DISABLE_CANCEL
-    } else {
-        TP_VIA_LURE
-    };
     stand_before_teleport(&s, &agent, &sess).await;
     // A lure's destination is the inviter's secret until we arrive; an older
     // trip's recorded target must not label it.
     s.set_tp_target(None);
-    s.send_encoded(
-        "TeleportLureRequest",
-        &json!({ "Info": [{ "AgentID": agent, "SessionID": sess, "LureID": lure_id, "TeleportFlags": flags }] }),
-        true,
-    )
-    .await;
+    s.send_encoded("TeleportLureRequest", &lure_request(&agent, &sess, &lure_id, godlike.unwrap_or(false)), true)
+        .await;
     Ok(json!({ "ok": true }))
 }
 
@@ -3289,6 +3288,28 @@ mod tests {
         assert_eq!(arrives(most), most);
         // One more used to arrive as a negative number, and 2^32 as 0: off.
         assert_eq!((arrives(most + 1), arrives(1 << 32), arrives(i64::MAX)), (most, most, most));
+    }
+
+    #[test]
+    fn a_lure_is_followed_as_the_kind_it_is() {
+        const AGENT: &str = "11111111-1111-1111-1111-111111111111";
+        const SESSION: &str = "22222222-2222-2222-2222-222222222222";
+        const LURE: &str = "33333333-3333-3333-3333-333333333333";
+        let reg = crate::codec::template::build_registry();
+        // The flags as the grid reads them off the message.
+        let arrives = |godlike: bool| {
+            let request = lure_request(AGENT, SESSION, LURE, godlike);
+            let packet = crate::codec::encode(&reg, "TeleportLureRequest", &request, 1, 0).unwrap();
+            let arrived = crate::codec::decode(&reg, &packet).unwrap();
+            let info = &arrived["blocks"]["Info"][0];
+            assert_eq!((&info["AgentID"], &info["SessionID"], &info["LureID"]), (&json!(AGENT), &json!(SESSION), &json!(LURE)));
+            info["TeleportFlags"].as_u64().unwrap()
+        };
+        // An ordinary lure: bit 2 and nothing else.
+        assert_eq!(arrives(false), 4);
+        // A summons: bit 8, and bit 11 for a trip that cannot be cancelled.
+        // It used to carry the ordinary lure's bit as well (2308).
+        assert_eq!(arrives(true), 256 + 2048);
     }
 
     #[test]
