@@ -91,7 +91,7 @@ Any future departure from standard protocol behaviour will be documented here be
 
 Open **Bee** in the nav (bee icon) for preferences and bundled docs:
 
-- **Settings** (sub-tab) - UI language (one file per language in `src/lang/<code>.json`; a switch applies without a restart. Arabic and Hebrew lay the shell out right to left), theme, radar range/alerts, buddies filter, content ratings for search and the Destination Guide (General and Moderate by default; the first login asks once), destination feed, parcel music, auto-reconnect, data saver, the alarm for a region about to restart (on by default), IM sounds, the optional nearby-people strip beside nearby chat, optional sit-on-ground after login. Changes apply everywhere immediately.
+- **Settings** (sub-tab) - sorted into five categories (**General**, **Chat**, **People**, **World**, **Voice and music**), with a search box that finds a setting in any of them by its name, its section or one of its choices. UI language (one file per language in `src/lang/<code>.json`; a switch applies without a restart. Arabic and Hebrew lay the shell out right to left), theme, radar range/alerts and the alert sound, buddies filter, content ratings for search and the Destination Guide (General and Moderate by default; the first login asks once), destination feed, how far Interact looks for objects, parcel music, auto-reconnect, data saver, the alarm for a region about to restart (on by default), IM sounds, the optional nearby-people strip beside nearby chat, optional sit-on-ground after login. Changes apply everywhere immediately.
 - **About Minibee** - version, author, support links, **Check for updates** (desktop), **Copy all** for bug reports.
 - **Help** - the full user guide ([HELP.md](HELP.md)).
 - **README** / **License** / **Privacy** - bundled project docs.
@@ -109,7 +109,9 @@ Tabs load their data when you open them, so login stays quick. Chat and IM keep 
 
 ## Chat and Events
 
-**Chat** is for nearby conversation and system lines (including the login message of the day). **Events** is the inbox for things that want a deliberate answer:
+**Chat** is for nearby conversation and system lines (including the login message of the day). The chat box reads `/me waves` as an action, `/42 open` as "open" said on channel 42 (where only scripts listen) and `//close` as "close" on the channel named last; a number no channel can have is refused rather than said aloud. When a resident takes another display name, a line in nearby chat says so ("Old Name is now known as New Name.") - never for someone you have blocked.
+
+**Events** is the inbox for things that want a deliberate answer:
 
 - Script dialogs and text boxes
 - Script permission requests
@@ -129,7 +131,7 @@ The **IM** tab keeps 1:1, group, and conference conversations in one list:
 - **Group chat** - open from the Land tab's parcel group or a group profile. It also opens by itself when someone posts in a group - unless you closed or muted that group's chat (see below).
 - **Conference chat** - start from the IM tab or a buddy's menu; **Invite** adds more people to an open conference.
 - **Roster** - member sidebar with online state; click someone for a 1:1.
-- **Moderation** - in **group** sessions, moderators can mute/unmute a participant's text chat or voice, each on its own. Ad-hoc conferences don't get moderation controls (that's deliberate - it's a group thing).
+- **Moderation** - in **group** sessions, moderators can mute/unmute a participant's text chat or voice, each on its own. Ad-hoc conferences don't get moderation controls (that's deliberate - it's a group thing). When the grid refuses something in a chat - your message while a moderator has your text chat turned off, a moderation step you lack the ability for - a notice in that conversation says so, once rather than for every attempt.
 - **Messages sent while you were away** - fetched at login, once the block list is in (so nothing from a blocked resident shows), and dated by when they were sent. **Bee -> Settings -> Messages** has the switch; it is on by default.
 - **Earlier messages** - with chat logs of people on, a private conversation you open shows the latest messages Second Life keeps of it (up to a hundred, other devices' included) above the live ones. They are only shown: nothing fetched that way is written to the log files, a message already on screen is not repeated, and with logs off nothing is asked for.
 - **Mute and Leave** - both are ways of turning a group's chat away, and both are remembered per account. **Mute** keeps the open chat but makes it quiet: no count, no sound, nothing on the IM icon - and once its tab is gone (after the next login, say) that chat no longer opens by itself. **Leave** (the X on a group chat) exits the chat on the server and keeps it closed: new messages neither reopen it nor count. Either way the chat comes back when you open it from the group (**Open group chat** on its profile); a muted one stays muted until you unmute it there. A conference you leave stays away for the rest of the login.
@@ -160,7 +162,7 @@ Your current radar is searched locally too for quick matches.
 
 ## Map and teleport
 
-- **Map** - pan, centre on yourself (`@`), click a tile, or type a region name / SLURL and hit **Show on map**, then **Teleport Here** or **Teleport Home**. On phones the map takes the full width and the controls slide out over it.
+- **Map** - pan, centre on yourself (`@`), click a tile, or type a region name / SLURL and hit **Show on map**, then **Teleport Here** or **Teleport Home**. A clicked spot can be gone to at once, before the map has put a name to its region: the teleport is asked by the spot's place on the grid. On phones the map takes the full width and the controls slide out over it.
 - **Landmarks** - your Landmarks folder (subfolders included) and Favorites, listed alphabetically under the map controls with a filter. Tapping one shows the place, region and SLURL it points to, then teleports on confirmation.
 - **Bad region name?** The map stays put and you get a toast instead of sailing off to nowhere. Names are looked up on the grid's own map, through the region you are in; the web lookup services are only the fallback (and the only source before login). The three outcomes read differently on purpose: a region that does not exist is **not found**, one the map lists as down **appears to be offline**, and a lookup nobody answered says **could not look up** - never "not found".
 - **SLURLs** in chat/IM open the Map tab with the location pre-filled.
@@ -170,7 +172,7 @@ Your current radar is searched locally too for quick matches.
 |---------------|--------------|
 | **Manual** (map, SLURL, Guide) | You asked; Minibee waits for the sim to finish moving you. |
 | **Home** | Uses your set home location. |
-| **Lure offer** (IM/Events) | You accept or decline. Never auto-teleports. |
+| **Lure offer** (IM/Events) | You accept or decline. Never auto-teleports. A summons from the grid's staff is asked about the same way. |
 | **Force / sim-initiated** | Home, death, god-redirect, etc. - the sim started it; Minibee follows. |
 
 ## People (friends and the block list)
@@ -181,7 +183,7 @@ Two sub-tabs. **Friends** is the buddy list (search by name or private note, onl
 
 ## Radar
 
-Who's near you and roughly how far. Filter by name, set the range slider (avatars past it are dimmed), and optionally turn on **Alerts**: someone new wandering into range is reported as a timestamped line in nearby chat ("Ruth entered radar range (12 m)."), the name a link to their profile, and leaving gets its own line ("Ruth left radar range (104 m).", or without the distance when they vanished from the region altogether). Range and alerts also live in **Bee -> Settings**. On a wide screen the same list can sit beside the nearby chat (the people button by the chat box, or **Bee -> Settings**).
+Who's near you and roughly how far. Filter by name, set the range slider (avatars past it are dimmed), and optionally turn on **Alerts**: someone new wandering into range is reported as a timestamped line in nearby chat ("Ruth entered radar range (12 m)."), the name a link to their profile, and leaving gets its own line ("Ruth left radar range (104 m).", or without the distance when they vanished from the region altogether). **Sound**, beside **Alerts**, adds a short sound to those reports - two notes rising for an arrival, falling for a departure, one sound for a group that crosses together - and is off by default; it belongs to the alerts, so with those off there is nothing to hear. Range, alerts and the sound also live in **Bee -> Settings**. On a wide screen the same list can sit beside the nearby chat (the people button by the chat box, or **Bee -> Settings**).
 
 ## Interact (nearby objects, avatar actions)
 
@@ -191,11 +193,13 @@ A strip along the top reports what you're doing and offers **Sit on ground / Sta
 
 Below that, nearby objects. Press **Load** when you want the list (it does not auto-refresh):
 
-- **Distance** - 16 to 128 metres, default 32, remembered.
+- **Distance** - 16 to 384 metres, default 32, remembered (also in **Bee -> Settings**).
 - **Filter** - narrows by object **name** or **owner** (display name, username, or pasted key).
 - **Sort** - Distance, Name, or Owner; tap again to reverse.
 
 Names fill in over a few seconds in busy regions. Tap a row for **Show details**, owner/creator profiles, **Touch** (only when the object actually handles touch - most scenery doesn't), **Sit on**, or **Pay** (with confirm).
+
+**3D view**, beside **List**, draws the same objects where they are - still no rendering of the world, just one plain canvas: you in the middle of rings on the ground you stand on (north marked), every object a dot with a line straight down or up to that ground, so height reads as easily as distance. Choose a dot to see what it is, choose it again for the same menu a row gives. Drag to turn the view, scroll or pinch to zoom; buttons do the same for a keyboard or a remote, and step from one object to the next.
 
 ## Land
 
@@ -236,6 +240,8 @@ If the sim drops you, you get a **Connection lost** overlay. Dismiss it to **bro
 **Auto-reconnect** (**Bee -> Settings**, on by default) skips the overlay and quietly logs back in with a short back-off.
 
 A phone that switches networks (wifi to mobile data, or back) strands the sim connection: Second Life ties it to the address you logged in from, and no viewer survives that. On Android the viewer hears about the switch, probes the connection and reports it lost within seconds instead of waiting out the silence watchdog, so with auto-reconnect on you are back in about as fast as a relogin takes.
+
+**A region that is slow to answer** does not cost you the session. If a region you arrive in will not hand out its capabilities, the yellow banner says so and Minibee keeps asking by itself - after 2, 4, 8 and 16 seconds, then every half minute, for about a quarter of an hour - and the banner goes as soon as the region answers. The region's event channel, which carries teleports, group chats and other live updates, is waited out the same way: growing pauses between failed attempts, the banner only after some five and a half minutes of them, and the asking goes on after that, because nothing else brings a teleport's answer. The session is reported lost only when the sim connection itself has gone silent as well.
 
 **Data saver** (**Bee -> Settings**, off by default) asks the sim to describe only what lies within 48 m instead of 128 m and caps the object stream. In a busy region the per-frame updates of every moving avatar and attachment in range are most of the traffic, so this cuts mobile data hard; the cost is that objects further off are not listed and cannot be touched or sat on. **Bee** (the menu behind the top-bar bee) shows the traffic since launch, split between the sim connection and HTTP - voice and parcel music stream separately and are not counted.
 

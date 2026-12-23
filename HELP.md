@@ -57,9 +57,9 @@ In the **Google Play edition** there is no L$ purchase: Google Play requires vir
 
 ## Chat, IM, and Events
 
-**Chat** - local conversation and system lines.
+**Chat** - local conversation and system lines. A line that starts with `/me` is said as an action (`/me waves`). `/42 open` says "open" on channel 42, where only scripts listen, and `//close` says "close" on the channel you named last. When a resident takes another display name, a line says who is now known as what.
 
-**IM** - one-to-one (with typing indicator), group chat, and conferences. The conversation list has two tabs - **People** and **Groups** (group chats and conferences) - and each carries its own unread count, so a busy group never buries a private message: people count in the gold pill, groups in a quieter outlined one, and the IM icon in the menu shows both side by side. A group you don't care for can be turned away for good: **mute** it (the bell in its chat, or right-click its row) and its chat stays quiet - no count, no sound - and stops opening by itself; **close** it (the X) and it stays closed, whatever is said there. Both are remembered per account, and either chat comes back when you open it from the group's profile (**Open group chat**) - a muted one still muted, until you unmute it. A conference you leave stays away until you log out. Start a conference from IM or invite more people into an open one. Group moderators can take a participant's text chat or voice away, each on its own, in **group** chats (the two buttons beside a name in the member list); conferences don't get that. A resident mentioned in chat or IM (a profile link) shows up by name once it resolves; click the name for the profile. On a phone (or in a window too narrow for them) the buttons above a conversation sit behind one **More** button - the three dots beside its name - and a group chat's member list stays closed until you pick **Show members** there; a tap on the messages, or the Back button, puts it away again.
+**IM** - one-to-one (with typing indicator), group chat, and conferences. The conversation list has two tabs - **People** and **Groups** (group chats and conferences) - and each carries its own unread count, so a busy group never buries a private message: people count in the gold pill, groups in a quieter outlined one, and the IM icon in the menu shows both side by side. A group you don't care for can be turned away for good: **mute** it (the bell in its chat, or right-click its row) and its chat stays quiet - no count, no sound - and stops opening by itself; **close** it (the X) and it stays closed, whatever is said there. Both are remembered per account, and either chat comes back when you open it from the group's profile (**Open group chat**) - a muted one still muted, until you unmute it. A conference you leave stays away until you log out. Start a conference from IM or invite more people into an open one. Group moderators can take a participant's text chat or voice away, each on its own, in **group** chats (the two buttons beside a name in the member list); conferences don't get that. When the grid refuses something in a chat - a message of yours while a moderator has your text chat turned off, or a moderation step you have no right to - a notice in that conversation says so. A resident mentioned in chat or IM (a profile link) shows up by name once it resolves; click the name for the profile. On a phone (or in a window too narrow for them) the buttons above a conversation sit behind one **More** button - the three dots beside its name - and a group chat's member list stays closed until you pick **Show members** there; a tap on the messages, or the Back button, puts it away again.
 
 **Messages sent while you were away** - what residents wrote to you while you were logged out is fetched at login and lands in its conversations like any other IM, dated by when it was sent (the day is shown with the hour when it was not today). Nothing from a blocked resident is shown. **Fetch messages sent while you were offline** in **Bee -> Settings -> Messages** turns the fetch off; turned back on in the middle of a session, it fetches at once.
 
@@ -101,9 +101,9 @@ Links in chat and IM open the map, profiles, or your browser. Unfamiliar website
 
 **Search** - three characters minimum; People, Places, or Groups. Places and groups are shown up to the rating chosen in **Bee -> Settings -> Search** - General and Moderate by default, Adult only if you pick it there (the first login asks once). The Destination Guide follows the same choice, and a line under the results says when something was left out; what your account may see at all is still decided by the grid.
 
-**Radar** - who's nearby; range and alerts in **Bee -> Settings** or on the Radar tab. With alerts on, someone new within range is reported in nearby chat with the time they arrived ("Ruth entered radar range (12 m).", name clickable), and again when they go ("Ruth left radar range (104 m).", or without the distance when they vanished from the region). On a wide screen the people button by the chat box puts the same list beside the nearby chat.
+**Radar** - who's nearby; range and alerts in **Bee -> Settings** or on the Radar tab. With alerts on, someone new within range is reported in nearby chat with the time they arrived ("Ruth entered radar range (12 m).", name clickable), and again when they go ("Ruth left radar range (104 m).", or without the distance when they vanished from the region). **Sound**, beside **Alerts**, gives those reports a short sound as well: two notes going up for an arrival, coming down for a departure, and one sound for several people at once. It is off by default and is heard only while alerts are on. On a wide screen the people button by the chat box puts the same list beside the nearby chat.
 
-**Map** - pan, click, or type a region / SLURL -> **Show on map** -> **Teleport Here** or **Teleport Home**. Bad names get a toast, not a wild teleport. Progress dialog while moving. On a phone the map fills the screen; the controls slide out from the icon in the top-right corner.
+**Map** - pan, click, or type a region / SLURL -> **Show on map** -> **Teleport Here** or **Teleport Home**. A spot you click can be gone to at once, even before the map has put a name to its region. Bad names get a toast, not a wild teleport. Progress dialog while moving. On a phone the map fills the screen; the controls slide out from the icon in the top-right corner.
 
 **Landmarks** - under the map controls, alphabetical, with a filter box. Tap one to see where it points (place, region and SLURL) and confirm the teleport. Lists your Landmarks folder (subfolders too) and the Favorites bar.
 
@@ -121,7 +121,7 @@ Parcel you're standing on. **Refresh** if stale.
 
 Edit when you **own** it or have the right **group land powers**; otherwise view-only. Group owner opens the group profile.
 
-Tabs: General, Objects, Options, Media, Audio, Access (access lists view-only for now).
+Tabs: General, Objects, Options, Media, Audio, Access, Covenant, Environment, Experiences. On a parcel you can edit, **Access** takes additions to and removals from the allowed and banned lists (a ban can be given a number of hours) and **Objects** can return an owner's objects; the experience lists are shown only.
 
 ---
 
@@ -132,6 +132,8 @@ Tabs: General, Objects, Options, Media, Audio, Access (access lists view-only fo
 **Load** fetches nearby objects (not automatic). Pick radius, filter by name or owner, sort columns.
 
 Row menu: details, profiles, Touch (if the object supports it), Sit on, Pay (with confirm).
+
+**3D view** (beside **List**) shows where those objects are: you in the middle, rings on the ground you stand on with north marked, and every object a dot with a line straight down or up to that ground. Choose a dot to see what it is; choose it again for what you can do with it. Drag to turn the view, scroll or pinch to zoom, or use the buttons. It is a plain drawing of positions - no shapes, no textures.
 
 ---
 
@@ -149,7 +151,7 @@ Open **Bee** in the nav. Sub-tabs:
 
 | Sub-tab | What |
 |---------|------|
-| Settings | Language (applied at once; Arabic lays the shell out right to left), theme, auto-reconnect, data saver, the region restart alarm, IM sounds, messages sent while you were offline, nearby-people strip beside chat, sit after login, radar, buddies, search content ratings, voice, chat logs, guide feed, parcel music |
+| Settings | Sorted into five categories - General, Chat, People, World, Voice and music - with a search box that finds a setting in any of them. Language (applied at once; Arabic lays the shell out right to left), theme, auto-reconnect, data saver, the region restart alarm, IM sounds, messages sent while you were offline, nearby-people strip beside chat, sit after login, radar and its alert sound, buddies, search content ratings, how far Interact looks for objects, voice, chat logs, guide feed, parcel music |
 | About | Version and edition (the Google Play build says so under the name), updates, chat-log disk usage, **Copy all** for bug reports (includes the package list) |
 | Packages | Everything this build was compiled from: Linden Lab's message template, every Rust crate, the build tools |
 | Help | This guide |
@@ -173,7 +175,7 @@ Closing the window while logged in asks you to confirm.
 
 **Region restart** - when the region you are in is about to restart, a warning with a countdown opens and an alarm sounds with it: about five seconds, loud on purpose, and again with every reminder the region sends. **Understood**, **Open map** or leaving the region quiets it. Its switch is **Sound for region restart warnings** (**Bee -> Settings**, under **Connection**), on by default.
 
-Yellow banner about region features? Try relogging.
+Yellow banner about region features? Give it a little time first: the viewer keeps asking the region by itself, and the banner goes when the region answers. Still there after a quarter of an hour? Relog.
 
 ---
 
