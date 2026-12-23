@@ -417,7 +417,9 @@ const BeeApp = (function () {
 
     // Leaving the doomed region - a teleport of our own, being teleported, or
     // a region crossing - makes the warning moot, so it closes on any region
-    // change. Same when the session ends.
+    // change. Same when the session ends, by a logout or because it was lost:
+    // a region that restarts takes the session with it, and the warning that
+    // came true is not left standing over what follows.
     function clearRestartWarning() {
       const dlg = document.getElementById('region-restart-dialog') as HTMLDialogElement | null;
       quietRestartAlarm();
@@ -428,6 +430,7 @@ const BeeApp = (function () {
     }
     BeeTransport.on('teleport-finish', clearRestartWarning);
     BeeTransport.on('disconnected', clearRestartWarning);
+    BeeTransport.on('session-lost', clearRestartWarning);
     BeeTransport.on('region', function (data) {
       if (!restartRegion && !restartDeadline) return;
       const name = (data && (data.name || data.regionName)) || '';

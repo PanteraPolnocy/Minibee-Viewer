@@ -448,4 +448,9 @@ test('the page sounds the alarm with every restart warning and quiets it when th
   assert.equal(warning.split('quietRestartAlarm').length - 1, 3, 'Understood, Open map and a dialog closed any other way');
   assert.match(warning, /dlg\.addEventListener\('close', function \(\) \{ if \(!dlg\.open\) quietRestartAlarm\(\); \}\);/);
   assert.match(app.slice(cleared, after), /quietRestartAlarm\(\);/, 'and a warning that no longer applies');
+  // It no longer applies once the region is left or the session is over: by
+  // a logout, or lost - which is how a restart that came true ends it.
+  for (const over of ['teleport-finish', 'disconnected', 'session-lost']) {
+    assert.equal(app.split("BeeTransport.on('" + over + "', clearRestartWarning);").length - 1, 1, over);
+  }
 });
