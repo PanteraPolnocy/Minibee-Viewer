@@ -80,7 +80,7 @@ const BeeInteract = (function () {
   let mode = 'list';
   /// Linkset roots whose child rows are visible.
   const expandedRoots = {};
-  /// Matches name or creator, both at once - see `matchesFilter`.
+  /// Matches name or owner, both at once - see `matchesFilter`.
   let filterText = '';
   let includeAttachments = false;
   let includePhysical = true;

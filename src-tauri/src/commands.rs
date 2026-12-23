@@ -1967,8 +1967,8 @@ pub async fn sl_nearby_objects(
     // flag that hadn't been set yet used to mean Load answered with an empty list and no
     // explanation.
     let (s, agent, sess) = active_ids(&state)?;
-    // 128m is as far as the interest list reaches (session::INTEREST_FAR), so asking for
-    // more than that would promise objects the sim never sends.
+    // The radius only filters the table the core keeps: what is listed is what the sim
+    // has described so far, and 384m reaches from one corner of a region to the other.
     let range = range.unwrap_or(32.0).clamp(8.0, 384.0) as f32;
     let filters = crate::bridge::objects::ListFilters {
         include_attachments: include_attachments.unwrap_or(false),

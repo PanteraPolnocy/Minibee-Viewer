@@ -680,8 +680,8 @@ pub const INTEREST_FAR: f64 = 128.0;
 /// The same with the data saver on. Object updates - above all the per-frame
 /// ImprovedTerseObjectUpdate stream of every moving avatar and attachment in
 /// range - are what a busy region costs in traffic, and the sim only streams
-/// what lies within this radius; a quarter of the distance is a sixteenth of
-/// the area. Wide enough to touch, sit on and pay what is around us.
+/// what lies within this radius; three eighths of the distance is about a
+/// seventh of the area. Wide enough to touch, sit on and pay what is around us.
 pub const INTEREST_FAR_SAVER: f64 = 48.0;
 
 /// The Settings toggle, mirrored here for the tasks that build AgentUpdate
