@@ -1138,17 +1138,28 @@ const BeeIm = (function () {
     const text = input.value.trim();
     if (!sessionId || !text || !BeeState.gridOnline()) return;
 
-    BeeTransport.sendIm(sessionId, text);
-    // The sim doesn't echo our own IMs back to us, so show them locally (optimistic).
-    const agent = BeeState.get().agent || {};
-    BeeState.addImMessage(sessionId, {
-      id: BeeUtils.uuid(),
-      fromId: agent.id || '',
-      fromName: agent.displayName || agent.name || t('common.you'),
-      text: text,
-      outgoing: true,
-      timestamp: Date.now()
-    }, null, null);
+    // The sim doesn't echo our own IMs back to us, so the line is shown here,
+    // once the core has taken it. One the core refuses was not sent: its
+    // reason is shown, and the line goes back into the box while its
+    // conversation is still the open one and nothing was typed there since.
+    BeeTransport.sendIm(sessionId, text).then(function () {
+      const agent = BeeState.get().agent || {};
+      BeeState.addImMessage(sessionId, {
+        id: BeeUtils.uuid(),
+        fromId: agent.id || '',
+        fromName: agent.displayName || agent.name || t('common.you'),
+        text: text,
+        outgoing: true,
+        timestamp: Date.now()
+      }, null, null);
+    }, function (err) {
+      const reason = BeeUtils.errText(err);
+      if (reason) BeeUtils.showToast(reason, 'error');
+      if (!input.value && BeeState.get().activeImSession === sessionId) {
+        input.value = text;
+        resetImInputHeight();
+      }
+    });
     input.value = '';
     resetImInputHeight();
     endTyping();
