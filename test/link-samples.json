@@ -1,0 +1,868 @@
+{
+  "about": [
+    "Lines the two link grammars must read alike: the core's in src-tauri/src/urlmatch.rs",
+    "and the page's in src/js/core/sl-slurl.ts. Each side's tests read this file and hold",
+    "what their grammar makes of every line against the segments given for it: a stretch of",
+    "text, or a link with its address, kind, trust, whether it stood in brackets, and its",
+    "label. A link without a label here is one the page words from what it knows (a profile",
+    "link reads as the name), so only the rest of it is compared. A line added here is a",
+    "line both grammars answer for.",
+    "Not held here: the next-line control (U+0085) and the zero-width no-break space (U+FEFF),",
+    "which only one of the two reads as a blank; and a coordinate of sixteen digits or more,",
+    "which the page rounds and the core reads to the digit or, where it is too long, not at all."
+  ],
+  "samples": [
+    {
+      "line": "just some words, no links at all",
+      "segments": [
+        { "text": "just some words, no links at all" }
+      ]
+    },
+    {
+      "line": "see http://www.example.org/page here",
+      "segments": [
+        { "text": "see " },
+        { "url": "http://www.example.org/page", "kind": "http", "trusted": false, "bracketed": false, "label": "http://www.example.org/page" },
+        { "text": " here" }
+      ]
+    },
+    {
+      "line": "https://community.secondlife.com/blog",
+      "segments": [
+        { "url": "https://community.secondlife.com/blog", "kind": "http", "trusted": true, "bracketed": false, "label": "https://community.secondlife.com/blog" }
+      ]
+    },
+    {
+      "line": "read [https://example.com/x Click me] now",
+      "segments": [
+        { "text": "read " },
+        { "url": "https://example.com/x", "kind": "http", "trusted": false, "bracketed": true, "label": "Click me" },
+        { "text": " now" }
+      ]
+    },
+    {
+      "line": "[https://example.com/x   Click   me   ]",
+      "segments": [
+        { "url": "https://example.com/x", "kind": "http", "trusted": false, "bracketed": true, "label": "Click   me" }
+      ]
+    },
+    {
+      "line": "[https://example.com/x ]",
+      "segments": [
+        { "url": "https://example.com/x", "kind": "http", "trusted": false, "bracketed": true, "label": "https://example.com/x" }
+      ]
+    },
+    {
+      "line": "[https://example.com/x]",
+      "segments": [
+        { "text": "[" },
+        { "url": "https://example.com/x", "kind": "http", "trusted": false, "bracketed": false, "label": "https://example.com/x" },
+        { "text": "]" }
+      ]
+    },
+    {
+      "line": "[https://example.com/x\nClick me]",
+      "segments": [
+        { "text": "[" },
+        { "url": "https://example.com/x", "kind": "http", "trusted": false, "bracketed": false, "label": "https://example.com/x" },
+        { "text": "\nClick me]" }
+      ]
+    },
+    {
+      "line": "[ https://example.com/x Click\nme ]",
+      "segments": [
+        { "url": "https://example.com/x", "kind": "http", "trusted": false, "bracketed": true, "label": "Click\nme" }
+      ]
+    },
+    {
+      "line": "[https://example.com/x never closed and http://two.example/b",
+      "segments": [
+        { "text": "[" },
+        { "url": "https://example.com/x", "kind": "http", "trusted": false, "bracketed": false, "label": "https://example.com/x" },
+        { "text": " never closed and " },
+        { "url": "http://two.example/b", "kind": "http", "trusted": false, "bracketed": false, "label": "http://two.example/b" }
+      ]
+    },
+    {
+      "line": "[secondlife://Natoma/128/64/25 Meet here]",
+      "segments": [
+        { "url": "secondlife://Natoma/128/64/25", "kind": "slurl", "trusted": true, "bracketed": true, "label": "Meet here" }
+      ]
+    },
+    {
+      "line": "[https://maps.secondlife.com/secondlife/Natoma/128/64/25 Meet here]",
+      "segments": [
+        { "url": "https://maps.secondlife.com/secondlife/Natoma/128/64/25", "kind": "slurl", "trusted": true, "bracketed": true, "label": "Meet here" }
+      ]
+    },
+    {
+      "line": "[https://evil.example/?x=secondlife://Natoma/1/2/3 Meet here]",
+      "segments": [
+        { "url": "https://evil.example/?x=secondlife://Natoma/1/2/3", "kind": "http", "trusted": false, "bracketed": true, "label": "Meet here" }
+      ]
+    },
+    {
+      "line": "[https://evil.example/maps.secondlife.com/secondlife/Natoma/1/2/3 Meet here]",
+      "segments": [
+        { "url": "https://evil.example/maps.secondlife.com/secondlife/Natoma/1/2/3", "kind": "http", "trusted": false, "bracketed": true, "label": "Meet here" }
+      ]
+    },
+    {
+      "line": "come to secondlife://Natoma/128/64/25 tonight",
+      "segments": [
+        { "text": "come to " },
+        { "url": "secondlife://Natoma/128/64/25", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (128, 64, 25)" },
+        { "text": " tonight" }
+      ]
+    },
+    {
+      "line": "come to secondlife://Natoma/128/64 tonight",
+      "segments": [
+        { "text": "come to " },
+        { "url": "secondlife://Natoma/128/64", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (128, 64, 25)" },
+        { "text": " tonight" }
+      ]
+    },
+    {
+      "line": "come to secondlife://Natoma tonight",
+      "segments": [
+        { "text": "come to " },
+        { "url": "secondlife://Natoma", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma" },
+        { "text": " tonight" }
+      ]
+    },
+    {
+      "line": "come to secondlife://Foo%20Bar/1/2/3 tonight",
+      "segments": [
+        { "text": "come to " },
+        { "url": "secondlife://Foo%20Bar/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Foo Bar (1, 2, 3)" },
+        { "text": " tonight" }
+      ]
+    },
+    {
+      "line": "come to secondlife://Foo+Bar/1/2/3 tonight",
+      "segments": [
+        { "text": "come to " },
+        { "url": "secondlife://Foo+Bar/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Foo Bar (1, 2, 3)" },
+        { "text": " tonight" }
+      ]
+    },
+    {
+      "line": "come to secondlife://Caf%E9/128/128/25 tonight",
+      "segments": [
+        { "text": "come to " },
+        { "url": "secondlife://Caf%E9/128/128/25", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Caf%E9 (128, 128, 25)" },
+        { "text": " tonight" }
+      ]
+    },
+    {
+      "line": "SecondLife://Natoma/128/64/25",
+      "segments": [
+        { "url": "SecondLife://Natoma/128/64/25", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (128, 64, 25)" }
+      ]
+    },
+    {
+      "line": "map: http://maps.secondlife.com/secondlife/Natoma/128/64/25",
+      "segments": [
+        { "text": "map: " },
+        { "url": "http://maps.secondlife.com/secondlife/Natoma/128/64/25", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (128, 64, 25)" }
+      ]
+    },
+    {
+      "line": "map: https://maps.secondlife.com/secondlife/Foo%20Bar/1/2",
+      "segments": [
+        { "text": "map: " },
+        { "url": "https://maps.secondlife.com/secondlife/Foo%20Bar/1/2", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Foo Bar (1, 2, 25)" }
+      ]
+    },
+    {
+      "line": "old: http://slurl.com/secondlife/Natoma/128/64/25",
+      "segments": [
+        { "text": "old: " },
+        { "url": "http://slurl.com/secondlife/Natoma/128/64/25", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (128, 64, 25)" }
+      ]
+    },
+    {
+      "line": "not a map: https://maps.secondlife.com/other/Natoma/1/2/3",
+      "segments": [
+        { "text": "not a map: " },
+        { "url": "https://maps.secondlife.com/other/Natoma/1/2/3", "kind": "http", "trusted": true, "bracketed": false, "label": "https://maps.secondlife.com/other/Natoma/1/2/3" }
+      ]
+    },
+    {
+      "line": "who: secondlife:///app/agent/11223344-5566-7788-99aa-bbccddeeff00/about",
+      "segments": [
+        { "text": "who: " },
+        { "url": "secondlife:///app/agent/11223344-5566-7788-99aa-bbccddeeff00/about", "kind": "slurl", "trusted": true, "bracketed": false }
+      ]
+    },
+    {
+      "line": "group: secondlife:///app/group/11223344-5566-7788-99aa-bbccddeeff00/about",
+      "segments": [
+        { "text": "group: " },
+        { "url": "secondlife:///app/group/11223344-5566-7788-99aa-bbccddeeff00/about", "kind": "slurl", "trusted": true, "bracketed": false }
+      ]
+    },
+    {
+      "line": "[secondlife:///app/agent/11223344-5566-7788-99aa-bbccddeeff00/about Boss]",
+      "segments": [
+        { "url": "secondlife:///app/agent/11223344-5566-7788-99aa-bbccddeeff00/about", "kind": "slurl", "trusted": true, "bracketed": true, "label": "Boss" }
+      ]
+    },
+    {
+      "line": "end of sentence http://example.com/a. Next",
+      "segments": [
+        { "text": "end of sentence " },
+        { "url": "http://example.com/a", "kind": "http", "trusted": false, "bracketed": false, "label": "http://example.com/a" },
+        { "text": ". Next" }
+      ]
+    },
+    {
+      "line": "question http://example.com/a?! really",
+      "segments": [
+        { "text": "question " },
+        { "url": "http://example.com/a", "kind": "http", "trusted": false, "bracketed": false, "label": "http://example.com/a" },
+        { "text": "?! really" }
+      ]
+    },
+    {
+      "line": "quoted \"http://example.com/a\" and 'http://example.com/b'",
+      "segments": [
+        { "text": "quoted \"" },
+        { "url": "http://example.com/a", "kind": "http", "trusted": false, "bracketed": false, "label": "http://example.com/a" },
+        { "text": "\" and '" },
+        { "url": "http://example.com/b", "kind": "http", "trusted": false, "bracketed": false, "label": "http://example.com/b" },
+        { "text": "'" }
+      ]
+    },
+    {
+      "line": "angled <http://example.com/a> done",
+      "segments": [
+        { "text": "angled <" },
+        { "url": "http://example.com/a", "kind": "http", "trusted": false, "bracketed": false, "label": "http://example.com/a" },
+        { "text": "> done" }
+      ]
+    },
+    {
+      "line": "wiki http://en.wikipedia.org/wiki/Foo_(bar) done",
+      "segments": [
+        { "text": "wiki " },
+        { "url": "http://en.wikipedia.org/wiki/Foo_(bar)", "kind": "http", "trusted": false, "bracketed": false, "label": "http://en.wikipedia.org/wiki/Foo_(bar)" },
+        { "text": " done" }
+      ]
+    },
+    {
+      "line": "paren (http://example.com/a) done",
+      "segments": [
+        { "text": "paren (" },
+        { "url": "http://example.com/a", "kind": "http", "trusted": false, "bracketed": false, "label": "http://example.com/a" },
+        { "text": ") done" }
+      ]
+    },
+    {
+      "line": "old: http://slurl.com/secondlife/Ahern/128/128/25?title=Welcome",
+      "segments": [
+        { "text": "old: " },
+        { "url": "http://slurl.com/secondlife/Ahern/128/128/25?title=Welcome", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Ahern (128, 128, 25)" }
+      ]
+    },
+    {
+      "line": "floats secondlife://Natoma/128.5/64.2/25.9",
+      "segments": [
+        { "text": "floats " },
+        { "url": "secondlife://Natoma/128.5/64.2/25.9", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (128, 64, 25)" }
+      ]
+    },
+    {
+      "line": "junk secondlife://Natoma/abc/1/2",
+      "segments": [
+        { "text": "junk " },
+        { "url": "secondlife://Natoma/abc/1/2", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma" }
+      ]
+    },
+    {
+      "line": "junk secondlife://Natoma/12abc/34",
+      "segments": [
+        { "text": "junk " },
+        { "url": "secondlife://Natoma/12abc/34", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (12, 34, 25)" }
+      ]
+    },
+    {
+      "line": "junk secondlife://Natoma/1/2/up",
+      "segments": [
+        { "text": "junk " },
+        { "url": "secondlife://Natoma/1/2/up", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 25)" }
+      ]
+    },
+    {
+      "line": "four secondlife://Natoma/1/2/3/4",
+      "segments": [
+        { "text": "four " },
+        { "url": "secondlife://Natoma/1/2/3/4", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "far secondlife://Natoma/-5/300/4000",
+      "segments": [
+        { "text": "far " },
+        { "url": "secondlife://Natoma/-5/300/4000", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (-5, 300, 4000)" }
+      ]
+    },
+    {
+      "line": "odd secondlife://secondlife/Natoma/1/2/3",
+      "segments": [
+        { "text": "odd " },
+        { "url": "secondlife://secondlife/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "odd secondlife://Natoma/",
+      "segments": [
+        { "text": "odd " },
+        { "url": "secondlife://Natoma/", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma" }
+      ]
+    },
+    {
+      "line": "odd secondlife://",
+      "segments": [
+        { "text": "odd secondlife://" }
+      ]
+    },
+    {
+      "line": "odd secondlife:///",
+      "segments": [
+        { "text": "odd " },
+        { "url": "secondlife:///", "kind": "slurl", "trusted": true, "bracketed": false, "label": "secondlife:///" }
+      ]
+    },
+    {
+      "line": "odd secondlife://A%20B%/1/2/3",
+      "segments": [
+        { "text": "odd " },
+        { "url": "secondlife://A%20B%/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "A%20B% (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "odd secondlife://50%25%20off/1/2/3",
+      "segments": [
+        { "text": "odd " },
+        { "url": "secondlife://50%25%20off/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "50% off (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "app secondlife:///app/teleport/Natoma/1/2/3",
+      "segments": [
+        { "text": "app " },
+        { "url": "secondlife:///app/teleport/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false }
+      ]
+    },
+    {
+      "line": "app secondlife:///app/maptrackavatar/11223344-5566-7788-99aa-bbccddeeff00",
+      "segments": [
+        { "text": "app " },
+        { "url": "secondlife:///app/maptrackavatar/11223344-5566-7788-99aa-bbccddeeff00", "kind": "slurl", "trusted": true, "bracketed": false }
+      ]
+    },
+    {
+      "line": "list http://a.example/1, http://b.example/2; http://c.example/3: end",
+      "segments": [
+        { "text": "list " },
+        { "url": "http://a.example/1", "kind": "http", "trusted": false, "bracketed": false, "label": "http://a.example/1" },
+        { "text": ", " },
+        { "url": "http://b.example/2", "kind": "http", "trusted": false, "bracketed": false, "label": "http://b.example/2" },
+        { "text": "; " },
+        { "url": "http://c.example/3", "kind": "http", "trusted": false, "bracketed": false, "label": "http://c.example/3" },
+        { "text": ": end" }
+      ]
+    },
+    {
+      "line": "mail bob@example.com please",
+      "segments": [
+        { "text": "mail " },
+        { "url": "mailto:bob@example.com", "kind": "email", "trusted": false, "bracketed": false, "label": "bob@example.com" },
+        { "text": " please" }
+      ]
+    },
+    {
+      "line": "mail Bob.Smith+tag@Mail.Example.ORG.",
+      "segments": [
+        { "text": "mail " },
+        { "url": "mailto:Bob.Smith+tag@Mail.Example.ORG", "kind": "email", "trusted": false, "bracketed": false, "label": "Bob.Smith+tag@Mail.Example.ORG" },
+        { "text": "." }
+      ]
+    },
+    {
+      "line": "not mail: bob@localhost or @example.com or bob@",
+      "segments": [
+        { "text": "not mail: bob@localhost or @example.com or bob@" }
+      ]
+    },
+    {
+      "line": "HTTP://WWW.SECONDLIFE.COM/Path and HTTPS://EXAMPLE.COM/",
+      "segments": [
+        { "url": "HTTP://WWW.SECONDLIFE.COM/Path", "kind": "http", "trusted": true, "bracketed": false, "label": "HTTP://WWW.SECONDLIFE.COM/Path" },
+        { "text": " and " },
+        { "url": "HTTPS://EXAMPLE.COM/", "kind": "http", "trusted": false, "bracketed": false, "label": "HTTPS://EXAMPLE.COM/" }
+      ]
+    },
+    {
+      "line": "phish http://evil.com\\.secondlife.com/login",
+      "segments": [
+        { "text": "phish " },
+        { "url": "http://evil.com\\.secondlife.com/login", "kind": "http", "trusted": false, "bracketed": false, "label": "http://evil.com\\.secondlife.com/login" }
+      ]
+    },
+    {
+      "line": "phish http://secondlife.com@evil.example/login",
+      "segments": [
+        { "text": "phish " },
+        { "url": "http://secondlife.com@evil.example/login", "kind": "http", "trusted": false, "bracketed": false, "label": "http://secondlife.com@evil.example/login" }
+      ]
+    },
+    {
+      "line": "phish http://secondlife.com.evil.example/ and http://notsecondlife.com/",
+      "segments": [
+        { "text": "phish " },
+        { "url": "http://secondlife.com.evil.example/", "kind": "http", "trusted": false, "bracketed": false, "label": "http://secondlife.com.evil.example/" },
+        { "text": " and " },
+        { "url": "http://notsecondlife.com/", "kind": "http", "trusted": false, "bracketed": false, "label": "http://notsecondlife.com/" }
+      ]
+    },
+    {
+      "line": "port https://my.secondlife.com:443/x and http://evil.example:80@secondlife.com/",
+      "segments": [
+        { "text": "port " },
+        { "url": "https://my.secondlife.com:443/x", "kind": "http", "trusted": true, "bracketed": false, "label": "https://my.secondlife.com:443/x" },
+        { "text": " and " },
+        { "url": "http://evil.example:80@secondlife.com/", "kind": "http", "trusted": true, "bracketed": false, "label": "http://evil.example:80@secondlife.com/" }
+      ]
+    },
+    {
+      "line": "sub https://status.secondlifegrid.net/ and https://www.lindenlab.com/x",
+      "segments": [
+        { "text": "sub " },
+        { "url": "https://status.secondlifegrid.net/", "kind": "http", "trusted": true, "bracketed": false, "label": "https://status.secondlifegrid.net/" },
+        { "text": " and " },
+        { "url": "https://www.lindenlab.com/x", "kind": "http", "trusted": true, "bracketed": false, "label": "https://www.lindenlab.com/x" }
+      ]
+    },
+    {
+      "line": "two http://a.example/1 http://b.example/2",
+      "segments": [
+        { "text": "two " },
+        { "url": "http://a.example/1", "kind": "http", "trusted": false, "bracketed": false, "label": "http://a.example/1" },
+        { "text": " " },
+        { "url": "http://b.example/2", "kind": "http", "trusted": false, "bracketed": false, "label": "http://b.example/2" }
+      ]
+    },
+    {
+      "line": "glued http://a.example/1http://b.example/2",
+      "segments": [
+        { "text": "glued " },
+        { "url": "http://a.example/1http://b.example/2", "kind": "http", "trusted": false, "bracketed": false, "label": "http://a.example/1http://b.example/2" }
+      ]
+    },
+    {
+      "line": "bracket then bare [http://a.example/1 One] http://b.example/2",
+      "segments": [
+        { "text": "bracket then bare " },
+        { "url": "http://a.example/1", "kind": "http", "trusted": false, "bracketed": true, "label": "One" },
+        { "text": " " },
+        { "url": "http://b.example/2", "kind": "http", "trusted": false, "bracketed": false, "label": "http://b.example/2" }
+      ]
+    },
+    {
+      "line": "nested [see http://a.example/1 here]",
+      "segments": [
+        { "text": "nested [see " },
+        { "url": "http://a.example/1", "kind": "http", "trusted": false, "bracketed": false, "label": "http://a.example/1" },
+        { "text": " here]" }
+      ]
+    },
+    {
+      "line": "ftp://files.example/x and www.example.com are no links",
+      "segments": [
+        { "text": "ftp://files.example/x and www.example.com are no links" }
+      ]
+    },
+    {
+      "line": "cjk \u30e1\u30fc\u30eb\u306fbob@example.com\u3067\u3059",
+      "segments": [
+        { "text": "cjk \u30e1\u30fc\u30eb\u306f" },
+        { "url": "mailto:bob@example.com", "kind": "email", "trusted": false, "bracketed": false, "label": "bob@example.com" },
+        { "text": "\u3067\u3059" }
+      ]
+    },
+    {
+      "line": "cjk \u30b5\u30a4\u30c8\u306fhttp://example.com/a\u3000\u3067\u3059",
+      "segments": [
+        { "text": "cjk \u30b5\u30a4\u30c8\u306f" },
+        { "url": "http://example.com/a", "kind": "http", "trusted": false, "bracketed": false, "label": "http://example.com/a" },
+        { "text": "\u3000\u3067\u3059" }
+      ]
+    },
+    {
+      "line": "accent \u017cbob@example.com\u017c",
+      "segments": [
+        { "text": "accent \u017c" },
+        { "url": "mailto:bob@example.com", "kind": "email", "trusted": false, "bracketed": false, "label": "bob@example.com" },
+        { "text": "\u017c" }
+      ]
+    },
+    {
+      "line": "nbsp http://example.com/a\u00a0next",
+      "segments": [
+        { "text": "nbsp " },
+        { "url": "http://example.com/a", "kind": "http", "trusted": false, "bracketed": false, "label": "http://example.com/a" },
+        { "text": "\u00a0next" }
+      ]
+    },
+    {
+      "line": "tab\thttp://example.com/a\tnext",
+      "segments": [
+        { "text": "tab\t" },
+        { "url": "http://example.com/a", "kind": "http", "trusted": false, "bracketed": false, "label": "http://example.com/a" },
+        { "text": "\tnext" }
+      ]
+    },
+    {
+      "line": "line one http://example.com/a\nline two secondlife://Natoma/1/2/3",
+      "segments": [
+        { "text": "line one " },
+        { "url": "http://example.com/a", "kind": "http", "trusted": false, "bracketed": false, "label": "http://example.com/a" },
+        { "text": "\nline two " },
+        { "url": "secondlife://Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "map: https://maps.secondlife.com/secondlife/secondlife/Natoma/1/2/3",
+      "segments": [
+        { "text": "map: " },
+        { "url": "https://maps.secondlife.com/secondlife/secondlife/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "map: HTTPS://MAPS.SECONDLIFE.COM/SECONDLIFE/Natoma/1/2/3",
+      "segments": [
+        { "text": "map: " },
+        { "url": "HTTPS://MAPS.SECONDLIFE.COM/SECONDLIFE/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "map: https://maps.secondlife.com/secondlife/app/Natoma/1/2/3",
+      "segments": [
+        { "text": "map: " },
+        { "url": "https://maps.secondlife.com/secondlife/app/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "map: https://maps.secondlife.com/secondlife/secondlife/app/secondlife/Natoma/1/2/3",
+      "segments": [
+        { "text": "map: " },
+        { "url": "https://maps.secondlife.com/secondlife/secondlife/app/secondlife/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "map: https://maps.secondlife.com/secondlife/app/app/Natoma/1/2/3",
+      "segments": [
+        { "text": "map: " },
+        { "url": "https://maps.secondlife.com/secondlife/app/app/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "app" }
+      ]
+    },
+    {
+      "line": "[http\u017f://example.com/x Label]",
+      "segments": [
+        { "text": "[http\u017f://example.com/x Label]" }
+      ]
+    },
+    {
+      "line": "[HTTPS://example.com/x Label] and [SECONDLIFE://Natoma/1/2/3 There]",
+      "segments": [
+        { "url": "HTTPS://example.com/x", "kind": "http", "trusted": false, "bracketed": true, "label": "Label" },
+        { "text": " and " },
+        { "url": "SECONDLIFE://Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": true, "label": "There" }
+      ]
+    },
+    {
+      "line": "come to secondlife://Caf%C3%A9/1/2/3 tonight",
+      "segments": [
+        { "text": "come to " },
+        { "url": "secondlife://Caf%C3%A9/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Caf\u00e9 (1, 2, 3)" },
+        { "text": " tonight" }
+      ]
+    },
+    {
+      "line": "odd secondlife://A%C0%AFB/1/2/3",
+      "segments": [
+        { "text": "odd " },
+        { "url": "secondlife://A%C0%AFB/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "A%C0%AFB (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "odd secondlife://A%ED%A0%80B/1/2/3",
+      "segments": [
+        { "text": "odd " },
+        { "url": "secondlife://A%ED%A0%80B/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "A%ED%A0%80B (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "odd secondlife://A%2FB/1/2/3",
+      "segments": [
+        { "text": "odd " },
+        { "url": "secondlife://A%2FB/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "A/B (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "odd secondlife://A%2BB/1/2/3",
+      "segments": [
+        { "text": "odd " },
+        { "url": "secondlife://A%2BB/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "A+B (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "signs secondlife://Natoma/+5/-0/007",
+      "segments": [
+        { "text": "signs " },
+        { "url": "secondlife://Natoma/+5/-0/007", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (5, 0, 7)" }
+      ]
+    },
+    {
+      "line": "hex secondlife://Natoma/0x10/2/3",
+      "segments": [
+        { "text": "hex " },
+        { "url": "secondlife://Natoma/0x10/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (0, 2, 3)" }
+      ]
+    },
+    {
+      "line": "one secondlife://Natoma/7",
+      "segments": [
+        { "text": "one " },
+        { "url": "secondlife://Natoma/7", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma" }
+      ]
+    },
+    {
+      "line": "junk secondlife://Natoma/1/b/3",
+      "segments": [
+        { "text": "junk " },
+        { "url": "secondlife://Natoma/1/b/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma" }
+      ]
+    },
+    {
+      "line": "long s bob@example\u017f.com and http\u017f://example.com/a and \u017fecondlife://Natoma/1/2/3",
+      "segments": [
+        { "text": "long s bob@example\u017f.com and http\u017f://example.com/a and \u017fecondlife://Natoma/1/2/3" }
+      ]
+    },
+    {
+      "line": "[https://example.com/x\tTabbed label]",
+      "segments": [
+        { "url": "https://example.com/x", "kind": "http", "trusted": false, "bracketed": true, "label": "Tabbed label" }
+      ]
+    },
+    {
+      "line": "[https://example.com/x\u00a0Label]",
+      "segments": [
+        { "text": "[" },
+        { "url": "https://example.com/x", "kind": "http", "trusted": false, "bracketed": false, "label": "https://example.com/x" },
+        { "text": "\u00a0Label]" }
+      ]
+    },
+    {
+      "line": "[[https://example.com/x Label]]",
+      "segments": [
+        { "text": "[" },
+        { "url": "https://example.com/x", "kind": "http", "trusted": false, "bracketed": true, "label": "Label" },
+        { "text": "]" }
+      ]
+    },
+    {
+      "line": "[http://a.example/1 One] and [http://b.example/2 Two]",
+      "segments": [
+        { "url": "http://a.example/1", "kind": "http", "trusted": false, "bracketed": true, "label": "One" },
+        { "text": " and " },
+        { "url": "http://b.example/2", "kind": "http", "trusted": false, "bracketed": true, "label": "Two" }
+      ]
+    },
+    {
+      "line": "[http://example.com/a. Dot]",
+      "segments": [
+        { "url": "http://example.com/a", "kind": "http", "trusted": false, "bracketed": true, "label": "Dot" }
+      ]
+    },
+    {
+      "line": "query http://example.com/?mail=bob@example.com done",
+      "segments": [
+        { "text": "query " },
+        { "url": "http://example.com/?mail=bob@example.com", "kind": "http", "trusted": false, "bracketed": false, "label": "http://example.com/?mail=bob@example.com" },
+        { "text": " done" }
+      ]
+    },
+    {
+      "line": "mailto:bob@example.com",
+      "segments": [
+        { "text": "mailto:" },
+        { "url": "mailto:bob@example.com", "kind": "email", "trusted": false, "bracketed": false, "label": "bob@example.com" }
+      ]
+    },
+    {
+      "line": "(secondlife://Natoma/1/2/3)",
+      "segments": [
+        { "text": "(" },
+        { "url": "secondlife://Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" },
+        { "text": ")" }
+      ]
+    },
+    {
+      "line": "[secondlife://Natoma/1/2/3 ]",
+      "segments": [
+        { "url": "secondlife://Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": true, "label": "Natoma (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "quote inside http://example.com/a\"b rest",
+      "segments": [
+        { "text": "quote inside " },
+        { "url": "http://example.com/a", "kind": "http", "trusted": false, "bracketed": false, "label": "http://example.com/a" },
+        { "text": "\"b rest" }
+      ]
+    },
+    {
+      "line": "angle inside http://example.com/a<b>c rest",
+      "segments": [
+        { "text": "angle inside " },
+        { "url": "http://example.com/a", "kind": "http", "trusted": false, "bracketed": false, "label": "http://example.com/a" },
+        { "text": "<b>c rest" }
+      ]
+    },
+    {
+      "line": "not mail: a@b.c today",
+      "segments": [
+        { "text": "not mail: a@b.c today" }
+      ]
+    },
+    {
+      "line": "marks %sales@example.com +info@example.org .dot@example.net -dash@example.net _low@example.net",
+      "segments": [
+        { "text": "marks %" },
+        { "url": "mailto:sales@example.com", "kind": "email", "trusted": false, "bracketed": false, "label": "sales@example.com" },
+        { "text": " +" },
+        { "url": "mailto:info@example.org", "kind": "email", "trusted": false, "bracketed": false, "label": "info@example.org" },
+        { "text": " ." },
+        { "url": "mailto:dot@example.net", "kind": "email", "trusted": false, "bracketed": false, "label": "dot@example.net" },
+        { "text": " -" },
+        { "url": "mailto:dash@example.net", "kind": "email", "trusted": false, "bracketed": false, "label": "dash@example.net" },
+        { "text": " " },
+        { "url": "mailto:_low@example.net", "kind": "email", "trusted": false, "bracketed": false, "label": "_low@example.net" }
+      ]
+    },
+    {
+      "line": "phish http://one@two@secondlife.com/x and http://secondlife.com@two@evil.example/",
+      "segments": [
+        { "text": "phish " },
+        { "url": "http://one@two@secondlife.com/x", "kind": "http", "trusted": true, "bracketed": false, "label": "http://one@two@secondlife.com/x" },
+        { "text": " and " },
+        { "url": "http://secondlife.com@two@evil.example/", "kind": "http", "trusted": false, "bracketed": false, "label": "http://secondlife.com@two@evil.example/" }
+      ]
+    },
+    {
+      "line": "odd secondlife://SecondLife/Natoma/1/2/3",
+      "segments": [
+        { "text": "odd " },
+        { "url": "secondlife://SecondLife/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "map: https://maps.secondlife.com/secondlife/SecondLife/App/SECONDLIFE/Natoma/1/2/3",
+      "segments": [
+        { "text": "map: " },
+        { "url": "https://maps.secondlife.com/secondlife/SecondLife/App/SECONDLIFE/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "odd secondlife:///Natoma/1/2/3",
+      "segments": [
+        { "text": "odd " },
+        { "url": "secondlife:///Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "odd secondlife://Natoma//1/2",
+      "segments": [
+        { "text": "odd " },
+        { "url": "secondlife://Natoma//1/2", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 25)" }
+      ]
+    },
+    {
+      "line": "[http://example.com/a\" Quote] and [http://example.com/b> Angle] and [http://example.com/c' Tick]",
+      "segments": [
+        { "url": "http://example.com/a", "kind": "http", "trusted": false, "bracketed": true, "label": "Quote" },
+        { "text": " and " },
+        { "url": "http://example.com/b", "kind": "http", "trusted": false, "bracketed": true, "label": "Angle" },
+        { "text": " and " },
+        { "url": "http://example.com/c", "kind": "http", "trusted": false, "bracketed": true, "label": "Tick" }
+      ]
+    },
+    {
+      "line": "empty [] and [ ] and [x] stay words",
+      "segments": [
+        { "text": "empty [] and [ ] and [x] stay words" }
+      ]
+    },
+    {
+      "line": "[https://example.com/x \u00a0Label\u3000]",
+      "segments": [
+        { "url": "https://example.com/x", "kind": "http", "trusted": false, "bracketed": true, "label": "Label" }
+      ]
+    },
+    {
+      "line": "odd http://... and https://!",
+      "segments": [
+        { "text": "odd " },
+        { "url": "http://", "kind": "http", "trusted": false, "bracketed": false, "label": "http://" },
+        { "text": "... and " },
+        { "url": "https://", "kind": "http", "trusted": false, "bracketed": false, "label": "https://" },
+        { "text": "!" }
+      ]
+    },
+    {
+      "line": "dot https://secondlife.com./x and v6 http://[::1]/x",
+      "segments": [
+        { "text": "dot " },
+        { "url": "https://secondlife.com./x", "kind": "http", "trusted": false, "bracketed": false, "label": "https://secondlife.com./x" },
+        { "text": " and v6 " },
+        { "url": "http://[::1", "kind": "http", "trusted": false, "bracketed": false, "label": "http://[::1" },
+        { "text": "]/x" }
+      ]
+    },
+    {
+      "line": "signs secondlife://Natoma/-/+/1 and secondlife://Natoma/+/1/2 and secondlife://Natoma/1/-/2",
+      "segments": [
+        { "text": "signs " },
+        { "url": "secondlife://Natoma/-/+/1", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma" },
+        { "text": " and " },
+        { "url": "secondlife://Natoma/+/1/2", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma" },
+        { "text": " and " },
+        { "url": "secondlife://Natoma/1/-/2", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma" }
+      ]
+    },
+    {
+      "line": "map: https://maps.secondlife.com/secondlife/Ahern?x=1#top and secondlife://Ahern/1/2/3#top",
+      "segments": [
+        { "text": "map: " },
+        { "url": "https://maps.secondlife.com/secondlife/Ahern?x=1#top", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Ahern?x=1#top" },
+        { "text": " and " },
+        { "url": "secondlife://Ahern/1/2/3#top", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Ahern (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "",
+      "segments": []
+    },
+    {
+      "line": "   ",
+      "segments": [
+        { "text": "   " }
+      ]
+    }
+  ]
+}

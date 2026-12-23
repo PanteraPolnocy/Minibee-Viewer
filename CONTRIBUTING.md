@@ -113,6 +113,13 @@ module's private items through `use super::*;` and its tests keep the names
 three lines at the end of the module, and a file of the module's name in the
 matching folder under `src-tauri/src/tests/`.
 
+**Links are read twice**: by the page (`src/js/core/sl-slurl.ts`, which is
+what chat shows) and by the core (`src-tauri/src/urlmatch.rs`).
+`test/link-samples.json` holds the lines both must read alike, each with the
+pieces it falls into, and both suites test against it. Change how either one
+reads a line and the list has to follow, and with it the other one; a change
+comes with the line that shows it.
+
 ## Pull requests
 
 1. Fork, branch, make your change.

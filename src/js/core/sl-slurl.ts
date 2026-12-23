@@ -13,7 +13,8 @@ const BeeSlurl = (function () {
 
   // The canonical grammar lives in urlmatch.rs (`bridge_linkify`); we keep it in
   // sync here because chat/IM/login render their links through this JS path, not
-  // the Rust one.
+  // the Rust one. test/link-samples.json is the list of lines both must read
+  // alike; each side's tests hold their grammar to it.
   const TRUSTED_SUFFIXES = [
     'secondlife.com', 'secondlife.io', 'secondlifegrid.net',
     'secondlife-status.statuspage.io', 'lindenlab.com', 'tilia-inc.com',

@@ -9,6 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { loadBeeModule } from './load-module.mjs';
 
 // Just enough of a document for appendLinkified: element/text nodes that record
@@ -112,6 +113,19 @@ test('parse: app group SLURL', () => {
   const p = BeeSlurl.parse('secondlife:///app/group/11223344-5566-7788-99aa-bbccddeeff00/inspect');
   assert.equal(p.type, 'app-group');
   assert.equal(p.id, '11223344-5566-7788-99aa-bbccddeeff00');
+});
+
+test('parse: a profile link has two slashes or three, in any case, and a whole id', () => {
+  const id = '11223344-5566-7788-99aa-bbccddeeff00';
+  for (const lead of ['secondlife:///app/', 'secondlife://app/', 'SECONDLIFE:///APP/']) {
+    const agent = BeeSlurl.parse(lead + 'AGENT/' + id.toUpperCase() + '/about');
+    assert.deepEqual([agent.type, agent.id], ['app-agent', id], lead);
+    const group = BeeSlurl.parse(lead + 'group/' + id + '/about');
+    assert.deepEqual([group.type, group.id], ['app-group', id], lead);
+  }
+  // One letter short of an id, and the link is no profile.
+  const short = BeeSlurl.parse('secondlife:///app/agent/' + id.slice(0, 31) + '/about');
+  assert.ok(!short || short.type !== 'app-agent');
 });
 
 test('scanLinks: bare http is untrusted', () => {
@@ -229,6 +243,45 @@ test('scanLinks: email becomes mailto', () => {
   const link = BeeSlurl.scanLinks('mail bob@example.com please').find((s) => s.type === 'link');
   assert.equal(link.kind, 'email');
   assert.equal(link.url, 'mailto:bob@example.com');
+});
+
+// One list of lines for the two link grammars: this one, and the core's in
+// src-tauri/src/urlmatch.rs, whose tests read the same file. What either of
+// them makes of a line has to be what the list says, so a change to one
+// grammar that the other does not make is caught on whichever side made it.
+const LINK_SAMPLES = JSON.parse(readFileSync(new URL('./link-samples.json', import.meta.url), 'utf8'));
+
+test('scanLinks: every line of the shared list is read as the list says', () => {
+  const samples = LINK_SAMPLES.samples;
+  assert.ok(Array.isArray(samples) && samples.length >= 90, 'the list is there, whole');
+  assert.equal(new Set(samples.map((s) => s.line)).size, samples.length, 'no line twice');
+  for (const sample of samples) {
+    const got = BeeSlurl.scanLinks(sample.line).map((seg, i) => {
+      if (seg.type === 'text') return { text: seg.text };
+      const link = { url: seg.url, kind: seg.kind, trusted: seg.trusted, bracketed: seg.bracketed };
+      // A link the list gives no label is worded by the page from what it
+      // knows (a name for a profile), so its words are not the grammar's.
+      const want = sample.segments[i];
+      if (want && Object.prototype.hasOwnProperty.call(want, 'label')) link.label = seg.label;
+      return link;
+    });
+    assert.deepEqual(got, sample.segments, JSON.stringify(sample.line));
+  }
+});
+
+test('scanLinks: the shared list leaves a label out only where the page words the link', () => {
+  for (const sample of LINK_SAMPLES.samples) {
+    for (const seg of sample.segments) {
+      if (Object.prototype.hasOwnProperty.call(seg, 'text')) {
+        assert.deepEqual(Object.keys(seg), ['text'], JSON.stringify(sample.line));
+        continue;
+      }
+      const own = !seg.bracketed && /^secondlife:\/\/\/?app\//i.test(seg.url);
+      assert.deepEqual(Object.keys(seg), own
+        ? ['url', 'kind', 'trusted', 'bracketed']
+        : ['url', 'kind', 'trusted', 'bracketed', 'label'], JSON.stringify(sample.line));
+    }
+  }
 });
 
 test('linkify: escapes text and emits anchors', () => {

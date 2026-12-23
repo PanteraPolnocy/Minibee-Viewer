@@ -331,3 +331,118 @@ fn a_web_address_without_its_two_slashes_is_not_opened() {
         assert!(classify_external_url(url).allowed, "{url}");
     }
 }
+
+// One list of lines for the two link grammars: this one, and the page's in
+// src/js/core/sl-slurl.ts, whose tests read the same file. What either of
+// them makes of a line has to be what the list says, so a change to one
+// grammar that the other does not make is caught on whichever side made it.
+#[test]
+fn every_line_of_the_shared_list_is_read_as_the_list_says() {
+    use serde_json::{json, Value};
+    let list: Value = serde_json::from_str(include_str!("../../../test/link-samples.json")).unwrap();
+    let samples = list["samples"].as_array().unwrap();
+    assert!(samples.len() >= 90, "the list is there, whole");
+    for sample in samples {
+        let line = sample["line"].as_str().unwrap();
+        let want = sample["segments"].as_array().unwrap();
+        let got: Vec<Value> = linkify(line)
+            .iter()
+            .enumerate()
+            .map(|(i, seg)| match seg {
+                Segment::Text { text } => json!({ "text": text }),
+                Segment::Link { url, label, trusted, kind, bracketed } => {
+                    let mut link = json!({ "url": url, "kind": kind, "trusted": trusted, "bracketed": bracketed });
+                    // A link the list gives no label is worded by the page
+                    // from what it knows (a name for a profile), so its
+                    // words are not the grammar's.
+                    if want.get(i).is_some_and(|w| w.get("label").is_some()) {
+                        link["label"] = json!(label);
+                    }
+                    link
+                }
+            })
+            .collect();
+        assert_eq!(&got, want, "{line:?}");
+    }
+}
+
+// The page words a command link from what it knows - a name for a profile -
+// so the shared list holds no label for one. Here it reads as its address,
+// and nothing in it is taken for a region.
+#[test]
+fn a_command_link_is_worded_by_its_address() {
+    for url in [
+        "secondlife:///app/agent/11223344-5566-7788-99aa-bbccddeeff00/about",
+        "secondlife://app/group/11223344-5566-7788-99aa-bbccddeeff00/about",
+        "SecondLife:///App/teleport/Natoma/1/2/3",
+    ] {
+        match links(&linkify(&format!("see {url} now")))[0] {
+            Segment::Link { url: found, label, kind, trusted, .. } => {
+                assert_eq!(found, url);
+                assert_eq!(label, url);
+                assert_eq!(*kind, LinkKind::Slurl);
+                assert!(*trusted);
+            }
+            _ => panic!(),
+        }
+    }
+}
+
+#[test]
+fn a_number_in_a_link_is_read_as_far_as_it_is_one() {
+    for (text, number) in [
+        ("128", Some(128)),
+        ("0", Some(0)),
+        ("007", Some(7)),
+        ("+5", Some(5)),
+        ("-5", Some(-5)),
+        ("-0", Some(0)),
+        ("128.9", Some(128)),
+        ("12abc", Some(12)),
+        ("25?title=Home", Some(25)),
+        ("0x10", Some(0)),
+        ("9223372036854775807", Some(i64::MAX)),
+        ("", None),
+        ("abc", None),
+        ("-", None),
+        ("+", None),
+        ("--5", None),
+        ("+-5", None),
+        (".5", None),
+        (" 5", None),
+        // More than any place in a region, and more than the number holds.
+        ("9223372036854775808", None),
+    ] {
+        assert_eq!(leading_int(text), number, "{text:?}");
+    }
+}
+
+#[test]
+fn a_region_name_is_decoded_whole_or_left_as_written() {
+    for (written, read) in [
+        ("Natoma", "Natoma"),
+        ("Foo%20Bar", "Foo Bar"),
+        ("Foo+Bar", "Foo Bar"),
+        ("A%2BB", "A+B"),
+        ("A%2fB", "A/B"),
+        ("Caf%C3%A9", "Caf\u{e9}"),
+        ("50%25%20off", "50% off"),
+        // An escape that is none, wherever it stands: nothing is decoded,
+        // and only the plus signs are read.
+        ("A%20B%", "A%20B%"),
+        ("A%20B%2", "A%20B%2"),
+        ("A%20B%zz", "A%20B%zz"),
+        ("A+B%", "A B%"),
+        // Bytes that are no text: one of another code page, a long way
+        // round to a slash, half of a pair, a byte that starts nothing.
+        ("Caf%E9", "Caf%E9"),
+        ("A%C0%AFB", "A%C0%AFB"),
+        ("A%ED%A0%80B", "A%ED%A0%80B"),
+        ("A%80B", "A%80B"),
+        // A letter written out beside an escaped half of one.
+        ("%C3\u{e9}", "%C3\u{e9}"),
+        ("\u{e9}%A9", "\u{e9}%A9"),
+    ] {
+        assert_eq!(decode_region(written), read, "{written:?}");
+    }
+}

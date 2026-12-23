@@ -1,8 +1,10 @@
 //! URL matching and trust classification for chat and IM.
 //!
 //! [`linkify`] breaks text into plain runs and [`Segment`] links, each carrying a
-//! URL, label, trusted flag, and kind. This is the canonical grammar; the WebView
-//! mirrors it so both sides stay in sync.
+//! URL, label, trusted flag, and kind. The page keeps this grammar a second time
+//! (`scanLinks` in sl-slurl.ts), for the lines it draws itself. The two are held
+//! to each other by one list, `test/link-samples.json`: each side's tests read it
+//! and compare what their grammar makes of every line with what the list says.
 
 use serde::Serialize;
 
@@ -126,44 +128,68 @@ fn trim_trailing(url: &str) -> &str {
     &url[..end]
 }
 
-/// Build a friendly label for a SLURL: `Region (x, y, z)` when the coordinates
-/// are present, otherwise the region name, and failing that the raw URL.
+/// Build a friendly label for a SLURL: `Region (x, y, z)` when it names a
+/// place in the region, otherwise the region name, and failing that the raw
+/// URL. The label says where the link leads, so a link without a height is
+/// worded with the height it is taken to, 25.
 fn slurl_label(url: &str) -> String {
     // Find the path that follows the scheme and host.
     let lower = url.to_ascii_lowercase();
     let path = if let Some(rest) = lower.strip_prefix("secondlife://") {
-        // e.g. secondlife://Region/x/y/z  or  secondlife:///app/...
-        let orig = &url["secondlife://".len()..];
+        // secondlife:///app/... names a command, not a place.
         if rest.starts_with("/app/") || rest.starts_with("app/") {
             return url.to_string();
         }
-        orig.to_string()
+        &url["secondlife://".len()..]
     } else if let Some(idx) = lower.find("/secondlife/") {
-        url[idx + "/secondlife/".len()..].to_string()
+        &url[idx + "/secondlife/".len()..]
     } else {
         return url.to_string();
     };
 
-    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
-    if parts.is_empty() {
-        return url.to_string();
+    let mut parts = path.split('/').filter(|p| !p.is_empty()).peekable();
+    // Words a link may carry in front of its region.
+    for lead in ["secondlife", "app", "secondlife"] {
+        if parts.peek().is_some_and(|p| p.eq_ignore_ascii_case(lead)) {
+            parts.next();
+        }
     }
-    let region = percent_decode(&parts[0].replace('+', " "));
-    let nums: Vec<i64> = parts[1..]
-        .iter()
-        .take(3)
-        .filter_map(|p| p.parse::<i64>().ok())
-        .collect();
-    match nums.len() {
-        // Don't make up a Z the URL never carried: two-coord SLURLs render as (x, y).
-        n if n >= 3 => format!("{region} ({}, {}, {})", nums[0], nums[1], nums[2]),
-        2 => format!("{region} ({}, {})", nums[0], nums[1]),
+    let Some(region) = parts.next() else {
+        return url.to_string();
+    };
+    let region = decode_region(region);
+    // The place is read by where its numbers stand: x and y have to be there.
+    let x = parts.next().and_then(leading_int);
+    let y = parts.next().and_then(leading_int);
+    let z = parts.next().and_then(leading_int);
+    match (x, y) {
+        (Some(x), Some(y)) => format!("{region} ({x}, {y}, {})", z.unwrap_or(25)),
         _ => region,
     }
 }
 
-/// Just enough percent-decoding for SLURL region names. These feed labels only,
-/// so it isn't security sensitive.
+/// A number as far as it is one: a sign if there is one, then the digits
+/// the text leads with, whatever follows them ("128.5" is 128, and so is
+/// "128?title=Home"). No digit there, no number.
+fn leading_int(text: &str) -> Option<i64> {
+    let (negative, rest) = match text.as_bytes().first() {
+        Some(b'-') => (true, &text[1..]),
+        Some(b'+') => (false, &text[1..]),
+        _ => (false, text),
+    };
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let value = rest[..digits].parse::<i64>().ok()?;
+    Some(if negative { -value } else { value })
+}
+
+/// A region name as whoever wrote the link typed it: "+" and "%20" are
+/// spaces. A name whose escapes do not add up - a stray "%", bytes that are
+/// no UTF-8 - is left as written, escapes and all.
+fn decode_region(part: &str) -> String {
+    let plussed = part.replace('+', " ");
+    percent_decode(&plussed).unwrap_or(plussed)
+}
+
 fn hex_nibble(b: u8) -> Option<u8> {
     match b {
         b'0'..=b'9' => Some(b - b'0'),
@@ -173,22 +199,24 @@ fn hex_nibble(b: u8) -> Option<u8> {
     }
 }
 
-fn percent_decode(s: &str) -> String {
+/// The text with every escape in it decoded, or none when one of them is no
+/// escape or the bytes they give are no text.
+fn percent_decode(s: &str) -> Option<String> {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let (Some(h), Some(l)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2])) {
-                out.push((h << 4) | l);
-                i += 3;
-                continue;
-            }
+        if bytes[i] == b'%' {
+            let high = hex_nibble(*bytes.get(i + 1)?)?;
+            let low = hex_nibble(*bytes.get(i + 2)?)?;
+            out.push((high << 4) | low);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
         }
-        out.push(bytes[i]);
-        i += 1;
     }
-    String::from_utf8_lossy(&out).to_string()
+    String::from_utf8(out).ok()
 }
 
 /// Parse the input into an ordered run of text and link segments.
@@ -196,21 +224,28 @@ pub fn linkify(text: &str) -> Vec<Segment> {
     use once_cell::sync::Lazy;
     use regex::Regex;
 
+    // The words of an address are matched in either case of the plain letters
+    // and no further (`i-u`): to a pattern left to fold every letter, the long
+    // s is an s, and "http" spelt with one would be taken for an address.
+    //
     // `[ (secondlife://|http(s)://)URL  Label ]` becomes a masked label link.
     static BRACKET: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r#"(?i)\[\s*((?:secondlife://|https?://)[^\s\]]+)[ \t]+([^\]]*?)\s*\]"#).unwrap()
+        Regex::new(r#"\[\s*((?i-u:secondlife://|https?://)[^\s\]]+)[ \t]+([^\]]*?)\s*\]"#).unwrap()
     });
     // SLURLs: either the secondlife:// scheme, or maps.secondlife.com / slurl.com
     // map links - both map hosts appear in the wild.
     static SLURL: Lazy<Regex> = Lazy::new(|| {
         Regex::new(
-            r#"(?i)(?:secondlife://[^\s<>\]"]+|https?://(?:maps\.secondlife\.com|slurl\.com)/secondlife/[^\s<>\]"]+)"#,
+            r#"(?i-u:secondlife://|https?://(?:maps\.secondlife\.com|slurl\.com)/secondlife/)[^\s<>\]"]+"#,
         )
         .unwrap()
     });
-    static HTTP: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(?i)https?://[^\s<>\]"]+"#).unwrap());
+    static HTTP: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(?i-u:https?://)[^\s<>\]"]+"#).unwrap());
+    // A mail address is plain letters throughout, and it starts and ends where
+    // a plain letter or digit meets anything else - a letter of another
+    // script beside it is no part of it.
     static EMAIL: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r#"(?i)\b[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}\b"#).unwrap()
+        Regex::new(r#"(?i-u)\b[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}\b"#).unwrap()
     });
 
     let mut raws: Vec<Raw> = Vec::with_capacity(8);
