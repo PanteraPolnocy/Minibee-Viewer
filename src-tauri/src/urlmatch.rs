@@ -322,16 +322,14 @@ pub struct ExternalUrlPolicy {
     pub normalized: String,
 }
 
-const ALLOWED_EXTERNAL_SCHEMES: &[&str] = &[
-    "http:", "https:", "mailto:", "secondlife:", "x-secondlife:",
-];
+const ALLOWED_EXTERNAL_SCHEMES: &[&str] = &["http", "https", "mailto", "secondlife", "x-secondlife"];
 
 fn normalize_external_url(url: &str) -> Option<String> {
     let trimmed = url.trim();
     if trimmed.is_empty() {
         return None;
     }
-    let with_scheme = if trimmed.contains("://") || trimmed.starts_with("mailto:") {
+    let with_scheme = if trimmed.contains("://") {
         trimmed.to_string()
     } else if let Some((scheme, _)) = trimmed.split_once(':') {
         if !scheme.is_empty()
@@ -346,15 +344,16 @@ fn normalize_external_url(url: &str) -> Option<String> {
     } else {
         format!("https://{trimmed}")
     };
-    let scheme = with_scheme.split(':').next()?;
-    let scheme = format!("{}:", scheme);
-    if !ALLOWED_EXTERNAL_SCHEMES
-        .iter()
-        .any(|allowed| scheme.eq_ignore_ascii_case(allowed))
-    {
+    let (scheme, rest) = with_scheme.split_once(':')?;
+    // The scheme goes out in small letters, the only spelling the opener
+    // takes. A web address goes on with two slashes: a browser would read one
+    // without them too, but nothing here would open it.
+    let scheme = scheme.to_ascii_lowercase();
+    let web = matches!(scheme.as_str(), "http" | "https");
+    if !ALLOWED_EXTERNAL_SCHEMES.contains(&scheme.as_str()) || web && !rest.starts_with("//") {
         return None;
     }
-    Some(with_scheme)
+    Some(format!("{scheme}:{rest}"))
 }
 
 /// Classify whether an external URL may be opened and whether it is trusted.
@@ -366,11 +365,10 @@ pub fn classify_external_url(url: &str) -> ExternalUrlPolicy {
             normalized: String::new(),
         };
     };
-    let lower = normalized.to_ascii_lowercase();
     // Only a web address is trusted by its host: where a mail address leads
     // is not told by one host in it.
-    let web = lower.starts_with("http:") || lower.starts_with("https:");
-    let trusted = lower.starts_with("secondlife://")
+    let web = normalized.starts_with("http:") || normalized.starts_with("https:");
+    let trusted = normalized.starts_with("secondlife://")
         || web && host_of(&normalized).is_some_and(|host| host_trusted(&host));
     ExternalUrlPolicy {
         allowed: true,
@@ -674,6 +672,44 @@ mod tests {
             let policy = classify_external_url(url);
             assert!(policy.allowed, "{url}");
             assert!(!policy.trusted, "{url}");
+        }
+    }
+
+    #[test]
+    fn an_address_goes_out_in_the_spelling_that_opens() {
+        for (url, opened) in [
+            ("HTTPS://Marketplace.SecondLife.com/Products?Q=Hat", "https://Marketplace.SecondLife.com/Products?Q=Hat"),
+            ("Http://example.org/", "http://example.org/"),
+            ("MailTo:Someone@Example.org", "mailto:Someone@Example.org"),
+            ("SecondLife://Natoma/128/64/25", "secondlife://Natoma/128/64/25"),
+            ("  https://example.org/a  ", "https://example.org/a"),
+            ("example.org/page", "https://example.org/page"),
+        ] {
+            let policy = classify_external_url(url);
+            assert!(policy.allowed, "{url}");
+            assert_eq!(policy.normalized, opened, "{url}");
+        }
+        // Spelt in capitals, a scheme that is not opened is still not opened.
+        assert!(!classify_external_url("JavaScript:alert(1)").allowed);
+    }
+
+    #[test]
+    fn a_web_address_without_its_two_slashes_is_not_opened() {
+        for url in [
+            "https:example.org/page",
+            "https:/example.org/page",
+            "http:example.org/page",
+            "http:\\\\example.org\\page",
+            "HTTPS:evil.example/login?next=https://secondlife.com/",
+        ] {
+            let policy = classify_external_url(url);
+            assert!(!policy.allowed, "{url}");
+            assert!(!policy.trusted, "{url}");
+            assert_eq!(policy.normalized, "", "{url}");
+        }
+        // An address of another kind has no slashes to miss.
+        for url in ["mailto:someone@example.org", "secondlife:app/agent"] {
+            assert!(classify_external_url(url).allowed, "{url}");
         }
     }
 }
