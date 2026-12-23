@@ -1,14 +1,15 @@
 // Tests for the Land tab in src/js/ui/land.ts (BeeLand).
 //
-// Three things are covered. The form's edit protection: parcel patches keep
+// Four things are covered. The form's edit protection: parcel patches keep
 // arriving while the form is open - the parcel's own id and traffic after the
-// tab opens, name resolutions, staged landing points, the sim's own
-// ParcelProperties - and each used to rewrite every control, wiping whatever
-// the user had typed. The panes behind the form: the access and ban lists,
-// the owner census, the environment and the covenant belong to one parcel (or
-// one region), and a parcel is named by its region and its local id together.
-// And what a parcel's description leaves out - its own id and its traffic:
-// when the core is asked for them.
+// tab opens, name resolutions, the sim's own ParcelProperties - and each used
+// to rewrite every control, wiping whatever the user had typed. The panes
+// behind the form: the access and ban lists, the owner census, the
+// environment and the covenant belong to one parcel (or one region), and a
+// parcel is named by its region and its local id together. What a parcel's
+// description leaves out - its own id and its traffic: when the core is asked
+// for them. And the landing point chosen with the buttons: an edit that no
+// control holds, kept until it is saved.
 //
 // The module is loaded as an IIFE with a fake document whose elements are
 // created on demand, like the other frontend tests.
@@ -129,6 +130,7 @@ function load() {
     getGroupName: () => '',
     queueNameResolve() {},
     requestParcelAccess: record('requestParcelAccess'),
+    updateParcel: record('updateParcel'),
     updateParcelAccess: record('updateParcelAccess'),
     requestParcelObjectOwners: record('requestParcelObjectOwners'),
     parcelReturnObjects: record('parcelReturnObjects'),
@@ -938,4 +940,145 @@ test('the Refresh button asks for the traffic again, and a question turned down 
   await flush();
   assert.equal(env.count('requestParcelDwell'), 3);
   assert.deepEqual(env.toasts, []);
+});
+
+// --- The landing point chosen with the buttons ----------------------------
+
+// A landing point as the core describes it: the exact place, and the same in
+// whole metres for the eye. A place of zeros is no landing point.
+function landing(x, y, z) {
+  return {
+    userLocation: { x, y, z }, userLookAt: { x: 0, y: 1, z: 0 },
+    landingPoint: { x: Math.round(x), y: Math.round(y), z: Math.round(z) }
+  };
+}
+
+// The user presses Apply Changes; a save is the parcel handed to the core.
+async function apply(env) {
+  await env.field('land-form').fire('submit', { preventDefault() {} });
+  await flush();
+}
+const saves = (env) => env.calls.filter((c) => c[0] === 'updateParcel').map((c) => c[1]);
+
+test('a landing point chosen stays chosen until it is saved, whatever is said of the parcel meanwhile', async () => {
+  const env = load();
+  const home = parcel(REGION_A, 7, Object.assign({ landingType: 2 }, landing(0, 0, 0)));
+  await openOn(env, home);
+  assert.equal(env.field('land-landing').value, '', 'a parcel without a landing point shows none');
+  assert.equal(env.field('land-landing-type').value, '2');
+
+  env.BeeState.patch({ position: { x: 10.4, y: 20.6, z: 30.2 } });
+  await env.field('land-landing-set').fire('click');
+  assert.equal(env.field('land-landing').value, '10, 21, 30', 'shown at once, in whole metres');
+  assert.equal(env.field('land-landing-type').value, '1', 'and arrivals are sent to it');
+  assert.deepEqual(env.toasts.pop(), ['info', 'Landing point staged - press Apply Changes to save.']);
+
+  // The parcel is said again - its own id and its traffic arrive - and the
+  // sim's word of it still has no landing point: the choice stays.
+  env.BeeState.takeParcel(Object.assign({}, home, { parcelId: OWN_ID, dwell: 5 }));
+  assert.equal(env.field('land-landing').value, '10, 21, 30');
+  assert.equal(env.field('land-landing-type').value, '1');
+  assert.equal(env.field('land-uuid').value, OWN_ID);
+
+  await apply(env);
+  assert.equal(saves(env).length, 1);
+  assert.deepEqual(saves(env)[0].userLocation, { x: 10.4, y: 20.6, z: 30.2 }, 'the exact place is saved');
+  assert.deepEqual(saves(env)[0].userLookAt, { x: 1, y: 0, z: 0 });
+  assert.equal(saves(env)[0].landingType, 1);
+  assert.equal(saves(env)[0].parcelId, OWN_ID, 'with the rest of the parcel as it is known by then');
+  assert.deepEqual(env.toasts.pop(), ['success', 'Parcel updated']);
+
+  // Once saved it is the parcel's own, and the parcel is followed again.
+  env.BeeState.takeParcel(Object.assign({}, home, { landingType: 1 }, landing(50, 60, 70)));
+  assert.equal(env.field('land-landing').value, '50, 60, 70');
+  await apply(env);
+  assert.deepEqual(saves(env)[1].userLocation, { x: 50, y: 60, z: 70 });
+});
+
+test('a new landing point is kept on a parcel that already sends arrivals to one', async () => {
+  const env = load();
+  const home = parcel(REGION_A, 7, Object.assign({ landingType: 1 }, landing(5, 6, 7)));
+  await openOn(env, home);
+  assert.equal(env.field('land-landing').value, '5, 6, 7');
+  env.BeeState.patch({ position: { x: 100, y: 110, z: 22.5 } });
+  await env.field('land-landing-set').fire('click');
+  // No control differs from the parcel here: the form counts as untouched,
+  // and is filled again from every description of the parcel.
+  env.BeeState.takeParcel(Object.assign({}, home, { dwell: 9 }));
+  assert.equal(env.field('land-traffic').value, '9');
+  assert.equal(env.field('land-landing').value, '100, 110, 23');
+  await apply(env);
+  assert.deepEqual(saves(env)[0].userLocation, { x: 100, y: 110, z: 22.5 });
+  assert.deepEqual(saves(env)[0].userLookAt, { x: 1, y: 0, z: 0 });
+});
+
+test('a landing point cleared stays cleared until it is saved', async () => {
+  const env = load();
+  const home = parcel(REGION_A, 7, Object.assign({ landingType: 1 }, landing(5, 6, 7)));
+  await openOn(env, home);
+  await env.field('land-landing-clear').fire('click');
+  assert.equal(env.field('land-landing').value, '');
+  assert.deepEqual(env.toasts.pop(), ['info', 'Landing point cleared - press Apply Changes to save.']);
+  env.BeeState.takeParcel(Object.assign({}, home, { dwell: 9 }));
+  assert.equal(env.field('land-landing').value, '', 'the parcel said again does not bring it back');
+  await apply(env);
+  assert.deepEqual(saves(env)[0].userLocation, { x: 0, y: 0, z: 0 });
+  assert.deepEqual(saves(env)[0].userLookAt, { x: 0, y: 0, z: 0 });
+  assert.equal(saves(env)[0].landingType, 1, 'where arrivals go is the select\'s to say');
+});
+
+test('a landing point chosen goes with the parcel it was chosen on, and with a Refresh', async () => {
+  const env = load();
+  const home = parcel(REGION_A, 7, Object.assign({ landingType: 1 }, landing(5, 6, 7)));
+  const next = parcel(REGION_B, 7, Object.assign({ landingType: 1 }, landing(40, 41, 42)));
+  await openOn(env, home);
+  env.BeeState.patch({ position: { x: 100, y: 110, z: 22 } });
+  await env.field('land-landing-set').fire('click');
+
+  // Carried on to a parcel numbered alike: its own point shows, and is what
+  // a save there sends.
+  env.BeeState.takeParcel(next);
+  assert.equal(env.field('land-landing').value, '40, 41, 42');
+  await apply(env);
+  assert.deepEqual(saves(env)[0].userLocation, { x: 40, y: 41, z: 42 });
+  // Back on the first parcel the choice has not waited there.
+  env.BeeState.takeParcel(home);
+  assert.equal(env.field('land-landing').value, '5, 6, 7');
+
+  // Refresh drops every edit, this one with them.
+  await env.field('land-landing-set').fire('click');
+  assert.equal(env.field('land-landing').value, '100, 110, 22');
+  await env.field('land-refresh').fire('click');
+  assert.equal(env.field('land-landing').value, '5, 6, 7');
+  await apply(env);
+  assert.deepEqual(saves(env)[1].userLocation, { x: 5, y: 6, z: 7 });
+});
+
+test('a landing point chosen is still there after a save that was turned down', async () => {
+  const env = load();
+  const home = parcel(REGION_A, 7, Object.assign({ landingType: 1 }, landing(5, 6, 7)));
+  await openOn(env, home);
+  env.BeeState.patch({ position: { x: 100, y: 110, z: 22 } });
+  await env.field('land-landing-set').fire('click');
+  env.toasts.length = 0;
+  env.refused.set('updateParcel', 'No.');
+  await apply(env);
+  assert.deepEqual(env.toasts, [['error', 'No.']]);
+  assert.equal(env.field('land-landing').value, '100, 110, 22');
+  env.refused.delete('updateParcel');
+  await apply(env);
+  assert.deepEqual(saves(env)[1].userLocation, { x: 100, y: 110, z: 22 });
+});
+
+test('a place of exactly zero is no landing point, and any other place is one', () => {
+  const { BeeLand, field } = load();
+  for (const [x, y, z] of [[12, 0, 0], [0, 21, 0], [0, 0, 25]]) {
+    BeeLand.applyParcel(parcel(REGION_A, 7, landing(x, y, z)));
+    assert.equal(field('land-landing').value, x + ', ' + y + ', ' + z);
+  }
+  BeeLand.applyParcel(parcel(REGION_A, 7, landing(0, 0, 0)));
+  assert.equal(field('land-landing').value, '');
+  // The exact place decides, not the whole metres shown.
+  BeeLand.applyParcel(parcel(REGION_A, 7, landing(0.3, 0.2, 0.4)));
+  assert.equal(field('land-landing').value, '0, 0, 0');
 });

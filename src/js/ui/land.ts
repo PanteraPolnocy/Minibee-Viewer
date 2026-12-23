@@ -215,9 +215,29 @@ const BeeLand = (function () {
   // a parcel, keyed by control id, plus which parcel that was. A control that
   // no longer matches has been edited by the user. Parcel patches keep arriving
   // while the form is open (the parcel's own id and traffic after the tab
-  // opens, name resolutions, a staged landing point, the sim's own
-  // ParcelProperties) and each used to rewrite every control, wiping the edit.
+  // opens, name resolutions, the sim's own ParcelProperties) and each used to
+  // rewrite every control, wiping the edit.
   let formBaseline = null; // { key, values }
+
+  // A landing point chosen with the buttons and not saved yet: an edit of the
+  // form that no control holds. It is kept here and laid over the parcel when
+  // the form is shown and when it is saved. Put into the parcel itself it was
+  // gone with the next description of the parcel, which takes the place of
+  // the one held.
+  let stagedLanding = null; // { userLocation, userLookAt, landingPoint? }
+
+  function withStagedLanding(parcel) {
+    return stagedLanding ? Object.assign({}, parcel, stagedLanding) : parcel;
+  }
+
+  // The landing point on screen: the one chosen, or else the parcel's own.
+  // A location of exactly zero is how a parcel says that it has none.
+  function showLandingPoint(parcel) {
+    const shown = withStagedLanding(parcel);
+    const at = shown.userLocation;
+    const lp = at && (at.x || at.y || at.z) ? shown.landingPoint : null;
+    setFieldValue('land-landing', lp ? lp.x + ', ' + lp.y + ', ' + lp.z : '');
+  }
 
   // Region and local id together: see BeeState.parcelKey.
   function parcelKey(parcel) {
@@ -251,6 +271,9 @@ const BeeLand = (function () {
   function refreshForm(parcel, force?) {
     if (!parcel || parcel.stub) return;
     const sameParcel = !!formBaseline && formBaseline.key === parcelKey(parcel);
+    // A landing point chosen goes the way of the other edits: it stays with
+    // the parcel it was chosen on, and an explicit refresh drops it.
+    if (force || !sameParcel) stagedLanding = null;
     if (force || !sameParcel || !formIsDirty()) {
       populateForm(parcel);
       return;
@@ -349,12 +372,7 @@ const BeeLand = (function () {
     renderGeneralExtras(parcel);
     updateMoneyActions(parcel);
 
-    if (parcel.landingPoint) {
-      const lp = parcel.landingPoint;
-      setFieldValue('land-landing', lp.x + ', ' + lp.y + ', ' + lp.z);
-    } else {
-      setFieldValue('land-landing', '');
-    }
+    showLandingPoint(parcel);
 
     const snapshot = document.getElementById('land-snapshot') as HTMLImageElement | null;
     if (snapshot) {
@@ -992,7 +1010,7 @@ const BeeLand = (function () {
     // snapshotId, the landing point, and so on - collectForm() alone drops them,
     // which would zero those fields on the sim and lose data.
     const form = collectForm();
-    const data = Object.assign({}, parcel, form);
+    const data = Object.assign({}, withStagedLanding(parcel), form);
     // Which save the core should use. The capability replaces the parcel
     // wholesale, so a field Linden Lab adds later - one this build knows
     // nothing about and therefore cannot echo back - would be reset to its
@@ -1013,6 +1031,7 @@ const BeeLand = (function () {
       await BeeTransport.updateParcel(data);
       // What is on screen is now what the sim holds, so the form is clean: the
       // refreshed parcel below may fill every control again.
+      stagedLanding = null;
       captureBaseline(parcel);
       BeeUtils.showToast(t('land.updated'), 'success');
       // Re-fetch the authoritative parcel data so the form and the next save's
@@ -1226,14 +1245,13 @@ const BeeLand = (function () {
         const parcel = BeeState.get().parcel;
         const pos = BeeState.get().position;
         if (!parcel || !pos || !parcelCanEdit(parcel)) return;
-        const next = Object.assign({}, parcel, {
+        stagedLanding = {
           userLocation: { x: pos.x, y: pos.y, z: pos.z },
           userLookAt: { x: 1, y: 0, z: 0 },
-          landingPoint: { x: Math.round(pos.x), y: Math.round(pos.y), z: Math.round(pos.z) },
-          landingType: 1
-        });
-        BeeState.patch({ parcel: next });
+          landingPoint: { x: Math.round(pos.x), y: Math.round(pos.y), z: Math.round(pos.z) }
+        };
         setFieldValue('land-landing-type', '1');
+        showLandingPoint(parcel);
         BeeUtils.showToast(t('land.landingStaged'), 'info');
       });
     }
@@ -1242,12 +1260,11 @@ const BeeLand = (function () {
       landingClear.addEventListener('click', function () {
         const parcel = BeeState.get().parcel;
         if (!parcel || !parcelCanEdit(parcel)) return;
-        const next = Object.assign({}, parcel, {
+        stagedLanding = {
           userLocation: { x: 0, y: 0, z: 0 },
-          userLookAt: { x: 0, y: 0, z: 0 },
-          landingPoint: null
-        });
-        BeeState.patch({ parcel: next });
+          userLookAt: { x: 0, y: 0, z: 0 }
+        };
+        showLandingPoint(parcel);
         BeeUtils.showToast(t('land.landingCleared'), 'info');
       });
     }
