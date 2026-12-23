@@ -695,9 +695,7 @@ impl ObjectTable {
                 existing.flags = flags;
             }
             existing.click_action = click_action;
-            if attachment_state != 0 {
-                existing.attachment_state = attachment_state;
-            }
+            existing.attachment_state = attachment_state;
         }
     }
 
@@ -752,9 +750,9 @@ impl ObjectTable {
                 existing.pos = row.pos;
                 existing.rot = row.rot;
                 existing.click_action = row.click_action;
-                if row.attachment_state != 0 {
-                    existing.attachment_state = row.attachment_state;
-                }
+                // Every update says where the object is worn, and a zero says
+                // nowhere: what is taken off and left on the ground is worn no more.
+                existing.attachment_state = row.attachment_state;
                 // A cached-id update carries flags but no blob, so don't let a zero from
                 // one message wipe what a fuller one told us.
                 if row.flags != 0 {
@@ -2748,6 +2746,38 @@ mod tests {
         assert_eq!(t.region_pos(40), None);
         t.note_coarse_agent(other, [10.0, 20.0, 30.0]);
         assert_eq!(t.region_pos(40), Some([10.0, 20.0, 31.0]));
+    }
+
+    // Every update says where its object is worn, and a zero says nowhere.
+    // Kept only when it was not a zero, the mark outlived the wearing:
+    // something taken off and left on the ground stayed worn, was left out
+    // of the list with the attachments and had no place of its own.
+    #[test]
+    fn what_is_dropped_from_where_it_was_worn_is_on_the_ground() {
+        let mut t = ObjectTable::default();
+        let wearer = "cc000000-0000-0000-0000-000000000003";
+        t.upsert(ObjectRow {
+            local_id: 9,
+            full_id: id_bytes(wearer),
+            pcode: PCODE_AVATAR,
+            pos: [100.0, 100.0, 21.0],
+            ..Default::default()
+        });
+        let worn = ObjectRow { local_id: 20, full_id: [0xA1; 16], parent_id: 9, attachment_state: 0x31, pos: [0.0, 0.0, 0.5], ..Default::default() };
+        t.upsert(worn);
+        assert!(t.is_attachment(20));
+        assert_eq!(t.region_pos(20), Some([100.0, 100.0, 21.5]));
+        // Dropped: no parent, no attachment point, a place of its own.
+        t.upsert(ObjectRow { local_id: 20, full_id: [0xA1; 16], pos: [50.0, 60.0, 20.0], ..Default::default() });
+        assert!(!t.is_attachment(20));
+        assert_eq!(t.region_pos(20), Some([50.0, 60.0, 20.0]));
+        let (entries, _) = t.nearby_list_entries([50.0, 60.0, 20.0], 5.0, ListFilters::default());
+        assert_eq!(entries.len(), 1, "listed with what stands on the ground");
+        // An update with no place to read says the same of its object.
+        t.upsert(ObjectRow { local_id: 30, attachment_state: 0x31, owner_id: id_bytes(wearer), ..Default::default() });
+        assert!(t.is_attachment(30));
+        t.merge_partial(30, 0, 0, 0, 0);
+        assert!(!t.is_attachment(30));
     }
 
     // A full region is a hundred thousand rows: what a row weighs is what
