@@ -49,11 +49,21 @@ function boot() {
   const BeeUtils = loadBeeModule('js/utils.ts', 'BeeUtils', {
     window: {}, document: { createElement: () => ({}) }, navigator: {}, localStorage: {}
   });
+  // What was asked of the grid, each with its answer still to give; what is
+  // held of a resident already; and the timers the page has set.
   const asked = [];
-  const never = () => new Promise(() => {});
+  const answers = [];
+  const held = new Map();
+  const timers = [];
+  const ask = (kind, id) => {
+    asked.push([kind, id]);
+    return new Promise((resolve) => { answers.push(resolve); });
+  };
   const BeeProfile = loadBeeModule('js/ui/profile.ts', 'BeeProfile', {
     document,
     window: {},
+    setTimeout: (fn) => { timers.push(fn); return timers.length; },
+    clearTimeout() {},
     BeeUtils,
     BeeSlurl: {},
     BeeState: { get: () => ({ agent: { id: 'me' } }), on() {} },
@@ -63,17 +73,25 @@ function boot() {
       isZero: (id) => !id || /^[0-]+$/.test(id),
       onChange() {},
       onlineStatus: () => 'unknown',
-      getAvatarProfile: () => null,
+      getAvatarProfile: (id) => held.get(id) || null,
       getGroupProfile: () => null,
       needsCapProfileFetch: () => true,
+      hasAgentProfileCap: () => true,
       ensureAvatarExtras() {},
-      fetchAvatarProfile: (id) => { asked.push(['avatar', id]); return never(); },
-      fetchGroupProfile: (id) => { asked.push(['group', id]); return never(); }
+      fetchAvatarProfile: (id) => ask('avatar', id),
+      fetchGroupProfile: (id) => ask('group', id)
     }
   });
   BeeProfile.init();
-  return { BeeProfile, dialog, asked, shown: () => shown };
+  return {
+    BeeProfile, dialog, asked, answers, held, shown: () => shown,
+    title: () => elements.get('profile-title').textContent,
+    // Every timer set so far runs out.
+    later() { timers.splice(0).forEach((fn) => fn()); }
+  };
 }
+
+const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 test('a profile opened from inside a profile is fetched, and the dialog opens once', () => {
   const v = boot();
@@ -90,6 +108,31 @@ test('a profile opened from inside a profile is fetched, and the dialog opens on
 
   assert.deepEqual(v.asked, [['avatar', AVATAR_A], ['group', GROUP], ['avatar', AVATAR_B]], 'each one was asked for');
   assert.equal(v.shown(), 1);
+});
+
+test('a late answer about a resident looked at before does not take the dialog of the one on screen', async () => {
+  const alder = { avatarId: AVATAR_A, name: 'Alder Resident' };
+  const v = boot();
+  v.held.set(AVATAR_B, { avatarId: AVATAR_B, name: 'Birch Resident' });
+  v.BeeProfile.openAvatar(AVATAR_A);
+  v.answers[0](alder);
+  await settled();
+  assert.equal(v.title(), 'Alder Resident');
+  // The first answer left more to ask, and a little later the page asks again.
+  v.later();
+  assert.deepEqual(v.asked, [['avatar', AVATAR_A], ['avatar', AVATAR_A]]);
+
+  // Before that second answer is back, another resident is opened.
+  v.BeeProfile.openAvatar(AVATAR_B);
+  assert.equal(v.title(), 'Birch Resident');
+  v.answers[1](alder);
+  await settled();
+  assert.equal(v.title(), 'Birch Resident');
+
+  // An answer about the resident on screen is taken, however its id is spelt.
+  v.answers[2]({ avatarId: AVATAR_B.toUpperCase(), name: 'Birch the Second' });
+  await settled();
+  assert.equal(v.title(), 'Birch the Second');
 });
 
 test('a closed dialog opens again for the next profile', () => {

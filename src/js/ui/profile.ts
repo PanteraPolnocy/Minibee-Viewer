@@ -2414,6 +2414,9 @@ const BeeProfile = (function () {
 
   function finishAvatarProfile(profile) {
     if (!current || current.type !== 'avatar' || !profile) return;
+    // An answer about a resident looked at before, back only now, does not
+    // take the dialog of the one on screen.
+    if (profile.avatarId && BeeProfiles.normId(profile.avatarId) !== current.id) return;
     const id = profile.avatarId || current.id;
     const capActive = typeof BeeProfiles.isCapFetchActive === 'function' &&
       BeeProfiles.isCapFetchActive(id);
