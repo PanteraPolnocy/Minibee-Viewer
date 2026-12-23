@@ -595,6 +595,13 @@ impl Session {
         }
     }
 
+    /// The same for a name taken off the list.
+    pub fn note_unblock_name(&self, name: &str) {
+        if let Some(st) = self.engine.lock().unwrap().as_mut() {
+            st.note_unblock_name(name);
+        }
+    }
+
     /// Replace the set of chat sessions to keep closed (the interface's list,
     /// told whole on every change).
     pub fn set_closed_chats(&self, ids: HashSet<String>) {

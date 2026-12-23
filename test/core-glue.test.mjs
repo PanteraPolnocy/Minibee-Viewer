@@ -370,6 +370,25 @@ test('a block made here is kept under the name its write to the grid carries', (
   assert.ok(between(circuit, 'pub fn note_unblock(', '\n    }\n').includes('st.note_unblock(id);'), 'as an unblock is');
 });
 
+test('a name taken off the block list goes to the grid beside no id, and is let through here at once', () => {
+  // An entry made by name has no id of its own: the grid finds it by the
+  // name, and the core's filter lets the name through from the same moment.
+  const unblock = between(read('commands.rs'), 'pub async fn sl_unblock_name(', '\n}\n');
+  inOrder(unblock, [
+    'if name.trim().is_empty() {',
+    'return Err(no_item());',
+    '"RemoveMuteListEntry"',
+    '"MuteData": [{ "MuteID": ZERO_UUID, "MuteName": vstr(&name) }],',
+    '.await;',
+    's.note_unblock_name(&name);'
+  ], 'a name taken off');
+  // The name is the grid's, and no word of it is for the log.
+  assert.deepEqual(unblock.match(/dlog!\([^;]*;/g), ['dlog!("unblocked a name");']);
+  const circuit = read('bridge/circuit.rs');
+  assert.ok(between(circuit, 'pub fn note_unblock_name(', '\n    }\n').includes('st.note_unblock_name(name);'), 'handed on to the session');
+  assert.ok(read('lib.rs').includes('commands::sl_unblock_name,'), 'and the page can ask for it');
+});
+
 test('a lure accepted is followed as the kind the core said it was', () => {
   // An offer and a summons reach the page as the same question, with the
   // core's word on which it is. The answer hands that word back, and the one

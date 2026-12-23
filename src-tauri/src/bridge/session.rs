@@ -209,13 +209,14 @@ pub struct SessionState {
     /// never honour, having no disk cache - can't bounce us into asking forever.
     pub mute_asked: bool,
     /// The grid block list as an inbound filter: lowercased id -> mute flags,
-    /// agents, objects, and groups alike (the UI's people-only list is a
-    /// subset). Flag bits are exemptions - 0 is a full block, bit 1 spares
-    /// text - which is how the grid's mute-list file encodes them.
+    /// agents, objects, and groups alike. Flag bits are exemptions - 0 is a
+    /// full block, bit 1 spares text - which is how the grid's mute-list
+    /// file encodes them.
     pub muted: HashMap<String, u32>,
-    /// Names blocked as names: the entries of the grid's list that carry no
-    /// id. Whatever bears such a name is unheard, whoever owns it - how an
-    /// object that comes back under a new id each time is kept quiet.
+    /// Names blocked as names: the entries of the grid's list that are made
+    /// by name or carry no id. Whatever bears such a name is unheard, whoever
+    /// owns it - how an object that comes back under a new id each time is
+    /// kept quiet.
     pub muted_names: HashSet<String>,
     /// The account each blocked resident's entry names, by id (see
     /// `account_key`). The grid sends a group invitation and a group notice
@@ -227,6 +228,9 @@ pub struct SessionState {
     /// removal), re-applied over every fetched list. The sim's file can predate
     /// a write that's already on the wire, so a fetch alone would undo it.
     pub mute_overrides: HashMap<String, Option<u32>>,
+    /// Names unblocked this session, taken out of every fetched list for the
+    /// same reason.
+    pub unmuted_names: HashSet<String>,
     /// Residents whose notes the AgentProfile cap has actually delivered, lowercased.
     ///
     /// The cap is authoritative where it answers, but it does not always carry a
@@ -2097,18 +2101,20 @@ fn confirm_xfer(id: u64, packet: u32) -> Action {
     )
 }
 
-/// Parse the sim's mute-list file.
+/// Parse the sim's mute-list file into what the block list shows: every
+/// entry that can be told from the others and taken off again, of whatever
+/// type. One made by name - of that type, or with no id of its own - is told
+/// by its name alone and listed once, with no id; any other is told by its id.
 pub(crate) fn parse_mute_list(text: &str) -> Vec<Value> {
     let mut out = Vec::new();
+    let mut names = HashSet::new();
     for line in text.lines() {
         let Some((kind, id, name, flags)) = parse_mute_line(line) else { continue };
-        if kind != MUTE_TYPE_AGENT && kind != MUTE_TYPE_BY_NAME {
-            continue; // objects and groups aren't people
+        if kind != MUTE_TYPE_BY_NAME && has_mute_id(id) {
+            out.push(json!({ "id": id, "name": name, "type": kind, "flags": flags }));
+        } else if !name.is_empty() && names.insert(name) {
+            out.push(json!({ "id": "", "name": name, "type": MUTE_TYPE_BY_NAME, "flags": flags }));
         }
-        if !has_mute_id(id) {
-            continue; // a by-name entry has no profile to open
-        }
-        out.push(json!({ "id": id, "name": name, "type": kind, "flags": flags }));
     }
     out
 }
@@ -2141,13 +2147,14 @@ pub(crate) fn mute_key(id: &str) -> String {
     id.trim().to_ascii_lowercase()
 }
 
-/// Every usable entry in the mute-list file, whatever its type - the map the
-/// inbound filters check. Objects and groups blocked from a full viewer must
-/// keep silencing chat and prompts here even though only people are listed.
+/// Every entry of the mute-list file that is held by its id, whatever its
+/// type - the map the inbound filters check. An entry made by name is held
+/// by its name alone (see `parse_mute_names`): an id written beside it
+/// blocks nothing, and taking the name off the list frees all it blocked.
 pub(crate) fn parse_mute_filters(text: &str) -> HashMap<String, u32> {
     text.lines()
         .filter_map(parse_mute_line)
-        .filter(|(_, id, _, _)| has_mute_id(id))
+        .filter(|(kind, id, _, _)| *kind != MUTE_TYPE_BY_NAME && has_mute_id(id))
         .map(|(_, id, _, flags)| (mute_key(id), flags as u32))
         .collect()
 }
@@ -2235,17 +2242,24 @@ impl SessionState {
         self.mute_overrides.insert(key, None);
     }
 
+    /// The same for a name that was blocked as a name.
+    pub fn note_unblock_name(&mut self, name: &str) {
+        let name = name.trim();
+        self.muted_names.remove(name);
+        self.unmuted_names.insert(name.to_string());
+    }
+
     /// Take a freshly fetched mute-list file as the block list, and hand back
-    /// the people on it.
+    /// its entries.
     fn take_mute_list(&mut self, text: &str) -> Vec<Value> {
-        let people = parse_mute_list(text);
+        let entries = parse_mute_list(text);
         self.muted = parse_mute_filters(text);
         self.muted_names = parse_mute_names(text);
-        for person in &people {
-            self.note_blocked_account(&inst_str(person, "id"), &inst_str(person, "name"));
+        for entry in entries.iter().filter(|entry| inst_i64(entry, "type") == MUTE_TYPE_AGENT) {
+            self.note_blocked_account(&inst_str(entry, "id"), &inst_str(entry, "name"));
         }
         self.apply_mute_overrides();
-        people
+        entries
     }
 
     /// Lay this session's own blocks/unblocks back over a freshly fetched list.
@@ -2259,6 +2273,9 @@ impl SessionState {
                     self.muted.remove(key);
                 }
             }
+        }
+        for name in &self.unmuted_names {
+            self.muted_names.remove(name);
         }
     }
 }
@@ -2698,15 +2715,15 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                 if let Some(x) = state.xfers.remove(&id) {
                     if x.kind == "mute-list" {
                         let text = String::from_utf8_lossy(&x.data).to_string();
-                        let people = state.take_mute_list(&text);
-                        crate::dlog!("mute list: {} blocked person/people", people.len());
-                        let ids: Vec<String> = people
+                        let entries = state.take_mute_list(&text);
+                        crate::dlog!("mute list: {} entry/entries", entries.len());
+                        // Only a resident's name is the name service's to tell.
+                        let ids: Vec<String> = entries
                             .iter()
-                            .filter_map(|p| p.get("id").and_then(|v| v.as_str()))
-                            .filter(|id| !is_zero_uuid(id))
-                            .map(|s| s.to_string())
+                            .filter(|entry| inst_i64(entry, "type") == MUTE_TYPE_AGENT)
+                            .map(|entry| inst_str(entry, "id"))
                             .collect();
-                        actions.push(Action::emit("mute-list", json!({ "people": people })));
+                        actions.push(Action::emit("mute-list", json!({ "entries": entries })));
                         if !ids.is_empty() {
                             actions.push(Action::ResolveNames(ids));
                         }
@@ -2794,7 +2811,7 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             if let Some(x) = state.xfers.remove(&id) {
                 crate::dlog!("xfer {id} ({}) aborted by sim, result {}", x.kind, inst_i64(block0(decoded, "XferID").unwrap_or(&Value::Null), "Result"));
                 if x.kind == "mute-list" {
-                    let mut failed = json!({ "people": [] });
+                    let mut failed = json!({ "entries": [] });
                     UiText::new("buddies.blockListRefused", json!({}))
                         .fields(&mut failed, "error");
                     actions.push(Action::emit("mute-list", failed));

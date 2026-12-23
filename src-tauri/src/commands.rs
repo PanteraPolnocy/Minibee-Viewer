@@ -2377,6 +2377,28 @@ pub async fn sl_unblock_agent(
     Ok(json!({ "ok": true }))
 }
 
+/// Take a name off the block list. An entry made by name has no id of its
+/// own: the grid finds it by the name, as it was stored, beside a null id.
+#[tauri::command]
+pub async fn sl_unblock_name(state: State<'_, Arc<AppState>>, name: String) -> Cmd {
+    let (s, agent, sess) = active_ids(&state)?;
+    if name.trim().is_empty() {
+        return Err(no_item());
+    }
+    s.send_encoded(
+        "RemoveMuteListEntry",
+        &json!({
+            "AgentData": [{ "AgentID": agent, "SessionID": sess }],
+            "MuteData": [{ "MuteID": ZERO_UUID, "MuteName": vstr(&name) }],
+        }),
+        true,
+    )
+    .await;
+    s.note_unblock_name(&name);
+    crate::dlog!("unblocked a name");
+    Ok(json!({ "ok": true }))
+}
+
 /// Ask the sim for group names by key.
 ///
 /// Group membership only covers our own groups; other keys need a UUIDGroupNameRequest.

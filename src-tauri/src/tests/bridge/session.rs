@@ -639,7 +639,7 @@ fn a_region_crossing_keeps_the_seat() {
 }
 
 #[test]
-fn mute_list_file_parses_to_people() {
+fn mute_list_file_parses_to_its_entries() {
     let file = "\
 1 11111111-1111-1111-1111-111111111111 Ruth Resident|0
 2 22222222-2222-2222-2222-222222222222 Noisy Box|1
@@ -648,13 +648,52 @@ fn mute_list_file_parses_to_people() {
 0 00000000-0000-0000-0000-000000000000 Legacy Name|0
 
 ";
-    let people = parse_mute_list(file);
-    assert_eq!(people.len(), 2, "objects, groups and by-name entries aren't people");
-    assert_eq!(people[0]["name"], "Ruth Resident");
-    assert_eq!(people[0]["id"], "11111111-1111-1111-1111-111111111111");
-    assert_eq!(people[1]["flags"], 4);
+    let entries = parse_mute_list(file);
+    let row = |id: &str, name: &str, kind: i64, flags: i64| json!({ "id": id, "name": name, "type": kind, "flags": flags });
+    assert_eq!(
+        entries,
+        vec![
+            row("11111111-1111-1111-1111-111111111111", "Ruth Resident", 1, 0),
+            row("22222222-2222-2222-2222-222222222222", "Noisy Box", 2, 1),
+            row("33333333-3333-3333-3333-333333333333", "Some Group", 3, 0),
+            row("44444444-4444-4444-4444-444444444444", "Bob Linden", 1, 4),
+            row("", "Legacy Name", 0, 0),
+        ],
+        "every entry is listed, in the file's order, and one made by name has no id"
+    );
     assert!(parse_mute_list("").is_empty());
     assert!(parse_mute_list("nonsense").is_empty());
+}
+
+/// An entry made by name is told from the others by its name alone: an id
+/// written beside it is not its own, an id that is none makes any entry one
+/// by name, the same name twice is one entry - the first, with what that
+/// one lets through - and with no name there is nothing to show or to take
+/// off.
+#[test]
+fn an_entry_made_by_name_is_listed_by_its_name_alone() {
+    let text = format!(
+        "0 88888888-8888-8888-8888-888888888888 Old Name|0\n\
+         2 {NO_ID} Ghost Box|8\n\
+         1 6666 Half An Id|2\n\
+         0 {NO_ID} Old Name|4\n\
+         2 {NO_ID} Ghost Box|1\n\
+         0 {NO_ID} |0\n\
+         0 {NO_ID}\n\
+         4 99999999-9999-9999-9999-999999999999 |0\n\
+         1 55555555-5555-5555-5555-555555555555 Old Name|0\n"
+    );
+    let row = |id: &str, name: &str, kind: i64, flags: i64| json!({ "id": id, "name": name, "type": kind, "flags": flags });
+    assert_eq!(
+        parse_mute_list(&text),
+        vec![
+            row("", "Old Name", 0, 0),
+            row("", "Ghost Box", 0, 8),
+            row("", "Half An Id", 0, 2),
+            row("99999999-9999-9999-9999-999999999999", "", 4, 0),
+            row("55555555-5555-5555-5555-555555555555", "Old Name", 1, 0),
+        ]
+    );
 }
 
 /// A file arrives a packet at a time: the first carries a big-endian size in front of
@@ -690,9 +729,9 @@ fn an_xfer_is_reassembled_and_acknowledged() {
     // Last packet: high bit set.
     let a = route(&mut st, &packet(id, 1 | 0x8000_0000, tail));
     assert!(!st.xfers.contains_key(&id), "a finished transfer is dropped");
-    let people = emit_of(&a, "mute-list").expect("mute-list")["people"].as_array().cloned().unwrap();
-    assert_eq!(people.len(), 1);
-    assert_eq!(people[0]["name"], "Mute Me");
+    let entries = emit_of(&a, "mute-list").expect("mute-list")["entries"].as_array().cloned().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["name"], "Mute Me");
 }
 
 #[test]
@@ -706,18 +745,97 @@ fn cached_mute_list_prompts_one_fresh_request() {
 }
 
 #[test]
-fn mute_filter_covers_every_type_while_the_people_list_stays_people() {
+fn mute_filter_covers_every_type_held_by_an_id() {
     let text = "1 55555555-5555-5555-5555-555555555555 Rude Resident|0\n\
                 2 66666666-6666-6666-6666-666666666666 Spammy Object|0\n\
                 3 77777777-7777-7777-7777-777777777777 Loud Group|0\n\
-                0 00000000-0000-0000-0000-000000000000 legacy name|\n";
-    let people = parse_mute_list(text);
-    assert_eq!(people.len(), 1, "objects, groups, and legacy names aren't people");
-    assert_eq!(people[0]["name"], "Rude Resident");
+                0 00000000-0000-0000-0000-000000000000 legacy name|\n\
+                0 88888888-8888-8888-8888-888888888888 Old Name|0\n";
+    assert_eq!(parse_mute_list(text).len(), 5, "the list shows them all");
     let ids = parse_mute_filters(text);
     assert_eq!(ids.len(), 3, "every real id filters, whatever its type");
+    assert!(ids.contains_key("55555555-5555-5555-5555-555555555555"));
     assert!(ids.contains_key("66666666-6666-6666-6666-666666666666"));
     assert!(ids.contains_key("77777777-7777-7777-7777-777777777777"));
+    assert!(
+        !ids.contains_key("88888888-8888-8888-8888-888888888888"),
+        "an entry made by name is held by its name: the id beside it blocks nothing"
+    );
+}
+
+/// What an entry made by name blocks is its name, whatever id is written
+/// beside it - so taking the name off the list frees all of it.
+#[test]
+fn an_id_beside_an_entry_made_by_name_blocks_nothing() {
+    let beside = "88888888-8888-8888-8888-888888888888";
+    let mut st = me_state();
+    st.take_mute_list(&format!("0 {beside} Old Name|0\n"));
+    assert!(st.is_muted_name("Old Name"));
+    assert!(!st.is_muted(beside));
+    assert!(!st.is_muted_account("Old Name"), "no account is held for it either");
+    assert!(emit_of(&route(&mut st, &chat_packet(2, 1, 1, "New Name", beside, "hi")), "chat").is_some());
+    assert!(route(&mut st, &chat_packet(2, 1, 1, "Old Name", beside, "hi")).is_empty());
+    st.note_unblock_name("Old Name");
+    assert!(emit_of(&route(&mut st, &chat_packet(2, 1, 1, "Old Name", beside, "hi")), "chat").is_some());
+}
+
+#[test]
+fn a_name_taken_off_the_list_stays_off_through_a_fetch() {
+    let file = format!("0 {NO_ID} Spam Cube|0\n0 {NO_ID} Spam Sign|0\n");
+    let mut st = me_state();
+    st.take_mute_list(&file);
+    assert!(st.is_muted_name("Spam Cube"));
+    // The name is held as the list has it, whatever stands around it.
+    st.note_unblock_name(" Spam Cube ");
+    assert!(!st.is_muted_name("Spam Cube"));
+    assert!(st.is_muted_name("Spam Sign"), "the other names stay");
+    // A list fetched now can be older than the removal.
+    st.take_mute_list(&file);
+    assert!(!st.is_muted_name("Spam Cube"));
+    assert!(st.is_muted_name("Spam Sign"));
+}
+
+#[test]
+fn the_fetched_block_list_is_shown_whole_and_names_are_asked_for_residents_alone() {
+    let object = "66666666-6666-6666-6666-666666666666";
+    let group = "77777777-7777-7777-7777-777777777777";
+    let mut st = me_state();
+    st.xfers.insert(4250, XferIn { kind: "mute-list".into(), ..Default::default() });
+    let file = format!(
+        "1 {OTHER} Ruth Resident|0\n2 {object} Ruth Resident|0\n3 {group} Loud Group|0\n0 {NO_ID} Spam Cube|0\n"
+    );
+    let a = route(&mut st, &mute_list_packet(4250, &file));
+    let entries = emit_of(&a, "mute-list").expect("mute-list")["entries"].as_array().cloned().unwrap();
+    let shown: Vec<(String, i64)> =
+        entries.iter().map(|entry| (inst_str(entry, "id"), inst_i64(entry, "type"))).collect();
+    assert_eq!(
+        shown,
+        vec![(OTHER.to_string(), 1), (object.to_string(), 2), (group.to_string(), 3), (String::new(), 0)]
+    );
+    let asked: Vec<&Vec<String>> = a
+        .iter()
+        .filter_map(|x| match x {
+            Action::ResolveNames(ids) => Some(ids),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asked, vec![&vec![OTHER.to_string()]], "an object, a group and a name are nobody to look up");
+    // And only a resident's entry names an account: unblocked, the object
+    // that bears their name leaves none behind.
+    assert!(st.is_muted_account("ruth.resident"));
+    st.note_unblock(OTHER);
+    assert!(!st.is_muted_account("ruth.resident"));
+    assert!(st.is_muted(object));
+}
+
+#[test]
+fn a_block_list_of_no_residents_asks_no_names() {
+    let mut st = me_state();
+    st.xfers.insert(4251, XferIn { kind: "mute-list".into(), ..Default::default() });
+    let file = format!("2 66666666-6666-6666-6666-666666666666 Noisy Box|0\n0 {NO_ID} Spam Cube|0\n");
+    let a = route(&mut st, &mute_list_packet(4251, &file));
+    assert_eq!(emit_of(&a, "mute-list").expect("mute-list")["entries"].as_array().unwrap().len(), 2);
+    assert!(!a.iter().any(|x| matches!(x, Action::ResolveNames(_))));
 }
 
 #[test]
@@ -5905,7 +6023,7 @@ fn abort_xfer_reports_mute_list_failure() {
     }));
     assert!(st.xfers.is_empty(), "the aborted transfer must be dropped");
     let p = emit_of(&actions, "mute-list").expect("mute-list error event");
-    assert_eq!(p["people"], json!([]));
+    assert_eq!(p["entries"], json!([]));
     assert!(p["error"].as_str().unwrap().contains("refused"));
 }
 

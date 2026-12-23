@@ -224,7 +224,16 @@ const BeeBuddies = (function () {
 
   // --- Blocked ---------------------------------------------------------------
 
+  // The grid's kinds of entry that has an id. One made by name has none:
+  // whatever bears the name is blocked, and the name is all there is to show
+  // or to take off.
+  const BLOCK_RESIDENT = 1;
+  const BLOCK_OBJECT = 2;
+  const BLOCK_GROUP = 3;
+
   let blocked = [];
+  // The rows on screen, in their order: a row is found again by its place.
+  let shownBlocked = [];
   let blockedFilter = '';
   let blockedAsked = false;
 
@@ -242,18 +251,19 @@ const BeeBuddies = (function () {
     if (!list) return;
     list.innerHTML = '';
 
-    let people = blocked.slice();
+    let entries = blocked.slice();
     if (blockedFilter) {
       const q = blockedFilter.toLowerCase();
-      people = people.filter(function (p) {
-        return labelFor(p).toLowerCase().indexOf(q) !== -1;
+      entries = entries.filter(function (entry) {
+        return labelFor(entry).toLowerCase().indexOf(q) !== -1;
       });
     }
-    people.sort(function (a, b) {
+    entries.sort(function (a, b) {
       return labelFor(a).toLowerCase().localeCompare(labelFor(b).toLowerCase());
     });
+    shownBlocked = entries;
 
-    if (!people.length) {
+    if (!entries.length) {
       const empty = document.createElement('li');
       empty.className = 'entity-item';
       empty.style.cursor = 'default';
@@ -265,28 +275,37 @@ const BeeBuddies = (function () {
       return;
     }
 
-    people.forEach(function (person) {
+    entries.forEach(function (entry, index) {
+      const resident = isResidentEntry(entry);
+      const label = labelFor(entry);
+      const kind = kindLabel(entry);
       const li = document.createElement('li');
       li.className = 'entity-item';
-      li.dataset.id = person.id;
-      // The generic context menu turns the agent id into profile/copy entries.
-      li.dataset.agentId = person.id;
-      li.dataset.label = labelFor(person);
+      li.dataset.blockedRow = String(index);
+      if (resident) {
+        // The generic context menu turns the agent id into profile/copy entries.
+        li.dataset.agentId = entry.id;
+        li.dataset.label = label;
+      }
       li.innerHTML =
         '<div class="entity-item__body">' +
-          '<div class="entity-item__name">' + BeeUtils.escapeHtml(labelFor(person)) + '</div>' +
-          '<div class="entity-item__sub">' + BeeUtils.escapeHtml(t('people.blocked')) + '</div>' +
+          '<div class="entity-item__name">' + BeeUtils.escapeHtml(label) + '</div>' +
+          (kind ? '<div class="entity-item__sub">' + BeeUtils.escapeHtml(kind) + '</div>' : '') +
         '</div>';
       const actions = document.createElement('div');
       actions.className = 'entity-item__actions';
-      const profile = document.createElement('button');
-      profile.type = 'button';
-      profile.className = 'btn btn--ghost btn--sm';
-      profile.textContent = t('common.profile');
-      profile.addEventListener('click', function (e) {
-        e.stopPropagation();
-        BeeProfile.openAvatar(person.id);
-      });
+      // Only a resident has a profile to open.
+      if (resident) {
+        const profile = document.createElement('button');
+        profile.type = 'button';
+        profile.className = 'btn btn--ghost btn--sm';
+        profile.textContent = t('common.profile');
+        profile.addEventListener('click', function (e) {
+          e.stopPropagation();
+          BeeProfile.openAvatar(entry.id);
+        });
+        actions.appendChild(profile);
+      }
       // Named unblockBtn: a `const unblock` here used to shadow the module's
       // unblock() function, so clicking it threw instead of unblocking.
       const unblockBtn = document.createElement('button');
@@ -295,20 +314,42 @@ const BeeBuddies = (function () {
       unblockBtn.textContent = t('profile.unblock');
       unblockBtn.addEventListener('click', function (e) {
         e.stopPropagation();
-        unblock(person.id, labelFor(person));
+        unblockEntry(entry);
       });
-      actions.appendChild(profile);
       actions.appendChild(unblockBtn);
       li.appendChild(actions);
       list.appendChild(li);
     });
   }
 
+  function isResidentEntry(entry) {
+    return !!entry.id && Number(entry.type) === BLOCK_RESIDENT;
+  }
+
+  // What kind of entry a row is, in words. A kind unknown here gets none.
+  function kindLabel(entry) {
+    if (!entry.id) return t('people.blockedByName');
+    switch (Number(entry.type)) {
+      case BLOCK_RESIDENT: return t('profile.resident');
+      case BLOCK_OBJECT: return t('chat.object');
+      case BLOCK_GROUP: return t('groups.group');
+      default: return '';
+    }
+  }
+
   // The sim's copy of the list keeps account names, not display names, and can be stale -
-  // so prefer whatever the name cache knows.
-  function labelFor(person) {
-    const cached = BeeTransport.getCachedName ? BeeTransport.getCachedName(person.id) : '';
-    return cached || person.name || person.id;
+  // so for a resident prefer whatever the name cache knows. Anything else goes
+  // by the name it was blocked under.
+  function labelFor(entry) {
+    const cached = isResidentEntry(entry) && BeeTransport.getCachedName ? BeeTransport.getCachedName(entry.id) : '';
+    return cached || entry.name || entry.id || '';
+  }
+
+  // Whether two entries are the same one: by id where they have one, by name
+  // where neither has.
+  function sameEntry(a, b) {
+    if (a.id || b.id) return String(a.id || '').toLowerCase() === String(b.id || '').toLowerCase();
+    return a.name === b.name;
   }
 
   function setTab(tab) {
@@ -336,16 +377,15 @@ const BeeBuddies = (function () {
       const onlineEl = document.getElementById('buddies-online-only') as HTMLInputElement | null;
       if (onlineEl) onlineEl.checked = onlineOnly;
     }
-    // Right-clicking a blocked row offers the unblock next to the generic
-    // profile/copy entries the agent id already provides.
+    // Right-clicking a blocked row offers the unblock, next to the generic
+    // profile/copy entries a resident's id already provides.
     if (typeof BeeContextMenu !== 'undefined' && BeeContextMenu.register) {
       BeeContextMenu.register('#blocked-list .entity-item', function (host) {
-        const id = host.dataset.id;
-        if (!id) return [];
-        const name = host.dataset.label || '';
+        const entry = shownBlocked[Number(host.dataset.blockedRow)];
+        if (!entry) return [];
         return [{
           label: t('profile.unblock'),
-          action: function () { unblock(id, name); }
+          action: function () { unblockEntry(entry); }
         }];
       });
     }
@@ -364,7 +404,7 @@ const BeeBuddies = (function () {
     if (blockedBtn) blockedBtn.addEventListener('click', function () { requestBlocked(true); });
 
     BeeTransport.on('mute-list', function (data) {
-      blocked = (data && data.people) || [];
+      blocked = data && Array.isArray(data.entries) ? data.entries : [];
       blockedAsked = true;
       const error = BeeI18n.field(data, 'error');
       if (error && typeof BeeUtils !== 'undefined' && BeeUtils.showToast) {
@@ -487,6 +527,30 @@ const BeeBuddies = (function () {
       })
       .catch(function (err) {
         BeeUtils.showToast(BeeUtils.errText(err) || t('people.unblockFailed'), 'warning');
+        return false;
+      });
+  }
+
+  // Take one row off the list. A resident goes the way an unblock from a
+  // profile does. Anything else is taken off as the list holds it: by its id
+  // with the name stored beside it, or - made by name - by that name alone.
+  function unblockEntry(entry) {
+    const label = labelFor(entry);
+    if (isResidentEntry(entry)) return unblock(entry.id, label);
+    if (typeof BeeBridge === 'undefined') return Promise.resolve(false);
+    const sent = entry.id
+      ? BeeBridge.invoke('sl_unblock_agent', { agentId: entry.id, name: entry.name || '' })
+      : BeeBridge.invoke('sl_unblock_name', { name: entry.name || '' });
+    return sent
+      .then(function () {
+        BeeUtils.showToast(t('people.unblockedToast', { name: label }), 'success');
+        // As in unblock(): our copy is the truth once the removal is sent.
+        blocked = blocked.filter(function (other) { return !sameEntry(other, entry); });
+        renderBlocked();
+        return true;
+      })
+      .catch(function (err) {
+        BeeUtils.showToast(BeeUtils.errText(err) || t('people.unblockEntryFailed'), 'warning');
         return false;
       });
   }
