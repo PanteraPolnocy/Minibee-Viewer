@@ -178,3 +178,29 @@ test('a block made here is kept under the name its write to the grid carries', (
   assert.ok(between(circuit, 'pub fn note_block(', '\n    }\n').includes('st.note_block(id, name);'), 'handed on to the session with its name');
   assert.ok(between(circuit, 'pub fn note_unblock(', '\n    }\n').includes('st.note_unblock(id);'), 'as an unblock is');
 });
+
+test('the object list looks again by itself sooner than a question may be asked again', () => {
+  // After a Load the panel asks for the list twice more by itself, and every
+  // asking is also the retry for what the simulator has left unanswered. A
+  // question released sooner than the last of those looks goes out again
+  // for every object in range, each time.
+  const panel = fs.readFileSync(path.join(ROOT, 'src/js/ui/interact.ts'), 'utf8');
+  const looks = /\[(\d+), (\d+)\]\.forEach\(function \(delayMs\) \{/.exec(panel);
+  assert.ok(looks, 'the panel looks again by itself, twice');
+  const commands = read('commands.rs');
+  const age = /const PROPS_RETRY_AFTER_MS: u64 = ([\d_]+);/.exec(commands);
+  assert.ok(age, 'the core says how old a question has to be');
+  const retryAfter = Number(age[1].replace(/_/g, ''));
+  assert.ok(retryAfter > Number(looks[1]) && retryAfter > Number(looks[2]), 'older than either look comes');
+
+  // Load releases what is that old, and only then starts its drain.
+  const nearby = between(commands, 'pub async fn sl_nearby_objects(', '\n}\n');
+  inOrder(nearby, ['s.allow_props_retry(PROPS_RETRY_AFTER_MS);', 'spawn_props_drain('], 'a Load');
+
+  // A question is marked and released by the one clock, which never runs back.
+  const circuit = read('bridge/circuit.rs');
+  placed(circuit, [
+    'st.objects.allow_props_retry(mono_ms(), min_age_ms);',
+    'st.objects.take_needing_props(from, range, limit, mono_ms(), timeout_ms)'
+  ]);
+});

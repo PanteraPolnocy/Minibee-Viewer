@@ -1245,45 +1245,15 @@ impl ObjectTable {
         ids
     }
 
-    /// UUIDs for in-range objects still missing properties - used as a fallback when
-    /// ObjectSelect batches go unanswered (RequestObjectPropertiesFamily / hover path).
-    pub fn take_needing_props_family(
-        &mut self,
-        from: [f32; 3],
-        range: f32,
-        limit: usize,
-        now_ms: u64,
-        timeout_ms: u64,
-    ) -> Vec<String> {
-        let stale = |r: &ObjectRow| {
-            !r.have_props
-                && (!r.asked_props
-                    || now_ms.saturating_sub(r.props_asked_ms) >= timeout_ms)
-        };
-        let ids: Vec<String> = self
-            .nearby(from, range)
-            .into_iter()
-            .filter(|(r, _)| stale(r))
-            .take(limit)
-            .map(|(r, _)| id_string(&r.full_id))
-            .collect();
-        for row in self.rows.values_mut() {
-            if ids.iter().any(|id| id_bytes(id) == row.full_id) {
-                row.asked_props = true;
-                row.props_asked_ms = now_ms;
-            }
-        }
-        ids
-    }
-
-    /// Let anything still unnamed be asked about again.
+    /// Let a question that has gone unanswered for `min_age_ms` be asked again.
     ///
-    /// Load clears the marks, so unanswered rows can be asked again.
-    pub fn allow_props_retry(&mut self) {
+    /// A press of Load is also the retry, and the panel looks again by itself
+    /// within seconds of one: a question younger than that is left to its
+    /// answer, or every such look would ask about the whole range once more.
+    pub fn allow_props_retry(&mut self, now_ms: u64, min_age_ms: u64) {
         for row in self.rows.values_mut() {
-            if !row.have_props {
+            if now_ms.saturating_sub(row.props_asked_ms) >= min_age_ms {
                 row.asked_props = false;
-                row.props_asked_ms = 0;
             }
         }
     }
@@ -1794,10 +1764,44 @@ mod tests {
 
         // Load presses again: the ones that never answered become askable once more.
         t.set_props(&format!("{:032x}", 3), "Lamp", "", "", 0, 0);
-        t.allow_props_retry();
-        let retry = t.take_needing_props([0.0; 3], 64.0, 64, 1000, 30_000);
+        t.allow_props_retry(7000, 6000);
+        let retry = t.take_needing_props([0.0; 3], 64.0, 64, 7000, 30_000);
         assert_eq!(retry.len(), 9, "the one that answered isn't asked again");
         assert!(!retry.contains(&3));
+    }
+
+    // After a Load the panel looks again by itself, twice within seconds, and
+    // every look is also the retry. Each one released every question, so all
+    // that stood in range was asked about three times over.
+    #[test]
+    fn only_a_question_grown_old_is_asked_again() {
+        let mut t = ObjectTable::default();
+        for id in 1..=3u32 {
+            t.upsert(ObjectRow {
+                local_id: id,
+                full_id: id_bytes(&format!("{id:032x}")),
+                pos: [id as f32, 0.0, 0.0],
+                ..Default::default()
+            });
+        }
+        let ask = |t: &mut ObjectTable, now: u64| t.take_needing_props([0.0; 3], 64.0, 64, now, 30_000);
+        assert_eq!(ask(&mut t, 10_000).len(), 3);
+        t.set_props(&format!("{:032x}", 3), "Lamp", "", "", 0, 0);
+        // A look a moment short of the age asks nothing twice.
+        t.allow_props_retry(15_999, 6000);
+        assert!(ask(&mut t, 15_999).is_empty());
+        // At the age, what never answered is asked again and what answered is not.
+        t.allow_props_retry(16_000, 6000);
+        let mut again = ask(&mut t, 16_000);
+        again.sort();
+        assert_eq!(again, [1, 2]);
+        // What is first seen in between was never asked, and is at once.
+        t.upsert(ObjectRow { local_id: 4, pos: [4.0, 0.0, 0.0], ..Default::default() });
+        t.allow_props_retry(16_001, 6000);
+        assert_eq!(ask(&mut t, 16_001), [4]);
+        // A clock set back releases nothing.
+        t.allow_props_retry(1000, 6000);
+        assert!(ask(&mut t, 16_002).is_empty());
     }
 
     /// A wider radius means more rows, not a truncated list.

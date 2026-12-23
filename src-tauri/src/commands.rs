@@ -1920,10 +1920,8 @@ pub async fn sl_object_scan(state: State<'_, Arc<AppState>>, enable: bool) -> Cm
     Ok(json!({ "ok": true, "scanning": enable }))
 }
 
-/// Work through every in-range object that still has no properties, a batch at a time.
-///
-/// Phase 1: ObjectSelect/Deselect batches. Phase 2: RequestObjectPropertiesFamily
-/// for anything still unnamed.
+/// Work through every in-range object that still has no properties, a batch of
+/// ObjectSelect/Deselect at a time.
 ///
 /// Each press of Load bumps `drain_gen`, so a new drain always replaces any stale one.
 fn spawn_props_drain(
@@ -1933,14 +1931,12 @@ fn spawn_props_drain(
     range: f32,
     drain_gen: u64,
 ) {
-    /// Up to 200 ids per ObjectSelect message.
-    const PROPS_PER_MESSAGE: usize = 200;
+    /// Up to 200 objects a batch.
+    const PROPS_PER_BATCH: usize = 200;
     /// Breathing room between select batches.
     const PROPS_GAP_MS: u64 = 250;
-    /// Retry unanswered rows after this long.
+    /// A drain that is still going asks again about a row unanswered for this long.
     const PROPS_TIMEOUT_MS: u64 = 30_000;
-    /// One family request per object; keep a short gap.
-    const FAMILY_GAP_MS: u64 = 60;
 
     tokio::spawn(async move {
         let mut asked = 0usize;
@@ -1948,29 +1944,13 @@ fn spawn_props_drain(
             if s.props_drain_stale(drain_gen) {
                 return;
             }
-            let ids = s.next_props_batch(range, PROPS_PER_MESSAGE, PROPS_TIMEOUT_MS);
+            let ids = s.next_props_batch(range, PROPS_PER_BATCH, PROPS_TIMEOUT_MS);
             if ids.is_empty() {
                 break;
             }
             asked += ids.len();
             request_object_batch(&s, &agent, &sess, &ids).await;
             tokio::time::sleep(Duration::from_millis(PROPS_GAP_MS)).await;
-        }
-        loop {
-            if s.props_drain_stale(drain_gen) {
-                return;
-            }
-            let uuids = s.next_props_family_batch(range, 8, PROPS_TIMEOUT_MS);
-            if uuids.is_empty() {
-                break;
-            }
-            for uuid in uuids {
-                if s.props_drain_stale(drain_gen) {
-                    return;
-                }
-                request_object_props(&s, &agent, &sess, &uuid).await;
-                tokio::time::sleep(Duration::from_millis(FAMILY_GAP_MS)).await;
-            }
         }
         if asked > 0 {
             crate::dlog!("object properties: asked about {asked} object(s) within {range}m");
@@ -2001,9 +1981,11 @@ pub async fn sl_nearby_objects(
     };
     let interest360 =
         refresh_object_requests(state.inner(), &s, &agent, &sess).await;
-    // Pressing Load is also the retry: anything the sim never answered about becomes
-    // askable again.
-    s.allow_props_retry();
+    // Pressing Load is also the retry: what the sim has left unanswered for this long
+    // becomes askable again. The panel's own later looks come sooner than that, so
+    // they ask about nothing a second time.
+    const PROPS_RETRY_AFTER_MS: u64 = 6_000;
+    s.allow_props_retry(PROPS_RETRY_AFTER_MS);
     let drain_gen = s.bump_props_drain();
     let (
         entries,

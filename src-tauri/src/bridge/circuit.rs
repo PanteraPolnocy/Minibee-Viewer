@@ -742,9 +742,9 @@ impl Session {
         }
     }
 
-    pub fn allow_props_retry(&self) {
+    pub fn allow_props_retry(&self, min_age_ms: u64) {
         if let Some(st) = self.engine.lock().unwrap().as_mut() {
-            st.objects.allow_props_retry();
+            st.objects.allow_props_retry(mono_ms(), min_age_ms);
         }
     }
 
@@ -760,21 +760,7 @@ impl Session {
         match self.engine.lock().unwrap().as_mut() {
             Some(st) => {
                 let from = agent_eye(st);
-                let now = if st.now_ms > 0 { st.now_ms } else { wall_ms() };
-                st.objects
-                    .take_needing_props(from, range, limit, now, timeout_ms)
-            }
-            None => Vec::new(),
-        }
-    }
-
-    pub fn next_props_family_batch(&self, range: f32, limit: usize, timeout_ms: u64) -> Vec<String> {
-        match self.engine.lock().unwrap().as_mut() {
-            Some(st) => {
-                let from = agent_eye(st);
-                let now = if st.now_ms > 0 { st.now_ms } else { wall_ms() };
-                st.objects
-                    .take_needing_props_family(from, range, limit, now, timeout_ms)
+                st.objects.take_needing_props(from, range, limit, mono_ms(), timeout_ms)
             }
             None => Vec::new(),
         }
@@ -1349,11 +1335,6 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
-}
-
-/// Wall-clock ms for object-property timeouts outside the packet router.
-fn wall_ms() -> u64 {
-    now_ms()
 }
 
 /// Monotonic milliseconds since process start. Circuit liveness, resend, and
