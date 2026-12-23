@@ -57,6 +57,23 @@ test('every checkbox is drawn by the stylesheet, not by the engine', () => {
   assert.ok(/transform:[^;]*scale\(0\)/.test(ruleOf('input[type="checkbox"]::before').body), 'a cleared one does not');
 });
 
+test('an engine that gives a row no gap keeps a margin on the box', () => {
+  const base = ruleOf('input[type="checkbox"]');
+  assert.ok(declares(base, 'margin', '0'), 'where rows have a gap the box adds nothing to it');
+  // Whether a flex row has a gap cannot be asked of an engine; the unprefixed
+  // appearance can, and no engine of the WebView has one without the other.
+  const found = /@supports not \(appearance: none\)\s*\{((?:[^{}]*\{[^{}]*\})+)\s*\}/.exec(css);
+  assert.ok(found, 'one block for the engines without it');
+  assert.ok(found.index > base.at, 'read after the box it adds to');
+  assert.equal(css.split('@supports').length, 2, 'and nothing else is decided this way');
+  const inner = new Map();
+  for (const m of found[1].matchAll(/([^{}]+)\{([^{}]*)\}/g)) inner.set(m[1].trim(), m[2].trim());
+  assert.deepEqual([...inner.keys()], ['input[type="checkbox"]', 'html[dir="rtl"] input[type="checkbox"]', '.field--checkbox']);
+  assert.equal(inner.get('input[type="checkbox"]'), 'margin: 3px 8px 3px 0;', 'room between the box and its words');
+  assert.equal(inner.get('html[dir="rtl"] input[type="checkbox"]'), 'margin: 3px 0 3px 8px;', 'on the other side when read from the right');
+  assert.equal(inner.get('.field--checkbox'), 'margin: 6px 0;', 'and between a form\'s row and what follows it');
+});
+
 test('a switch is the same checkbox with another drawing, read after the box', () => {
   const base = ruleOf('input[type="checkbox"]');
   for (const selector of ['input.switch', 'input.settings-switch']) {

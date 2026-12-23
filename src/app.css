@@ -710,6 +710,16 @@ html[dir="rtl"] input.switch--sm:checked::before { transform: translateX(-16px);
   input[type="checkbox"]::before { transition: none; }
 }
 
+/* A WebView from before 2020 gives a row no gap: there the box keeps a
+   margin, as the engine's own had, and a form's row with a box stands clear
+   of what follows. Such an engine is told by the unprefixed appearance,
+   which it does not know either: the two came in the same version. */
+@supports not (appearance: none) {
+  input[type="checkbox"] { margin: 3px 8px 3px 0; }
+  html[dir="rtl"] input[type="checkbox"] { margin: 3px 0 3px 8px; }
+  .field--checkbox { margin: 6px 0; }
+}
+
 .field-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
