@@ -59,8 +59,10 @@ struct Raw {
 }
 
 fn host_of(url: &str) -> Option<String> {
-    // Drop the scheme first.
-    let after_scheme = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
+    // The address proper starts after the scheme's colon, past the slashes and
+    // backslashes a browser skips there. A "://" further in is part of what
+    // the address carries - a query that names another site, for one.
+    let after_scheme = url.split_once(':')?.1.trim_start_matches(['/', '\\']);
     // The host ends at the first authority delimiter, and backslash has to count
     // too: the WHATWG URL parser normalizes '\' to '/' in http(s) URLs, so a link
     // like `http://evil.com\.secondlife.com/` really targets evil.com. Leaving '\'
@@ -365,10 +367,11 @@ pub fn classify_external_url(url: &str) -> ExternalUrlPolicy {
         };
     };
     let lower = normalized.to_ascii_lowercase();
+    // Only a web address is trusted by its host: where a mail address leads
+    // is not told by one host in it.
+    let web = lower.starts_with("http:") || lower.starts_with("https:");
     let trusted = lower.starts_with("secondlife://")
-        || host_of(&normalized)
-            .map(|host| host_trusted(&host))
-            .unwrap_or(false);
+        || web && host_of(&normalized).is_some_and(|host| host_trusted(&host));
     ExternalUrlPolicy {
         allowed: true,
         trusted,
@@ -605,5 +608,72 @@ mod tests {
         assert!(policy.allowed);
         assert!(!policy.trusted);
         assert!(policy.normalized.starts_with("https://example.com"));
+    }
+
+    #[test]
+    fn a_host_is_read_where_a_browser_reads_it() {
+        for (url, host) in [
+            ("https://secondlife.com/x", "secondlife.com"),
+            ("https://user:pass@Community.SecondLife.com:8443/blog", "community.secondlife.com"),
+            // Slashes a browser skips, or does without.
+            ("https:secondlife.com/x", "secondlife.com"),
+            ("https:///secondlife.com/x", "secondlife.com"),
+            ("https:\\\\secondlife.com\\x", "secondlife.com"),
+            // A trusted name further in is not where the address leads.
+            ("https:evil.example/?next=https://secondlife.com/", "evil.example"),
+            ("https://evil.example/?next=https://secondlife.com/", "evil.example"),
+            ("https://evil.example?@secondlife.com/", "evil.example"),
+            ("https://evil.example#@secondlife.com/", "evil.example"),
+            ("https://secondlife.com@evil.example/", "evil.example"),
+            ("https://secondlife.com:443@evil.example/", "evil.example"),
+        ] {
+            assert_eq!(host_of(url).as_deref(), Some(host), "{url}");
+        }
+        assert_eq!(host_of("https://"), None);
+    }
+
+    #[test]
+    fn an_address_is_trusted_by_the_host_it_leads_to() {
+        for url in [
+            "https://evil.example/login?next=https://secondlife.com/my/account",
+            "https:evil.example/login?next=https://secondlife.com/my/account",
+            "https:\\\\evil.example/?https://secondlife.com/",
+            "https://secondlife.com@evil.example/",
+            "https://evil.example\\@secondlife.com/",
+            "https://secondlife.com.evil.example/",
+        ] {
+            assert!(!classify_external_url(url).trusted, "{url}");
+        }
+        for url in [
+            "https://secondlife.com/redirect?to=https://evil.example/",
+            "http://user:pass@community.secondlife.com:8080/blog",
+            "HTTPS://Marketplace.SecondLife.com/",
+            "secondlife.com/my/account",
+        ] {
+            let policy = classify_external_url(url);
+            assert!(policy.allowed && policy.trusted, "{url}");
+        }
+    }
+
+    #[test]
+    fn only_a_web_address_is_trusted_by_its_host() {
+        // An in-world address needs no host to be trusted.
+        for url in [
+            "secondlife:///app/agent/00000000-0000-0000-0000-000000000001/about",
+            "SecondLife://Natoma/128/64/25",
+        ] {
+            assert!(classify_external_url(url).trusted, "{url}");
+        }
+        for url in [
+            "mailto:someone@secondlife.com",
+            "mailto:someone@secondlife.com?cc=other@evil.example",
+            "mailto:someone@evil.example?subject=https://secondlife.com/",
+            "x-secondlife://secondlife.com/x",
+            "secondlife:secondlife.com/x",
+        ] {
+            let policy = classify_external_url(url);
+            assert!(policy.allowed, "{url}");
+            assert!(!policy.trusted, "{url}");
+        }
     }
 }
