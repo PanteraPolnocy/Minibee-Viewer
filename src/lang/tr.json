@@ -384,6 +384,7 @@
   "err.sessionNotReady": "Oturum hazır değil",
   "err.sessionParamsRequired": "agentId, sessionId ve circuitCode gerekli",
   "err.settingsNotAnObject": "Ayarlar bir nesne olmalı",
+  "err.settingsReadFailed": "Ayarlar okunamadı: {error}",
   "err.settingsReplaceFailed": "Ayarlar değiştirilemedi: {error}",
   "err.settingsTooLarge": "Ayarlar çok büyük",
   "err.settingsWriteFailed": "Ayarlar yazılamadı: {error}",

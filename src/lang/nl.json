@@ -384,6 +384,7 @@
   "err.sessionNotReady": "Sessie niet gereed",
   "err.sessionParamsRequired": "agentId, sessionId en circuitCode zijn vereist",
   "err.settingsNotAnObject": "Instellingen moeten een object zijn",
+  "err.settingsReadFailed": "Instellingen konden niet worden gelezen: {error}",
   "err.settingsReplaceFailed": "Instellingen konden niet worden vervangen: {error}",
   "err.settingsTooLarge": "Instellingen te groot",
   "err.settingsWriteFailed": "Instellingen konden niet worden geschreven: {error}",

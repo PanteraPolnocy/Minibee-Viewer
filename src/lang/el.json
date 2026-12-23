@@ -384,6 +384,7 @@
   "err.sessionNotReady": "Η συνεδρία δεν είναι έτοιμη",
   "err.sessionParamsRequired": "Χρειάζονται τα agentId, sessionId και circuitCode",
   "err.settingsNotAnObject": "Οι ρυθμίσεις πρέπει να είναι αντικείμενο δεδομένων",
+  "err.settingsReadFailed": "Δεν διαβάστηκαν οι ρυθμίσεις: {error}",
   "err.settingsReplaceFailed": "Δεν αντικαταστάθηκαν οι ρυθμίσεις: {error}",
   "err.settingsTooLarge": "Οι ρυθμίσεις είναι πολύ μεγάλες",
   "err.settingsWriteFailed": "Δεν γράφτηκαν οι ρυθμίσεις: {error}",

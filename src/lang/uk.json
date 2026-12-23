@@ -386,6 +386,7 @@
   "err.sessionNotReady": "Сесія не готова",
   "err.sessionParamsRequired": "Потрібні agentId, sessionId і circuitCode",
   "err.settingsNotAnObject": "Налаштування мають бути об'єктом",
+  "err.settingsReadFailed": "Не вдалося прочитати налаштування: {error}",
   "err.settingsReplaceFailed": "Не вдалося замінити налаштування: {error}",
   "err.settingsTooLarge": "Налаштування надто великі",
   "err.settingsWriteFailed": "Не вдалося записати налаштування: {error}",

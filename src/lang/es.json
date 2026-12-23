@@ -385,6 +385,7 @@
   "err.sessionNotReady": "Sesión no lista",
   "err.sessionParamsRequired": "agentId, sessionId y circuitCode son obligatorios",
   "err.settingsNotAnObject": "Los ajustes deben ser un objeto",
+  "err.settingsReadFailed": "No se pudieron leer los ajustes: {error}",
   "err.settingsReplaceFailed": "No se pudieron reemplazar los ajustes: {error}",
   "err.settingsTooLarge": "Ajustes demasiado grandes",
   "err.settingsWriteFailed": "No se pudieron escribir los ajustes: {error}",

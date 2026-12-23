@@ -386,6 +386,7 @@
   "err.sessionNotReady": "Relace není připravená",
   "err.sessionParamsRequired": "agentId, sessionId a circuitCode jsou povinné",
   "err.settingsNotAnObject": "Nastavení musí být objekt",
+  "err.settingsReadFailed": "Nastavení se nepodařilo přečíst: {error}",
   "err.settingsReplaceFailed": "Nastavení se nepodařilo nahradit: {error}",
   "err.settingsTooLarge": "Nastavení je příliš velké",
   "err.settingsWriteFailed": "Nastavení se nepodařilo zapsat: {error}",

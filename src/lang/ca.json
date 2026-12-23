@@ -385,6 +385,7 @@
   "err.sessionNotReady": "La sessió no està a punt",
   "err.sessionParamsRequired": "Calen agentId, sessionId i circuitCode",
   "err.settingsNotAnObject": "Els paràmetres han de ser un objecte",
+  "err.settingsReadFailed": "No s'han pogut llegir els paràmetres: {error}",
   "err.settingsReplaceFailed": "No s'han pogut substituir els paràmetres: {error}",
   "err.settingsTooLarge": "Paràmetres massa grans",
   "err.settingsWriteFailed": "No s'han pogut escriure els paràmetres: {error}",

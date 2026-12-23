@@ -383,6 +383,7 @@
   "err.sessionNotReady": "เซสชันยังไม่พร้อม",
   "err.sessionParamsRequired": "ต้องมี agentId, sessionId และ circuitCode",
   "err.settingsNotAnObject": "การตั้งค่าต้องเป็นอ็อบเจกต์",
+  "err.settingsReadFailed": "อ่านการตั้งค่าไม่ได้: {error}",
   "err.settingsReplaceFailed": "แทนที่การตั้งค่าไม่ได้: {error}",
   "err.settingsTooLarge": "การตั้งค่าใหญ่เกินไป",
   "err.settingsWriteFailed": "เขียนการตั้งค่าไม่ได้: {error}",

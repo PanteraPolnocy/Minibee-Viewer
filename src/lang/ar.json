@@ -388,6 +388,7 @@
   "err.sessionNotReady": "الجلسة غير جاهزة.",
   "err.sessionParamsRequired": "قيم agentId وsessionId وcircuitCode مطلوبة.",
   "err.settingsNotAnObject": "يجب أن تكون الإعدادات كائناً.",
+  "err.settingsReadFailed": "تعذر قراءة الإعدادات: {error}",
   "err.settingsReplaceFailed": "تعذر استبدال الإعدادات: {error}",
   "err.settingsTooLarge": "الإعدادات أكبر من اللازم.",
   "err.settingsWriteFailed": "تعذر كتابة الإعدادات: {error}",

@@ -384,6 +384,7 @@
   "err.sessionNotReady": "সেশন প্রস্তুত নয়",
   "err.sessionParamsRequired": "agentId, sessionId ও circuitCode দরকার",
   "err.settingsNotAnObject": "সেটিংস একটি অবজেক্ট হতে হবে",
+  "err.settingsReadFailed": "সেটিংস পড়া যায়নি: {error}",
   "err.settingsReplaceFailed": "সেটিংস বদলানো যায়নি: {error}",
   "err.settingsTooLarge": "সেটিংস অনেক বড়",
   "err.settingsWriteFailed": "সেটিংস লেখা যায়নি: {error}",

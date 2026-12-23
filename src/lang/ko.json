@@ -383,6 +383,7 @@
   "err.sessionNotReady": "세션이 준비되지 않았습니다.",
   "err.sessionParamsRequired": "agentId, sessionId, circuitCode가 필요합니다.",
   "err.settingsNotAnObject": "설정은 객체여야 합니다.",
+  "err.settingsReadFailed": "설정을 읽지 못했습니다: {error}",
   "err.settingsReplaceFailed": "설정을 바꾸지 못했습니다: {error}",
   "err.settingsTooLarge": "설정이 너무 큽니다.",
   "err.settingsWriteFailed": "설정을 쓰지 못했습니다: {error}",

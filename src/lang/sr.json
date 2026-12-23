@@ -385,6 +385,7 @@
   "err.sessionNotReady": "Sesija nije spremna",
   "err.sessionParamsRequired": "agentId, sessionId i circuitCode su obavezni",
   "err.settingsNotAnObject": "Podešavanja moraju biti objekat",
+  "err.settingsReadFailed": "Podešavanja se ne mogu pročitati: {error}",
   "err.settingsReplaceFailed": "Podešavanja se ne mogu zameniti: {error}",
   "err.settingsTooLarge": "Podešavanja su prevelika",
   "err.settingsWriteFailed": "Podešavanja se ne mogu zapisati: {error}",

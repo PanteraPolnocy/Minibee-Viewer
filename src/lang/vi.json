@@ -383,6 +383,7 @@
   "err.sessionNotReady": "Phiên chưa sẵn sàng",
   "err.sessionParamsRequired": "Cần có agentId, sessionId và circuitCode",
   "err.settingsNotAnObject": "Cài đặt phải là một đối tượng JSON",
+  "err.settingsReadFailed": "Không đọc được cài đặt: {error}",
   "err.settingsReplaceFailed": "Không thay được cài đặt: {error}",
   "err.settingsTooLarge": "Cài đặt quá lớn",
   "err.settingsWriteFailed": "Không ghi được cài đặt: {error}",

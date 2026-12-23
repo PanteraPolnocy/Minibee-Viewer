@@ -384,6 +384,7 @@
   "err.sessionNotReady": "Session not ready",
   "err.sessionParamsRequired": "agentId, sessionId and circuitCode are required",
   "err.settingsNotAnObject": "Settings must be an object",
+  "err.settingsReadFailed": "Could not read settings: {error}",
   "err.settingsReplaceFailed": "Could not replace settings: {error}",
   "err.settingsTooLarge": "Settings too large",
   "err.settingsWriteFailed": "Could not write settings: {error}",

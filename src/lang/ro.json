@@ -385,6 +385,7 @@
   "err.sessionNotReady": "Sesiunea nu este gata",
   "err.sessionParamsRequired": "agentId, sessionId și circuitCode sunt necesare",
   "err.settingsNotAnObject": "Setările trebuie să fie un obiect",
+  "err.settingsReadFailed": "Nu s-au putut citi setările: {error}",
   "err.settingsReplaceFailed": "Nu s-au putut înlocui setările: {error}",
   "err.settingsTooLarge": "Setările sunt prea mari",
   "err.settingsWriteFailed": "Nu s-au putut scrie setările: {error}",

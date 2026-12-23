@@ -384,6 +384,7 @@
   "err.sessionNotReady": "Istunto ei ole valmis",
   "err.sessionParamsRequired": "agentId, sessionId ja circuitCode vaaditaan",
   "err.settingsNotAnObject": "Asetusten on oltava objekti",
+  "err.settingsReadFailed": "Asetuksia ei voitu lukea: {error}",
   "err.settingsReplaceFailed": "Asetuksia ei voitu korvata: {error}",
   "err.settingsTooLarge": "Asetukset ovat liian suuret",
   "err.settingsWriteFailed": "Asetuksia ei voitu kirjoittaa: {error}",

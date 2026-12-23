@@ -384,6 +384,7 @@
   "err.sessionNotReady": "Session nah ready",
   "err.sessionParamsRequired": "agentId, sessionId an' circuitCode be required",
   "err.settingsNotAnObject": "Ship's locker must be an crate",
+  "err.settingsReadFailed": "Couldn't read ship's locker: {error}",
   "err.settingsReplaceFailed": "Couldn't replace ship's locker: {error}",
   "err.settingsTooLarge": "Ship's locker too large",
   "err.settingsWriteFailed": "Couldn't write ship's locker: {error}",

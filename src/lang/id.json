@@ -383,6 +383,7 @@
   "err.sessionNotReady": "Sesi belum siap",
   "err.sessionParamsRequired": "agentId, sessionId, dan circuitCode wajib ada",
   "err.settingsNotAnObject": "Pengaturan harus berupa objek",
+  "err.settingsReadFailed": "Tidak dapat membaca pengaturan: {error}",
   "err.settingsReplaceFailed": "Tidak dapat mengganti pengaturan: {error}",
   "err.settingsTooLarge": "Pengaturan terlalu besar",
   "err.settingsWriteFailed": "Tidak dapat menulis pengaturan: {error}",

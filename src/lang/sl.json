@@ -386,6 +386,7 @@
   "err.sessionNotReady": "Seja ni pripravljena",
   "err.sessionParamsRequired": "agentId, sessionId in circuitCode so obvezni",
   "err.settingsNotAnObject": "Nastavitve morajo biti objekt",
+  "err.settingsReadFailed": "Nastavitev ni bilo mogoče prebrati: {error}",
   "err.settingsReplaceFailed": "Nastavitev ni bilo mogoče zamenjati: {error}",
   "err.settingsTooLarge": "Nastavitve so prevelike",
   "err.settingsWriteFailed": "Nastavitev ni bilo mogoče zapisati: {error}",

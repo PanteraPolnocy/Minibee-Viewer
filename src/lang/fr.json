@@ -385,6 +385,7 @@
   "err.sessionNotReady": "Session pas prête",
   "err.sessionParamsRequired": "agentId, sessionId et circuitCode sont requis",
   "err.settingsNotAnObject": "Les paramètres doivent être un objet",
+  "err.settingsReadFailed": "Impossible de lire les paramètres : {error}",
   "err.settingsReplaceFailed": "Impossible de remplacer les paramètres : {error}",
   "err.settingsTooLarge": "Paramètres trop volumineux",
   "err.settingsWriteFailed": "Impossible d'écrire les paramètres : {error}",

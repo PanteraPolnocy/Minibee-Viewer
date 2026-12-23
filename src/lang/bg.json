@@ -384,6 +384,7 @@
   "err.sessionNotReady": "Сесията не е готова",
   "err.sessionParamsRequired": "agentId, sessionId и circuitCode са задължителни",
   "err.settingsNotAnObject": "Настройките трябва да са обект",
+  "err.settingsReadFailed": "Настройките не можаха да се прочетат: {error}",
   "err.settingsReplaceFailed": "Настройките не можаха да се заменят: {error}",
   "err.settingsTooLarge": "Настройките са твърде големи",
   "err.settingsWriteFailed": "Настройките не можаха да се запишат: {error}",

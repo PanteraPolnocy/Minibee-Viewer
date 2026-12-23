@@ -205,6 +205,7 @@ const BeeUtils = (function () {
 
   const store = new Map<string, any>();
   let storeLoaded = false;              // the file was read; from then on it is the authority
+  let storeTrouble = '';                // the core's reason when the file could not be read at the start
   const storeDirty = new Set<string>(); // keys this instance changed since the last push
   let storeTimer = null;
 
@@ -254,7 +255,9 @@ const BeeUtils = (function () {
     storeDirty.clear();
     try {
       const resp = await BeeBridge.invoke('settings_load');
-      const merged = (resp && resp.settings && typeof resp.settings === 'object') ? resp.settings : {};
+      const merged = resp && resp.settings;
+      // An answer that holds no settings is no file read: nothing is saved over it.
+      if (!merged || typeof merged !== 'object') throw new Error('settings_load');
       dirty.forEach(function (key) {
         if (store.has(key)) merged[key] = store.get(key);
         else delete merged[key];
@@ -267,13 +270,29 @@ const BeeUtils = (function () {
     }
   }
 
-  // Load the file into memory, once, before anything reads a setting.
+  // Load the file into memory, once, before anything reads a setting. A file
+  // the core cannot read just now - another program holding it for a moment -
+  // is asked for again a few times. Without it the store is memory-only for
+  // this run and the file is left as it is: taking it for empty would have
+  // the next change saved over everything in it.
+  const STORE_LOAD_TRIES = 5;
+  const STORE_LOAD_PAUSE_MS = 250;
   async function storageInit() {
     let resp = null;
-    try {
-      resp = await BeeBridge.invoke('settings_load');
-    } catch (_e) {
-      return; // no backend: memory only
+    for (let tries = 1; ; tries += 1) {
+      try {
+        resp = await BeeBridge.invoke('settings_load');
+        break;
+      } catch (err) {
+        // The core's refusals are its own lines, as strings; anything else
+        // is no backend at all (plain-browser dev).
+        if (typeof err !== 'string') return;
+        if (tries >= STORE_LOAD_TRIES) {
+          storeTrouble = err;
+          return;
+        }
+        await new Promise(function (resolve) { setTimeout(resolve, STORE_LOAD_PAUSE_MS); });
+      }
     }
     const disk = (resp && resp.settings && typeof resp.settings === 'object') ? resp.settings : {};
     Object.keys(disk).forEach(function (key) { store.set(key, disk[key]); });
@@ -284,6 +303,15 @@ const BeeUtils = (function () {
       if (document.visibilityState === 'hidden') storageFlush();
     });
     window.addEventListener('beforeunload', function () { storageFlush(); });
+  }
+
+  // Why nothing is remembered in this run, said once: called when the page
+  // has its words and can show a notice.
+  const STORE_TROUBLE_SHOWN_MS = 12000;
+  function storageReport() {
+    const reason = errText(storeTrouble);
+    storeTrouble = '';
+    if (reason) showToast(reason, 'error', STORE_TROUBLE_SHOWN_MS);
   }
 
   // Should an in-progress edit survive a pane rebuild?
@@ -566,6 +594,7 @@ const BeeUtils = (function () {
     storageRemove: storageRemove,
     storageKeys: storageKeys,
     storageInit: storageInit,
+    storageReport: storageReport,
     storageFlush: storageFlush
   };
 })();

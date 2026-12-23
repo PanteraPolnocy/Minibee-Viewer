@@ -383,6 +383,7 @@
   "err.sessionNotReady": "工作階段尚未就緒",
   "err.sessionParamsRequired": "需要agentId、sessionId和circuitCode",
   "err.settingsNotAnObject": "設定必須是物件",
+  "err.settingsReadFailed": "無法讀取設定: {error}",
   "err.settingsReplaceFailed": "無法取代設定: {error}",
   "err.settingsTooLarge": "設定太大",
   "err.settingsWriteFailed": "無法寫入設定: {error}",

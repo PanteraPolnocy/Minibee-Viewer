@@ -385,6 +385,7 @@
   "err.sessionNotReady": "הסשן לא מוכן",
   "err.sessionParamsRequired": "נדרשים agentId, sessionId ו-circuitCode",
   "err.settingsNotAnObject": "ההגדרות חייבות להיות אובייקט",
+  "err.settingsReadFailed": "לא ניתן לקרוא את ההגדרות: {error}",
   "err.settingsReplaceFailed": "לא ניתן להחליף את ההגדרות: {error}",
   "err.settingsTooLarge": "ההגדרות גדולות מדי",
   "err.settingsWriteFailed": "לא ניתן לכתוב את ההגדרות: {error}",

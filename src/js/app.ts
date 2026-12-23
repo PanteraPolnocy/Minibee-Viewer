@@ -717,6 +717,7 @@ const BeeApp = (function () {
       if (typeof BeeUpdater !== 'undefined' && BeeUpdater.checkStartup) {
         window.setTimeout(function () { BeeUpdater.checkStartup(); }, 2500);
       }
+      BeeUtils.storageReport();
     } catch (err) {
       console.error('Minibee init failed:', err);
       // Show whatever words did load (the keys, at worst) rather than an

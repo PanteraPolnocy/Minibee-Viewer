@@ -384,6 +384,7 @@
   "err.sessionNotReady": "A munkamenet nincs kész",
   "err.sessionParamsRequired": "Az agentId, a sessionId és a circuitCode kötelező",
   "err.settingsNotAnObject": "A beállításoknak objektumnak kell lenniük",
+  "err.settingsReadFailed": "A beállítások nem olvashatók: {error}",
   "err.settingsReplaceFailed": "A beállítások nem cserélhetők: {error}",
   "err.settingsTooLarge": "A beállítások túl nagyok",
   "err.settingsWriteFailed": "A beállítások nem írhatók: {error}",

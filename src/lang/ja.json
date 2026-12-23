@@ -383,6 +383,7 @@
   "err.sessionNotReady": "セッションの準備ができていません",
   "err.sessionParamsRequired": "agentId、sessionId、circuitCodeが必要です",
   "err.settingsNotAnObject": "設定はオブジェクトである必要があります",
+  "err.settingsReadFailed": "設定を読み取れませんでした: {error}",
   "err.settingsReplaceFailed": "設定を置き換えられませんでした: {error}",
   "err.settingsTooLarge": "設定が大きすぎます",
   "err.settingsWriteFailed": "設定を書き込めませんでした: {error}",

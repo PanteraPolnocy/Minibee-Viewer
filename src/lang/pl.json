@@ -386,6 +386,7 @@
   "err.sessionNotReady": "Sesja nie jest gotowa",
   "err.sessionParamsRequired": "Wymagane są agentId, sessionId i circuitCode",
   "err.settingsNotAnObject": "Ustawienia muszą być obiektem",
+  "err.settingsReadFailed": "Nie udało się odczytać ustawień: {error}",
   "err.settingsReplaceFailed": "Nie udało się zastąpić ustawień: {error}",
   "err.settingsTooLarge": "Ustawienia są za duże",
   "err.settingsWriteFailed": "Nie udało się zapisać ustawień: {error}",

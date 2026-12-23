@@ -384,6 +384,7 @@
   "err.sessionNotReady": "Økten er ikke klar",
   "err.sessionParamsRequired": "agentId, sessionId og circuitCode er påkrevd",
   "err.settingsNotAnObject": "Innstillingene må være et objekt",
+  "err.settingsReadFailed": "Kunne ikke lese innstillingene: {error}",
   "err.settingsReplaceFailed": "Kunne ikke erstatte innstillingene: {error}",
   "err.settingsTooLarge": "Innstillingene er for store",
   "err.settingsWriteFailed": "Kunne ikke skrive innstillingene: {error}",

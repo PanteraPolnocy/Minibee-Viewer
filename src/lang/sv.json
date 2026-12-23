@@ -384,6 +384,7 @@
   "err.sessionNotReady": "Sessionen är inte klar",
   "err.sessionParamsRequired": "agentId, sessionId och circuitCode krävs",
   "err.settingsNotAnObject": "Inställningarna måste vara ett objekt",
+  "err.settingsReadFailed": "Kunde inte läsa inställningarna: {error}",
   "err.settingsReplaceFailed": "Kunde inte ersätta inställningarna: {error}",
   "err.settingsTooLarge": "Inställningarna är för stora",
   "err.settingsWriteFailed": "Kunde inte skriva inställningarna: {error}",
