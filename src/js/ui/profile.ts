@@ -522,14 +522,16 @@ const BeeProfile = (function () {
     return String(profile.about || '').length > 0;
   }
 
+  // How long a profile on screen waits for the whole About text before it
+  // shows what it has. The request itself may take far longer to give up.
+  const ABOUT_WAIT_MS = 5000;
+
+  // The About text is still to come while the view on screen waits for the
+  // cap that carries the whole of it (see finishAvatarProfile): until then
+  // there is at most the short text the circuit sends, cut off in the middle.
   function profileAboutPending(profile) {
-    if (!profile) return true;
-    if (profileCapAboutReady(profile)) return false;
-    if (typeof BeeProfiles.isCapFetchActive === 'function' &&
-        BeeProfiles.isCapFetchActive()) {
-      return true;
-    }
-    return false;
+    return !!(current && current.type === 'avatar' && current.aboutPending) &&
+      !profileCapAboutReady(profile);
   }
 
   function profileAboutForDisplay(profile) {
@@ -2415,14 +2417,14 @@ const BeeProfile = (function () {
     // An answer about a resident looked at before, back only now, does not
     // take the dialog of the one on screen.
     if (profile.avatarId && BeeProfiles.normId(profile.avatarId) !== current.id) return;
-    const id = profile.avatarId || current.id;
-    const capActive = typeof BeeProfiles.isCapFetchActive === 'function' &&
-      BeeProfiles.isCapFetchActive(id);
-    const capReady = profileCapAboutReady(profile);
-    current.capFetchPending = capActive;
+    // The wait for the About text is over, for as long as this view stands,
+    // once a profile is in and the cap has given its answer: what is here
+    // is then all there is going to be. A request made later does not take
+    // a text that has been shown off the screen again.
+    if (current.aboutPending && profile.source && !BeeProfiles.isCapFetchActive(current.id)) {
+      current.aboutPending = false;
+    }
     const next = enrichAvatarProfile(Object.assign({}, profile));
-    next.aboutFetching = capActive && !capReady;
-    if (next.aboutFetching) next.about = '';
     queueProfileNames(next);
     renderAvatar(next);
   }
@@ -2489,7 +2491,7 @@ const BeeProfile = (function () {
       selectedPickId: '',
       selectedClassifiedId: '',
       nameHint: nameHint || null,
-      capFetchPending: true
+      aboutPending: false
     };
     setLoading(true);
     clearActions();
@@ -2508,7 +2510,11 @@ const BeeProfile = (function () {
       ? BeeProfiles.needsCapProfileFetch(cached)
       : true;
     const mustFetch = needsCap || !cached || !!(options && options.force);
-    current.capFetchPending = mustFetch;
+    // Asked before anything is drawn: whatever looks from here on finds the
+    // cap on its way. With no grid to ask there is nothing to wait for.
+    const fetched = mustFetch ? BeeProfiles.fetchAvatarProfile(id, { force: true, quiet: true }) : null;
+    current.aboutPending = mustFetch &&
+      !(typeof BeeState !== 'undefined' && !BeeState.gridOnline());
 
     const profile = cached
       ? enrichAvatarProfile(Object.assign({}, cached))
@@ -2520,9 +2526,18 @@ const BeeProfile = (function () {
     ensureProfileExtras({ avatarId: id });
     renderAvatar(profile);
 
-    if (!mustFetch) return;
+    if (!fetched) return;
 
-    BeeProfiles.fetchAvatarProfile(id, { force: true, quiet: true }).then(function (fresh) {
+    // A cap that keeps the page waiting does not hold back for long what
+    // the circuit has brought.
+    const view = current;
+    setTimeout(function () {
+      if (current !== view || !view.aboutPending) return;
+      view.aboutPending = false;
+      finishAvatarProfile(BeeProfiles.getAvatarProfile(id) || { avatarId: id });
+    }, ABOUT_WAIT_MS);
+
+    fetched.then(function (fresh) {
       if (!current || current.id !== id || current.type !== 'avatar') return;
       finishAvatarProfile(fresh);
       if (typeof BeeTransport.getCachedNameInfo === 'function') {
@@ -2638,19 +2653,7 @@ const BeeProfile = (function () {
     BeeProfiles.onChange(function (evt) {
       if (!current || !dialog || !dialog.open) return;
       if (current.type === 'avatar' && evt.id === current.id &&
-          (evt.kind === 'avatar' || evt.kind === 'avatar-fetching')) {
-        if (evt.kind === 'avatar-fetching') {
-          const base = BeeProfiles.getAvatarProfile(current.id) || { avatarId: current.id };
-          const profile = enrichAvatarProfile(Object.assign({}, base));
-          if (typeof BeeProfiles.isCapFetchActive === 'function' &&
-              BeeProfiles.isCapFetchActive(current.id) &&
-              !profileCapAboutReady(profile)) {
-            profile.aboutFetching = true;
-            profile.about = '';
-          }
-          renderAvatar(profile);
-          return;
-        }
+          (evt.kind === 'avatar' || evt.kind === 'avatar-fetched')) {
         refreshCurrentProfile();
         return;
       }

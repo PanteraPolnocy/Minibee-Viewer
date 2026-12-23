@@ -66,7 +66,7 @@ function boot() {
     clearTimeout() {},
     BeeUtils,
     BeeSlurl: {},
-    BeeState: { get: () => ({ agent: { id: 'me' } }), on() {} },
+    BeeState: { get: () => ({ agent: { id: 'me' } }), gridOnline: () => true, on() {} },
     BeeTransport: { on() {}, getCachedName: () => '', getCachedNameInfo: () => null },
     BeeProfiles: {
       normId: (id) => String(id || '').toLowerCase(),
@@ -77,6 +77,7 @@ function boot() {
       getGroupProfile: () => null,
       needsCapProfileFetch: () => true,
       hasAgentProfileCap: () => true,
+      isCapFetchActive: () => false,
       ensureAvatarExtras() {},
       fetchAvatarProfile: (id) => ask('avatar', id),
       fetchGroupProfile: (id) => ask('group', id)

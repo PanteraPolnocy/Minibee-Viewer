@@ -27,6 +27,10 @@ const BeeProfiles = (function () {
   const pendingThumbs = new Set();   // avatar ids with an in-flight properties request
   const pendingGroups = new Set();   // group ids with an in-flight profile request
   const pendingNoticeReads: string[] = []; // notice ids asked for, oldest first
+  // Avatar ids whose AgentProfile cap has been asked and has not answered
+  // yet (see fetchCapProfile), each with how many such requests are out.
+  const capFetches = new Map<string, number>();
+  let capEpoch = 0; // raised by forget(): what was asked before it is nobody's to count
   let active = { id: '', name: '', title: '' };
   let attached = false;
 
@@ -150,7 +154,8 @@ const BeeProfiles = (function () {
   // first notice of the new session would be filed under it.
   function forget() {
     [profiles, groupProfiles, groupNames, groupTitlesMap, groupNotices, noticeDetails, membership,
-      pickDetails, classifiedDetails, pendingThumbs, pendingGroups].forEach(function (kept) { kept.clear(); });
+      pickDetails, classifiedDetails, pendingThumbs, pendingGroups, capFetches].forEach(function (kept) { kept.clear(); });
+    capEpoch += 1;
     pendingNoticeReads.length = 0;
     active = { id: '', name: '', title: '' };
   }
@@ -355,7 +360,9 @@ const BeeProfiles = (function () {
   /// Every group we belong to, as the raw membership rows (id, name, powers...).
   function getAgentGroups() { return Array.from(membership.values()); }
   function hasAgentProfileCap() { return true; }    // yes, we rely on the AgentProfile HTTP cap
-  function isCapFetchActive(_id?) { return false; }
+  // Whether the fuller half of this resident's profile is on its way: the
+  // cap has been asked, and the core has not yet said how that went.
+  function isCapFetchActive(id?) { return capFetches.has(normId(id)); }
   // An avatar in a list gets cached from its thumbnail with UDP data only
   // (source 'udp'), but we still need the AgentProfile cap for the full 1st/2nd-life
   // text + account status. So the cap fetch is needed unless we already have cap data.
@@ -406,6 +413,23 @@ const BeeProfiles = (function () {
 
   function invoke(cmd: string, args?: Record<string, unknown>) { return BeeBridge.invoke(cmd, args || {}).catch(function () {}); }
 
+  // The richer HTTP cap (source 'cap'), when available. It is the slow half
+  // of a profile, and the half with the whole text: a request counts as on
+  // its way from the asking until the core's answer to it, whatever that
+  // answer is, and a profile on screen is told when the last one out for
+  // its resident is over ('avatar-fetched').
+  function fetchCapProfile(key) {
+    const epoch = capEpoch;
+    capFetches.set(key, (capFetches.get(key) || 0) + 1);
+    invoke('sl_fetch_agent_profile', { avatarId: key }).then(function () {
+      if (epoch !== capEpoch) return;
+      const left = (capFetches.get(key) || 1) - 1;
+      if (left > 0) { capFetches.set(key, left); return; }
+      capFetches.delete(key);
+      emitChange('avatar-fetched', key);
+    });
+  }
+
   // Several callers pass an options object (force/quiet). Nothing here reads
   // it - a fetch always re-requests - so it is accepted and ignored rather
   // than silently dropped at the call sites.
@@ -413,7 +437,7 @@ const BeeProfiles = (function () {
     const key = normId(id);
     if (isZero(key)) return Promise.resolve(null);
     invoke('sl_request_avatar_properties', { avatarId: key }); // over UDP: properties + interests + groups
-    invoke('sl_fetch_agent_profile', { avatarId: key });       // the richer HTTP cap (source 'cap'), when available
+    fetchCapProfile(key);
     invoke('sl_request_avatar_notes', { avatarId: key });
     return waitFor('profile:' + key, 12000, function () { return getAvatarProfile(key); });
   }
