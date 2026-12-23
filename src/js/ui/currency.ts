@@ -31,6 +31,7 @@ const BeeCurrency = (function () {
   let quoteSeq = 0;        // bumped on every amount edit / close, so stale replies drop
   let busy = false;        // a purchase is in flight
   let busyTimer = null;    // the in-flight purchase's safety timeout
+  let buySeq = 0;          // counts the purchases: the lock is the newest one's
   let paymentOkFor = '';   // agent id whose payment-info pre-check already passed
 
   function el(id) { return document.getElementById(id); }
@@ -241,6 +242,7 @@ const BeeCurrency = (function () {
     // The form goes away and the progress lock takes over - reopening Buy L$
     // while this runs shows the lock, not a second form.
     busy = true;
+    const mine = ++buySeq;
     closeDialog();
     showBuyProgress();
     let timedOut = false;
@@ -262,7 +264,9 @@ const BeeCurrency = (function () {
     } catch (err) {
       failure = BeeUtils.errText(err);
     }
-    endBusy();
+    // An answer that comes after its timeout (or after the session it was
+    // asked in) leaves the lock alone when a later purchase holds it by then.
+    if (mine === buySeq) endBusy();
     refreshBalance();
     // After a timeout the user already saw the failure screen; only a late
     // success is still worth reporting, since money may have moved.
