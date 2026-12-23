@@ -3637,7 +3637,12 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                 if let Some((mut row, has_parent)) = crate::bridge::objects::decode_compressed(&blob) {
                     // UpdateFlags rides on the message block, not inside the blob.
                     row.flags = inst_i64(inst, "UpdateFlags") as u32;
+                    let local_id = row.local_id;
                     state.objects.upsert_compressed(row, has_parent);
+                    // What is worn names the inventory item it was put on from.
+                    let item = crate::bridge::objects::compressed_name_values(&blob)
+                        .and_then(|lines| crate::bridge::objects::attach_item_of(&lines));
+                    state.objects.note_worn_item(local_id, item);
                 } else if !blob.is_empty() {
                     crate::dlog!(
                         "ObjectUpdateCompressed: decode failed ({} bytes)",
@@ -3688,6 +3693,9 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                     // A prim's update without a place still says what it is linked to.
                     state.objects.merge_partial(local_id, parent_id, flags, click_action, attachment_state);
                 }
+                // What is worn names the inventory item it was put on from.
+                let item = crate::bridge::objects::attach_item_of(&inst_text(inst, "NameValue"));
+                state.objects.note_worn_item(local_id, item);
             }
         }
 

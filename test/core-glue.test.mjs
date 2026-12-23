@@ -389,6 +389,25 @@ test('a name taken off the block list goes to the grid beside no id, and is let 
   assert.ok(read('lib.rs').includes('commands::sl_unblock_name,'), 'and the page can ask for it');
 });
 
+test('an outfit is restored by asking for the objects that are not worn, and for those alone', () => {
+  // What is worn is read from the session's own table, the comparison is
+  // the one the core's tests hold, and nothing is asked for when it leaves
+  // nothing over.
+  const restore = between(read('bridge/outfit.rs'), 'pub async fn restore(', '\n}\n');
+  inOrder(restore, [
+    'let worn = session.own_worn();',
+    'let missing = missing_objects(&objects, &worn);',
+    'if missing.is_empty() {',
+    'for it in missing {',
+    'build_attach_message(&agent, &sess_uuid, &compound, it);',
+    '"RezMultipleAttachmentsFromInv"'
+  ], 'an outfit restored');
+  assert.match(between(restore, 'if missing.is_empty() {', '}'), /^if missing\.is_empty\(\) \{\s*return;/);
+  assert.ok(!restore.includes('for it in objects'), 'never the whole outfit by the count of what is worn');
+  const circuit = read('bridge/circuit.rs');
+  assert.ok(between(circuit, 'pub fn own_worn(', '\n    }\n').includes('st.objects.worn_by(&st.agent_id)'), 'what our own avatar wears');
+});
+
 test('a lure accepted is followed as the kind the core said it was', () => {
   // An offer and a summons reach the page as the same question, with the
   // core's word on which it is. The answer hands that word back, and the one

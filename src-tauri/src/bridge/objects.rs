@@ -5,6 +5,7 @@
 //!
 //! Stores id, position, owner, parent, and flags - not mesh, textures, or inventory.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Value};
@@ -357,6 +358,73 @@ pub fn decode_compressed(data: &[u8]) -> Option<(ObjectRow, bool)> {
     ))
 }
 
+/// The name-value lines an ObjectUpdateCompressed blob carries, when it has
+/// any. Everything between the owner and those lines says its own length, so
+/// a blob that does not add up has none to give.
+pub fn compressed_name_values(data: &[u8]) -> Option<Cow<'_, str>> {
+    let special = u32_at(data, 64)?;
+    if special & 0x100 == 0 {
+        return None;
+    }
+    let mut off = 84usize;
+    if special & 0x80 != 0 {
+        off += 12; // Omega
+    }
+    if special & 0x20 != 0 {
+        off += 4; // ParentID
+    }
+    if special & 0x2 != 0 {
+        off += 1; // which tree
+    } else if special & 0x1 != 0 {
+        off = past_sized(data, off + 4)?; // a size, then data under a size of its own
+    }
+    if special & 0x4 != 0 {
+        off = past_text(data, off)? + 4; // hover text, then its colour
+    }
+    if special & 0x200 != 0 {
+        off = past_text(data, off)?; // media address
+    }
+    if special & 0x8 != 0 {
+        off += 86; // particle system, in its fixed form
+    }
+    let params = *data.get(off)?;
+    off += 1;
+    for _ in 0..params {
+        off = past_sized(data, off + 2)?; // the kind, then the block
+    }
+    if special & 0x10 != 0 {
+        off += 25; // sound: its id, gain, flags and radius
+    }
+    let rest = data.get(off..)?;
+    let end = rest.iter().position(|b| *b == 0)?;
+    Some(String::from_utf8_lossy(&rest[..end]))
+}
+
+/// Where the bytes after a block that leads with its own length begin.
+fn past_sized(data: &[u8], off: usize) -> Option<usize> {
+    let len = u32_at(data, off)? as usize;
+    let end = off.checked_add(4)?.checked_add(len)?;
+    (end <= data.len()).then_some(end)
+}
+
+/// Where the bytes after a text that ends in a NUL begin.
+fn past_text(data: &[u8], off: usize) -> Option<usize> {
+    let end = data.get(off..)?.iter().position(|b| *b == 0)?;
+    Some(off + end + 1)
+}
+
+/// The inventory item an attachment was put on from, out of the name-value
+/// lines its update carries. A line reads the name, what kind of value it
+/// has and who may see it, then the value; the last line under the name
+/// decides, and an id that is none names no item.
+pub fn attach_item_of(name_values: &str) -> Option<[u8; 16]> {
+    let id = name_values.lines().rev().find_map(|line| {
+        let mut words = line.split_ascii_whitespace();
+        (words.next() == Some("AttachItemID")).then(|| words.last().map(id_bytes).unwrap_or_default())
+    })?;
+    (!is_zero_id(&id)).then_some(id)
+}
+
 /// Decode ImprovedTerseObjectUpdate `Data`: LocalID, State, agent flag, optional
 /// collision plane, then a full-precision parent-relative position. Velocity
 /// and acceleration (six bytes each) stand between it and the rotation, which
@@ -428,6 +496,10 @@ pub struct ObjectTable {
     /// Coarse avatar positions from CoarseLocationUpdate (1 m XY, 4 m Z steps).
     /// Used when an attachment's wearer never got a full ObjectUpdate row.
     coarse_agents: HashMap<[u8; 16], [f32; 3]>,
+    /// The inventory item each worn object was put on from, by local id, as
+    /// its updates name it. Beside the rows and not in them: few objects in
+    /// a region are worn, and every row would have paid for the field.
+    worn_items: HashMap<u32, [u8; 16]>,
 }
 
 impl Default for ObjectTable {
@@ -438,8 +510,18 @@ impl Default for ObjectTable {
             dropped_region: (0, 0),
             cached_ids: HashSet::new(),
             coarse_agents: HashMap::new(),
+            worn_items: HashMap::new(),
         }
     }
+}
+
+/// What an avatar wears, as far as the updates of its attachments say.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Worn {
+    /// The inventory items of the attachments that name one.
+    pub items: HashSet<[u8; 16]>,
+    /// How many attachments name no item.
+    pub unknown: usize,
 }
 
 impl ObjectTable {
@@ -448,6 +530,7 @@ impl ObjectTable {
     /// capacity for the rest of the session.
     pub fn clear(&mut self) {
         self.rows = HashMap::new();
+        self.worn_items = HashMap::new();
         self.cached_ids.clear();
         self.coarse_agents.clear();
         self.forget_dropped();
@@ -485,22 +568,38 @@ impl ObjectTable {
         self.carried_up(local_id, [0.0; 3], Some((root_id, root_pos)))
     }
 
-    /// How many attachment roots hang directly off the given avatar. Used after
-    /// arriving in a region to judge whether the sim restored the worn outfit.
-    pub fn attachments_of_avatar(&self, agent_id: &str) -> usize {
-        let want = id_bytes(agent_id);
-        if is_zero_id(&want) {
-            return 0;
-        }
-        let av_local = self
-            .rows
-            .values()
-            .find(|r| r.pcode == PCODE_AVATAR && r.full_id == want && r.parent_id == 0)
-            .map(|r| r.local_id);
-        let Some(av_local) = av_local else {
-            return 0;
+    /// Note the inventory item the update of a worn object names. An update
+    /// that names none leaves what an earlier one said: the lines of an
+    /// object stand until others take their place.
+    pub fn note_worn_item(&mut self, local_id: u32, item: Option<[u8; 16]>) {
+        let Some(item) = item else {
+            return;
         };
-        self.rows.values().filter(|r| r.parent_id == av_local).count()
+        if self.rows.contains_key(&local_id) {
+            self.worn_items.insert(local_id, item);
+        }
+    }
+
+    /// What hangs directly off the given avatar, by the inventory items it
+    /// was put on from. Used after arriving in a region to judge what the
+    /// sim brought back of the worn outfit. An object put on for a while by
+    /// a script comes from no item - the sim names the object itself in
+    /// that place - and is left out: it stands for nothing in an outfit.
+    pub fn worn_by(&self, agent_id: &str) -> Worn {
+        let mut worn = Worn::default();
+        let Some(avatar) = self.agent_local_id(agent_id) else {
+            return worn;
+        };
+        for row in self.rows.values().filter(|r| r.parent_id == avatar) {
+            match self.worn_items.get(&row.local_id) {
+                Some(item) if *item == row.full_id => {}
+                Some(item) => {
+                    worn.items.insert(*item);
+                }
+                None => worn.unknown += 1,
+            }
+        }
+        worn
     }
 
     /// Best known region position for a resident: their avatar row when we
@@ -618,6 +717,7 @@ impl ObjectTable {
         self.dropped = self.rows.keys().copied().collect();
         self.dropped_region = region;
         self.rows = HashMap::new();
+        self.worn_items = HashMap::new();
     }
 
     /// Take up to `limit` of the ids kept by `clear_for_teleport`, so a stalled
@@ -699,6 +799,7 @@ impl ObjectTable {
         if recycled {
             self.remove_descendants(row.local_id);
             self.rows.remove(&row.local_id);
+            self.worn_items.remove(&row.local_id);
             self.cached_ids.insert(row.local_id);
             self.rows.insert(row.local_id, row);
             return;
@@ -789,6 +890,7 @@ impl ObjectTable {
     pub fn remove_all(&mut self, local_ids: &[u32]) {
         for id in self.with_descendants(local_ids) {
             self.rows.remove(&id);
+            self.worn_items.remove(&id);
             // A killed id must leave the cached set too, or every later Load
             // re-requests the dead object forever (ids_missing_rows_all never rests).
             self.cached_ids.remove(&id);
@@ -800,6 +902,7 @@ impl ObjectTable {
         for id in self.with_descendants(&[local_id]) {
             if id != local_id {
                 self.rows.remove(&id);
+                self.worn_items.remove(&id);
                 self.cached_ids.remove(&id);
             }
         }

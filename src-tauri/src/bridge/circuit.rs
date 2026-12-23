@@ -408,11 +408,12 @@ impl Session {
         }
     }
 
-    pub fn own_attachment_count(&self) -> usize {
+    /// What our own avatar wears, as the object table has it.
+    pub fn own_worn(&self) -> crate::bridge::objects::Worn {
         let guard = self.engine.lock().unwrap();
         match guard.as_ref() {
-            Some(st) => st.objects.attachments_of_avatar(&st.agent_id),
-            None => 0,
+            Some(st) => st.objects.worn_by(&st.agent_id),
+            None => Default::default(),
         }
     }
 

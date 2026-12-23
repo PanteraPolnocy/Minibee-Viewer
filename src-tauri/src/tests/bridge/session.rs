@@ -392,6 +392,87 @@ fn an_object_update_is_kept_by_what_it_describes() {
     assert_eq!(st.objects.parent_id_of(99), Some(0));
 }
 
+/// An ObjectUpdateCompressed for a prim hung on `parent`. Its name-value
+/// lines, when it has any, stand behind the parent and the count of extra
+/// parameters; the object's own id is its local id sixteen times over.
+fn compressed_worn_update(local_id: u32, parent: u32, lines: Option<&str>) -> Value {
+    let mut b = vec![0u8; 84];
+    b[..16].copy_from_slice(&[local_id as u8; 16]);
+    b[16..20].copy_from_slice(&local_id.to_le_bytes());
+    b[20] = 9; // a prim
+    b[21] = 0x60; // State: where it is worn
+    let special = 0x20u32 | if lines.is_some() { 0x100 } else { 0 };
+    b[64..68].copy_from_slice(&special.to_le_bytes());
+    b.extend_from_slice(&parent.to_le_bytes());
+    b.push(0); // no extra parameters
+    if let Some(lines) = lines {
+        b.extend_from_slice(lines.as_bytes());
+        b.push(0);
+    }
+    b.extend_from_slice(&[0x55; 23]); // the shape and the faces follow
+    json!({
+        "name": "ObjectUpdateCompressed",
+        "blocks": { "ObjectData": [{ "Data": B64.encode(b), "UpdateFlags": 0 }] },
+    })
+}
+
+// What is worn says in its update which inventory item it was put on from,
+// in the full form of the update and in the compressed one. That is what an
+// outfit is checked against once we have arrived.
+#[test]
+fn a_worn_object_names_its_inventory_item_in_either_form_of_update() {
+    use crate::bridge::objects::{id_bytes, id_string, Worn};
+    let mut st = SessionState { agent_id: SELF_AGENT.into(), ..Default::default() };
+    route(&mut st, &self_update(SELF_AGENT, 0, [64.0, 64.0, 20.0]));
+    let line = |item: &str| format!("AttachItemID STRING RW SV {item}");
+    // The full form: prim `local_id` hung on us, its lines a field of the block.
+    let full = |local_id: u32, lines: Option<&str>, data: Option<&str>| {
+        let mut update = prim_update(local_id, 99, [0.0, 0.0, 0.1], [0.0; 3]);
+        let block = &mut update["blocks"]["ObjectData"][0];
+        block["State"] = json!(0x60);
+        if let Some(lines) = lines {
+            block["NameValue"] = json!(B64.encode(format!("{lines}\0")));
+        }
+        if let Some(data) = data {
+            block["ObjectData"] = json!(data);
+        }
+        update
+    };
+    let own_id = |local_id: u32| format!("cc000000-0000-0000-0000-{local_id:012x}");
+    let (hat, tail, belt) = (
+        "a1000000-0000-0000-0000-000000000001",
+        "a2000000-0000-0000-0000-000000000002",
+        "a3000000-0000-0000-0000-000000000003",
+    );
+    let worn = |st: &SessionState, items: &[&str], unknown: usize| {
+        assert_eq!(st.objects.worn_by(SELF_AGENT), Worn { items: items.iter().map(|i| id_bytes(i)).collect(), unknown });
+    };
+
+    route(&mut st, &full(10, Some(&line(hat)), None));
+    route(&mut st, &compressed_worn_update(11, 99, Some(&line(tail))));
+    worn(&st, &[hat, tail], 0);
+    // A thing a script put on for a while names itself where the item
+    // would stand: it is worn, and it is no item.
+    route(&mut st, &full(12, Some(&line(&own_id(12))), None));
+    route(&mut st, &compressed_worn_update(13, 99, Some(&line(&id_string(&[13; 16])))));
+    worn(&st, &[hat, tail], 0);
+    // What names nothing is worn all the same, as what is not known.
+    route(&mut st, &full(14, None, None));
+    route(&mut st, &compressed_worn_update(15, 99, None));
+    route(&mut st, &compressed_worn_update(16, 99, Some("Title STRING RW SV Boss")));
+    worn(&st, &[hat, tail], 3);
+    // A later update that names nothing takes nothing away, in either form.
+    route(&mut st, &full(10, None, None));
+    route(&mut st, &compressed_worn_update(11, 99, None));
+    worn(&st, &[hat, tail], 3);
+    // An update that gives a prim no place still says what it came from.
+    route(&mut st, &full(14, Some(&line(belt)), Some("")));
+    worn(&st, &[hat, tail, belt], 2);
+    // Taken off, it is worn no more.
+    route(&mut st, &json!({ "name": "KillObject", "blocks": { "ObjectData": [{ "ID": 10 }] } }));
+    worn(&st, &[tail, belt], 2);
+}
+
 #[test]
 fn terse_self_update_moves_us_while_standing() {
     let mut st = SessionState { agent_id: SELF_AGENT.into(), ..Default::default() };

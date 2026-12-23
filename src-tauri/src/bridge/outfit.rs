@@ -6,9 +6,12 @@
 //! rez whatever is missing.
 //! Minibee has no inventory model, so this module does the minimal version of
 //! that: read the COF's object links over the inventory caps and ask the sim
-//! to attach each linked object. Re-attaching something already worn is safe -
-//! an inventory item can only be attached once, so the sim treats it as a
-//! no-op/replace - which means we don't need a perfect diff, only the list.
+//! to attach each linked object that is not worn. What is worn is told by
+//! the inventory item its update names, so an object a script put on for a
+//! while stands in for none of the outfit. Where the sim names no items, the
+//! count of what is worn is all there is to go by; asking again for
+//! something already worn is safe - an inventory item can only be attached
+//! once, so the sim treats it as a no-op/replace.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,6 +20,7 @@ use serde_json::{json, Value};
 
 use crate::bridge::circuit::Session;
 use crate::bridge::inventory::{fetch_folder, fetch_items, item_i64, item_str, link_target, AT_OBJECT};
+use crate::bridge::objects::{id_bytes, Worn};
 use crate::bridge::state::AppState;
 use crate::bridge::util::vstr;
 
@@ -57,6 +61,21 @@ pub fn build_attach_message(agent: &str, sess: &str, compound_id: &str, item: &V
     })
 }
 
+/// The outfit's objects that are not worn: those whose inventory item no
+/// attachment names. An attachment that names no item may be any of them, so
+/// with as many of those as there are objects left over, nothing is missing.
+pub(crate) fn missing_objects<'a>(objects: &[&'a Value], worn: &Worn) -> Vec<&'a Value> {
+    let missing: Vec<&Value> = objects
+        .iter()
+        .copied()
+        .filter(|it| !worn.items.contains(&id_bytes(&item_str(it, "item_id"))))
+        .collect();
+    if missing.len() <= worn.unknown {
+        return Vec::new();
+    }
+    missing
+}
+
 /// Re-rez Current Outfit attachments the sim didn't restore. Called a little
 /// while after every region arrival (login and teleport); does nothing when
 /// everything is already worn.
@@ -83,16 +102,19 @@ pub async fn restore(state: &Arc<AppState>, session: &Arc<Session>) {
         .iter()
         .filter(|it| item_i64(it, "type") == AT_OBJECT)
         .collect();
-    let worn = session.own_attachment_count();
+    let worn = session.own_worn();
+    let missing = missing_objects(&objects, &worn);
     crate::dlog!(
-        "outfit: COF has {} object link(s), sim shows {} attachment(s) on us",
+        "outfit: COF has {} object link(s), {} not worn; sim shows {} item(s) on us and {} attachment(s) of no named item",
         objects.len(),
-        worn
+        missing.len(),
+        worn.items.len(),
+        worn.unknown
     );
-    if objects.is_empty() || worn >= objects.len() {
-        return; // everything (or more) already attached
+    if missing.is_empty() {
+        return; // everything already attached
     }
-    for it in objects {
+    for it in missing {
         let compound = crate::bridge::circuit::gen_id();
         let body = build_attach_message(&agent, &sess_uuid, &compound, it);
         session.send_encoded("RezMultipleAttachmentsFromInv", &body, true).await;

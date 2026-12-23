@@ -633,30 +633,281 @@ fn recycled_local_id_starts_clean_and_orphans_the_old_children() {
     assert_eq!(t2.rows.get(&20).unwrap().name.as_deref(), Some("Kept"));
 }
 
-#[test]
-fn attachments_of_avatar_counts_only_that_avatars_roots() {
+const WEARER: &str = "aa000000-0000-0000-0000-000000000001";
+const BYSTANDER: &str = "bb000000-0000-0000-0000-000000000002";
+const ITEM_HAT: [u8; 16] = [0xA1; 16];
+const ITEM_TAIL: [u8; 16] = [0xA2; 16];
+const ITEM_THEIRS: [u8; 16] = [0xA3; 16];
+
+fn worn(items: &[[u8; 16]], unknown: usize) -> Worn {
+    Worn { items: items.iter().copied().collect(), unknown }
+}
+
+/// Two avatars and what hangs off them: on the wearer a hat, a tail with a
+/// child prim, and a third thing; on the bystander one thing; and a prim
+/// that stands by itself.
+fn dressed_table() -> ObjectTable {
     let mut t = ObjectTable::default();
-    let me = "aa000000-0000-0000-0000-000000000001";
-    let other = "bb000000-0000-0000-0000-000000000002";
-    // Two avatars...
-    t.upsert(ObjectRow { local_id: 1, full_id: id_bytes(me), pcode: PCODE_AVATAR, parent_id: 0, ..Default::default() });
-    t.upsert(ObjectRow { local_id: 2, full_id: id_bytes(other), pcode: PCODE_AVATAR, parent_id: 0, ..Default::default() });
-    // ...two attachments on us (one with a child link), one on them, and a
-    // free-standing prim.
-    t.upsert(ObjectRow { local_id: 10, parent_id: 1, attachment_state: 6, ..Default::default() });
-    t.upsert(ObjectRow { local_id: 11, parent_id: 1, attachment_state: 8, ..Default::default() });
-    t.upsert(ObjectRow { local_id: 12, parent_id: 11, attachment_state: 8, ..Default::default() });
-    t.upsert(ObjectRow { local_id: 20, parent_id: 2, attachment_state: 6, ..Default::default() });
-    t.upsert(ObjectRow { local_id: 30, parent_id: 0, ..Default::default() });
-    assert_eq!(t.attachments_of_avatar(me), 2, "only roots hanging off our own avatar");
-    assert_eq!(t.attachments_of_avatar(other), 1);
+    t.upsert(ObjectRow { local_id: 1, full_id: id_bytes(WEARER), pcode: PCODE_AVATAR, ..Default::default() });
+    t.upsert(ObjectRow { local_id: 2, full_id: id_bytes(BYSTANDER), pcode: PCODE_AVATAR, ..Default::default() });
+    for (local_id, parent_id) in [(10u32, 1u32), (11, 1), (12, 11), (13, 1), (20, 2), (30, 0)] {
+        let full_id = [local_id as u8; 16];
+        t.upsert(ObjectRow { local_id, full_id, parent_id, attachment_state: 6, ..Default::default() });
+    }
+    t
 }
 
 #[test]
-fn attachments_of_avatar_without_avatar_row_is_zero() {
-    let t = ObjectTable::default();
-    assert_eq!(t.attachments_of_avatar("aa000000-0000-0000-0000-000000000001"), 0);
-    assert_eq!(t.attachments_of_avatar(""), 0);
+fn what_an_avatar_wears_is_told_by_the_items_its_attachments_name() {
+    let mut t = dressed_table();
+    t.note_worn_item(10, Some(ITEM_HAT));
+    t.note_worn_item(11, Some(ITEM_TAIL));
+    t.note_worn_item(20, Some(ITEM_THEIRS));
+    // A prim of the tail and a prim that stands by itself hang off nobody,
+    // whatever they name.
+    t.note_worn_item(12, Some([0xB1; 16]));
+    t.note_worn_item(30, Some([0xB2; 16]));
+    // The third thing on the wearer names nothing: it is worn, as what is not known.
+    assert_eq!(t.worn_by(WEARER), worn(&[ITEM_HAT, ITEM_TAIL], 1));
+    assert_eq!(t.worn_by(BYSTANDER), worn(&[ITEM_THEIRS], 0));
+    // One update names it: nothing is left unknown.
+    t.note_worn_item(13, Some([0xA4; 16]));
+    assert_eq!(t.worn_by(WEARER), worn(&[ITEM_HAT, ITEM_TAIL, [0xA4; 16]], 0));
+    // Nobody we hold a row for wears nothing we can tell.
+    assert_eq!(t.worn_by("cc000000-0000-0000-0000-000000000003"), Worn::default());
+    assert_eq!(t.worn_by(""), Worn::default());
+    assert_eq!(ObjectTable::default().worn_by(WEARER), Worn::default());
+}
+
+// An object a script puts on for a while comes from no inventory item, and
+// the sim names the object itself where the item would stand. It is not a
+// piece of anything kept in the inventory, and not an unknown one either.
+#[test]
+fn a_thing_put_on_for_a_while_is_no_item_and_no_unknown() {
+    let mut t = dressed_table();
+    t.note_worn_item(10, Some(ITEM_HAT));
+    t.note_worn_item(11, Some([11; 16]));
+    t.note_worn_item(13, Some([13; 16]));
+    assert_eq!(t.worn_by(WEARER), worn(&[ITEM_HAT], 0));
+}
+
+#[test]
+fn an_avatar_that_sits_wears_what_it_wore() {
+    let mut t = dressed_table();
+    t.note_worn_item(10, Some(ITEM_HAT));
+    t.upsert(ObjectRow { local_id: 1, full_id: id_bytes(WEARER), pcode: PCODE_AVATAR, parent_id: 30, ..Default::default() });
+    assert_eq!(t.worn_by(WEARER), worn(&[ITEM_HAT], 2));
+}
+
+// The item is the object's for as long as its row is: a later update that
+// names none leaves it, one that names another replaces it, and it goes
+// with the row - killed, cleared, or its local id handed to something else.
+#[test]
+fn a_worn_item_lasts_as_long_as_its_row() {
+    let mut t = dressed_table();
+    t.note_worn_item(10, Some(ITEM_HAT));
+    t.note_worn_item(10, None);
+    assert_eq!(t.worn_by(WEARER), worn(&[ITEM_HAT], 2), "an update that names nothing takes nothing away");
+    t.note_worn_item(10, Some(ITEM_TAIL));
+    assert_eq!(t.worn_by(WEARER), worn(&[ITEM_TAIL], 2), "a new item takes the old one's place");
+
+    // Killed, and the local id given to something else the wearer puts on.
+    let hat = |t: &mut ObjectTable, full_id: [u8; 16]| {
+        t.upsert(ObjectRow { local_id: 10, full_id, parent_id: 1, attachment_state: 6, ..Default::default() });
+    };
+    t.remove_all(&[10]);
+    hat(&mut t, [10; 16]);
+    assert_eq!(t.worn_by(WEARER), worn(&[], 3), "a killed row takes its item with it");
+
+    // The id recycled without a kill between: the newcomer wears no one's item.
+    t.note_worn_item(10, Some(ITEM_HAT));
+    hat(&mut t, [0xEE; 16]);
+    assert_eq!(t.worn_by(WEARER), worn(&[], 3), "a newcomer under an old local id names nothing yet");
+
+    // A linkset killed by its root: the prims under it are forgotten with it.
+    t.note_worn_item(12, Some(ITEM_HAT));
+    t.remove_all(&[11]);
+    t.upsert(ObjectRow { local_id: 12, full_id: [12; 16], parent_id: 1, attachment_state: 6, ..Default::default() });
+    assert_eq!(t.worn_by(WEARER), worn(&[], 3), "a prim killed with its root is forgotten too");
+
+    // A root handed to a newcomer: what hung under the old one is forgotten.
+    let mut t = dressed_table();
+    t.note_worn_item(12, Some(ITEM_HAT));
+    t.upsert(ObjectRow { local_id: 11, full_id: [0xEF; 16], parent_id: 1, attachment_state: 6, ..Default::default() });
+    t.upsert(ObjectRow { local_id: 12, full_id: [12; 16], parent_id: 1, attachment_state: 6, ..Default::default() });
+    assert_eq!(t.worn_by(WEARER), worn(&[], 4), "what hung under a recycled root is forgotten with it");
+
+    // Everything forgotten, on the way out of a region or for good.
+    for forget in [ObjectTable::clear as fn(&mut ObjectTable), |t: &mut ObjectTable| t.clear_for_teleport((1, 1))] {
+        let mut t = dressed_table();
+        t.note_worn_item(10, Some(ITEM_HAT));
+        forget(&mut t);
+        t.upsert(ObjectRow { local_id: 1, full_id: id_bytes(WEARER), pcode: PCODE_AVATAR, ..Default::default() });
+        hat(&mut t, [10; 16]);
+        assert_eq!(t.worn_by(WEARER), worn(&[], 1), "a table emptied keeps no item");
+    }
+}
+
+// The item is noted beside the rows. One named for a local id the table
+// holds no row for - a table that is full takes none - is not kept for
+// whatever comes to that id later.
+#[test]
+fn an_item_named_for_no_row_is_not_kept() {
+    let mut t = dressed_table();
+    t.note_worn_item(40, Some(ITEM_HAT));
+    t.upsert(ObjectRow { local_id: 40, full_id: [40; 16], parent_id: 1, attachment_state: 6, ..Default::default() });
+    assert_eq!(t.worn_by(WEARER), worn(&[], 4));
+}
+
+const ITEM_TEXT: &str = "5b2e9a3c-1d4f-4e6a-8b7c-0123456789ab";
+
+#[test]
+fn the_item_a_worn_object_came_from_is_read_from_its_name_value_lines() {
+    let item = Some(id_bytes(ITEM_TEXT));
+    assert_eq!(attach_item_of(&format!("AttachItemID STRING RW SV {ITEM_TEXT}")), item);
+    // Among other lines, with the line ends and blanks a sim may write, and
+    // without the words a line may leave out.
+    assert_eq!(attach_item_of(&format!("Title STRING RW SV Boss\r\nAttachItemID\tSTRING  RW SV  {ITEM_TEXT}\r\n")), item);
+    assert_eq!(attach_item_of(&format!("AttachItemID STRING {ITEM_TEXT}\nFirstName STRING RW SV Ann")), item);
+    assert_eq!(attach_item_of(&format!("AttachItemID STRING RW SV {}", ITEM_TEXT.to_uppercase())), item);
+    // The last line under the name decides.
+    let other = "0c0c0c0c-0c0c-0c0c-0c0c-0c0c0c0c0c0c";
+    assert_eq!(attach_item_of(&format!("AttachItemID STRING RW SV {other}\nAttachItemID STRING RW SV {ITEM_TEXT}")), item);
+    assert_eq!(
+        attach_item_of(&format!("AttachItemID STRING RW SV {ITEM_TEXT}\nAttachItemID STRING RW SV {}", id_string(&[0; 16]))),
+        None
+    );
+    // No such line, no id on it, an id that is none or no id at all: no item.
+    for lines in [
+        String::new(),
+        "Title STRING RW SV Boss".to_string(),
+        "AttachItemID".to_string(),
+        "AttachItemID STRING RW SV".to_string(),
+        "AttachItemID STRING RW SV 00000000-0000-0000-0000-000000000000".to_string(),
+        "AttachItemID STRING RW SV 5b2e9a3c".to_string(),
+        // Another name that only starts alike, and a line that only speaks of the name.
+        format!("AttachItemIDs STRING RW SV {ITEM_TEXT}"),
+        format!("Title STRING RW SV AttachItemID {ITEM_TEXT}"),
+        format!("Title STRING RW SV x AttachItemID STRING RW SV {ITEM_TEXT}"),
+    ] {
+        assert_eq!(attach_item_of(&lines), None, "{lines:?}");
+    }
+}
+
+// The two steps the walk through a compressed blob is made of: a block that
+// leads with its own length has to lie inside the blob, and a text ends at
+// its NUL and nowhere else.
+#[test]
+fn a_block_under_its_own_length_and_a_text_are_stepped_over_whole() {
+    assert_eq!(past_sized(&[3, 0, 0, 0, 1, 2, 3], 0), Some(7), "a block may end where the blob does");
+    assert_eq!(past_sized(&[9, 9, 2, 0, 0, 0, 1, 2, 3], 2), Some(8));
+    assert_eq!(past_sized(&[0, 0, 0, 0], 0), Some(4), "a block of nothing is its length alone");
+    assert_eq!(past_sized(&[4, 0, 0, 0, 1, 2, 3], 0), None, "one byte more than there is");
+    assert_eq!(past_sized(&[0xFF, 0xFF, 0xFF, 0xFF, 1, 2, 3], 0), None);
+    assert_eq!(past_sized(&[3, 0, 0], 0), None, "no room for the length");
+    assert_eq!(past_sized(&[3, 0, 0, 0, 1, 2, 3], 9), None);
+
+    assert_eq!(past_text(b"ab\0cd", 0), Some(3));
+    assert_eq!(past_text(b"ab\0cd\0", 3), Some(6));
+    assert_eq!(past_text(b"\0", 0), Some(1), "a text of nothing is its NUL alone");
+    assert_eq!(past_text(b"ab\0cd", 3), None, "a text that never ends");
+    assert_eq!(past_text(b"ab\0", 3), None);
+    assert_eq!(past_text(b"ab\0", 9), None);
+}
+
+/// A compressed blob with everything `special` says it carries behind the
+/// owner, laid out as the sim does, the name-value lines among it.
+fn compressed_blob_with_lines(special: u32, lines: &[u8]) -> Vec<u8> {
+    let sized = |data: &[u8]| {
+        let mut out = (data.len() as i32).to_le_bytes().to_vec();
+        out.extend_from_slice(data);
+        out
+    };
+    let mut b = compressed_blob(1, [0.0; 3], 1, special, 77); // angular velocity and parent among it
+    if special & 0x2 != 0 {
+        b.push(9); // which tree
+    } else if special & 0x1 != 0 {
+        b.extend_from_slice(&7u32.to_le_bytes());
+        b.extend_from_slice(&sized(&[0xEE; 7]));
+    }
+    if special & 0x4 != 0 {
+        b.extend_from_slice(b"Hover\ntext\0");
+        b.extend_from_slice(&[1, 2, 3, 4]); // its colour
+    }
+    if special & 0x200 != 0 {
+        b.extend_from_slice(b"http://example.org/stream\0");
+    }
+    if special & 0x8 != 0 {
+        b.extend_from_slice(&[0xAB; 86]); // particle system, in its fixed form
+    }
+    b.push(2); // extra parameters: each a kind, then a block under its size
+    for (kind, len) in [(0x10u16, 16usize), (0x30, 3)] {
+        b.extend_from_slice(&kind.to_le_bytes());
+        b.extend_from_slice(&sized(&vec![0xCD; len]));
+    }
+    if special & 0x10 != 0 {
+        b.extend_from_slice(&[0x77; 25]); // sound
+    }
+    if special & 0x100 != 0 {
+        b.extend_from_slice(lines);
+        b.push(0);
+    }
+    b.extend_from_slice(&[0x55; 23]); // the shape and the faces follow
+    b
+}
+
+#[test]
+fn the_name_value_lines_are_found_behind_whatever_a_compressed_blob_carries() {
+    let lines = format!("AttachItemID STRING RW SV {ITEM_TEXT}");
+    // Every mix of the parts that may stand before the lines.
+    let parts = [0x80u32, 0x20, 0x2, 0x1, 0x4, 0x200, 0x8, 0x10, 0x400];
+    for mix in 0u32..(1 << parts.len()) {
+        let special = parts.iter().enumerate().filter(|(i, _)| mix & (1 << i) != 0).fold(0, |all, (_, bit)| all | bit);
+        let with = compressed_blob_with_lines(special | 0x100, lines.as_bytes());
+        assert_eq!(compressed_name_values(&with).as_deref(), Some(lines.as_str()), "special {special:#x}");
+        assert_eq!(compressed_name_values(&with).and_then(|l| attach_item_of(&l)), Some(id_bytes(ITEM_TEXT)));
+        // A blob that says it has none has none, whatever lies where they
+        // would be: the same bytes, with only the word for it taken back.
+        let mut without = with.clone();
+        without[64..68].copy_from_slice(&special.to_le_bytes());
+        assert_eq!(compressed_name_values(&without), None, "special {special:#x}");
+    }
+    // Lines of nothing are still lines.
+    assert_eq!(compressed_name_values(&compressed_blob_with_lines(0x100, b"")).as_deref(), Some(""));
+    // A letter that is no text does not hide the line beside it.
+    let mut odd = b"Title STRING RW SV \xff\n".to_vec();
+    odd.extend_from_slice(lines.as_bytes());
+    let blob = compressed_blob_with_lines(0x100 | 0x4, &odd);
+    assert_eq!(compressed_name_values(&blob).and_then(|l| attach_item_of(&l)), Some(id_bytes(ITEM_TEXT)));
+}
+
+#[test]
+fn a_compressed_blob_that_does_not_add_up_gives_no_lines() {
+    let lines = format!("AttachItemID STRING RW SV {ITEM_TEXT}");
+    let special = 0x100 | 0x80 | 0x20 | 0x1 | 0x4 | 0x200 | 0x8 | 0x10;
+    let blob = compressed_blob_with_lines(special, lines.as_bytes());
+    assert!(compressed_name_values(&blob).is_some());
+    // Cut short anywhere before the end of the lines: none, and no panic.
+    let end = blob.len() - 23;
+    for cut in 0..end {
+        assert_eq!(compressed_name_values(&blob[..cut]), None, "cut at {cut} of {end}");
+    }
+    assert!(compressed_name_values(&blob[..end]).is_some());
+    // A block that claims more than the blob holds, or less than nothing.
+    let scratch = 84 + 12 + 4 + 4; // owner's end, angular velocity, parent, the first size
+    for claim in [-1i32, i32::MAX, (blob.len() as i32)] {
+        let mut bad = blob.clone();
+        bad[scratch..scratch + 4].copy_from_slice(&claim.to_le_bytes());
+        assert_eq!(compressed_name_values(&bad), None, "claim {claim}");
+    }
+    // More parameters than there are.
+    let plain = compressed_blob_with_lines(0x100, lines.as_bytes());
+    let mut bad = plain.clone();
+    bad[84] = 200;
+    assert_eq!(compressed_name_values(&bad), None);
+    // Lines that never end.
+    let open = &plain[..plain.len() - 24];
+    assert_eq!(compressed_name_values(open), None);
 }
 
 #[test]
