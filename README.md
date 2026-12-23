@@ -315,7 +315,7 @@ CI also publishes builds on [GitHub Releases](https://github.com/PanteraPolnocy/
 
 Installed copies bundle `LICENSE`, `README.md`, `HELP.md`, and `PRIVACY.md` next to the app.
 
-Tests: `npm test` and `npm run test:rust`; types: `npm run typecheck`; language files: `npm run lang:check` (also part of `npm test`).
+Tests: `npm test` (the frontend's, in `test/`) and `npm run test:rust` (the core's, in `src-tauri/src/tests/`, one file per module); types: `npm run typecheck`; language files: `npm run lang:check` (also part of `npm test`).
 
 Want to contribute? See **[CONTRIBUTING.md](CONTRIBUTING.md)**.
 

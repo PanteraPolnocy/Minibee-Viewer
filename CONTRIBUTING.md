@@ -91,6 +91,28 @@ the locale tables) in `src/js/i18n.ts` and to the `language` choices in
 `src/js/settings.ts`. Android's notification texts are the usual string
 resources under `src-tauri/gen/android/app/src/main/res/values-<code>/`.
 
+## Tests
+
+| What | Where | Command |
+|------|-------|---------|
+| Frontend | `test/*.test.mjs` | `npm test` |
+| Core | `src-tauri/src/tests/`, one file per module, laid out like the modules | `npm run test:rust` |
+
+A core module keeps no tests in its own file. It ends with three lines that
+name its test file - for `src-tauri/src/bridge/session.rs`:
+
+```rust
+#[cfg(test)]
+#[path = "../tests/bridge/session.rs"]
+mod tests;
+```
+
+The file under `tests/` is still that module's own child, so it reaches the
+module's private items through `use super::*;` and its tests keep the names
+`bridge::session::tests::...`. A new module's tests go the same way: those
+three lines at the end of the module, and a file of the module's name in the
+matching folder under `src-tauri/src/tests/`.
+
 ## Pull requests
 
 1. Fork, branch, make your change.
