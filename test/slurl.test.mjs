@@ -65,6 +65,17 @@ test('buildMapsUrl: an https link that parses back to the same place', () => {
   assert.equal(BeeSlurl.buildMapsUrl('Natoma'), 'https://maps.secondlife.com/secondlife/Natoma/128/128/25');
 });
 
+// An arrival says only where on the grid it came to. The link made of it used
+// to end in "NaN/NaN/NaN".
+test('buildMapsUrl: a place that leaves a coordinate out gets the middle of the region for it', () => {
+  const natoma = 'https://maps.secondlife.com/secondlife/Natoma/';
+  assert.equal(BeeSlurl.buildMapsUrl('Natoma', { gridX: 1000, gridY: 1000 }), natoma + '128/128/25');
+  assert.equal(BeeSlurl.buildMapsUrl('Natoma', { x: 10, y: null, z: 'high' }), natoma + '10/128/25');
+  // The south-west corner at sea level is a place like any other.
+  assert.equal(BeeSlurl.buildMapsUrl('Natoma', { x: 0, y: 0, z: 0 }), natoma + '0/0/0');
+  assert.equal(BeeSlurl.buildMapsUrl('Natoma', { x: '12', y: 34.5, z: 56 }), natoma + '12/35/56');
+});
+
 test('parse: bare region name', () => {
   const p = BeeSlurl.parse('Da Boom');
   assert.equal(p.type, 'region');

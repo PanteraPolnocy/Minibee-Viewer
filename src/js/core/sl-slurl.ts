@@ -295,9 +295,16 @@ const BeeSlurl = (function () {
 
   function buildMapsUrl(regionName, position) {
     const name = String(regionName || 'Region').trim().replace(/\s+/g, '%20');
-    const pos = position || { x: 128, y: 128, z: 25 };
+    // A place may say only where on the grid it lies (an arrival does): the
+    // middle of the region stands for what it leaves out, as it does where
+    // the place is put in words.
+    const pos = position || {};
+    const at = function (value, middle) {
+      const n = value == null ? NaN : Number(value);
+      return Math.round(Number.isFinite(n) ? n : middle);
+    };
     return 'https://maps.secondlife.com/secondlife/' + name + '/' +
-      Math.round(pos.x) + '/' + Math.round(pos.y) + '/' + Math.round(pos.z);
+      at(pos.x, 128) + '/' + at(pos.y, 128) + '/' + at(pos.z, 25);
   }
 
   function tileUrl(mapServer, level, gridX, gridY, bridgeBase?) {
