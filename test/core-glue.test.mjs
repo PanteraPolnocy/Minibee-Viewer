@@ -447,3 +447,44 @@ test('the object list looks again by itself sooner than a question may be asked 
     'st.objects.take_needing_props(from, range, limit, mono_ms(), timeout_ms)'
   ]);
 });
+
+test('what a blocked resident hands over is filed in Trash by the step an offer declined by hand takes', () => {
+  // A resident's offer is in the inventory before anyone is asked. The
+  // engine can only name the copy; the session it runs in makes the move.
+  const gate = between(
+    read('bridge/session.rs'),
+    'let is_reply_dialog = matches!(dialog, 5 | 6 | 23 | 24 | 39 | 40);',
+    '// A message kept while the account was offline'
+  );
+  inOrder(gate, [
+    'if dialog == 4 {',
+    'actions.push(Action::DiscardOffer { object_id });',
+    'return actions;'
+  ], 'an offer from a blocked sender');
+  assert.ok(!gate.includes('Action::send('), 'and nobody is answered');
+  const run = between(read('bridge/circuit.rs'), 'Action::DiscardOffer { object_id } => {', '\n            }\n');
+  placed(run, ['crate::bridge::inventory::discard_offer(&state, &me, &object_id).await;']);
+
+  // A decline by hand files its copy the same way, once its answer is out.
+  const respond = between(read('commands.rs'), 'pub async fn sl_inventory_offer_respond(', '\n}\n');
+  inOrder(respond, [
+    '"ImprovedInstantMessage"',
+    'if decline_leaves_a_copy(group_notice, task, accept) {',
+    'crate::bridge::inventory::discard_offer(&state, &session, &item).await;'
+  ], 'a decline');
+
+  // The move looks at both ids before it builds an address out of one, and
+  // filing needs a Trash folder to file into.
+  const inventory = read('bridge/inventory.rs');
+  inOrder(between(inventory, 'pub async fn move_object(', '\n}\n'), [
+    'if !is_object_id(object_id) || !is_object_id(folder_id) {',
+    'session.cap("InventoryAPIv3")',
+    'let url = format!("{base}/{kind}/{object_id}");'
+  ], 'a move');
+  inOrder(between(inventory, 'pub async fn discard_offer(', '\n}\n'), [
+    'let trash = state.inv_trash.lock().unwrap().clone();',
+    'if !is_object_id(object_id) || !is_object_id(&trash) {',
+    'return;',
+    'move_object(state, session, object_id, &trash).await'
+  ], 'filing in Trash');
+});

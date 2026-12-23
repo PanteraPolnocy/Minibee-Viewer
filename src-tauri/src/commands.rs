@@ -930,54 +930,6 @@ fn decline_leaves_a_copy(group_notice: bool, task: bool, accept: bool) -> bool {
     !accept && !task && !group_notice
 }
 
-/// Move an inventory object into `folder_id` over the AIS cap: a PATCH of
-/// `parent_id`, the same call `sl_script_rename` makes for `name`. The offer
-/// prompt does not say whether the thing offered is an item or a folder, so
-/// an item PATCH that 404s is retried as a category.
-async fn inventory_move(
-    state: &AppState,
-    session: &circuit::Session,
-    object_id: &str,
-    folder_id: &str,
-) -> Result<(), String> {
-    let cap = session.cap("InventoryAPIv3").ok_or_else(|| {
-        ui_err("err.inventoryUpdateCapUnavailable", json!({}))
-    })?;
-    let body = format!(
-        "<?xml version=\"1.0\"?><llsd><map><key>parent_id</key><uuid>{folder_id}</uuid></map></llsd>"
-    );
-    let agent_session = session.agent_ids().map(|(_, s)| s).unwrap_or_default();
-    let headers: Vec<(String, String)> = if agent_session.is_empty() {
-        Vec::new()
-    } else {
-        vec![("X-SecondLife-Session-ID".to_string(), agent_session)]
-    };
-    let base = cap.trim_end_matches('/');
-    for kind in ["item", "category"] {
-        let url = format!("{base}/{kind}/{object_id}");
-        let (pin, _) = proxy::simhost_pin(&url, "").await;
-        let ex = proxy::exchange(
-            &state.ua,
-            "PATCH",
-            &url,
-            &body,
-            "application/llsd+xml",
-            &headers,
-            pin,
-            Duration::from_secs(30),
-            true,
-        )
-        .await?;
-        if (200..300).contains(&ex.status) {
-            return Ok(());
-        }
-        if ex.status != 404 {
-            return Err(ui_err("err.inventoryMoveFailed", json!({ "status": ex.status })));
-        }
-    }
-    Err(ui_err("err.inventoryMoveNotFound", json!({})))
-}
-
 /// Answer an inventory offer (from a resident, an object's script, or a group
 /// notice's attachment). The reply is an ImprovedInstantMessage back to the
 /// offerer - for group notices, to the group id. Accepting an object's or a
@@ -1030,19 +982,11 @@ pub async fn sl_inventory_offer_respond(
     // command's own path - the decline has gone out, and a failed move must
     // not turn into a failed decline. Unknown Trash folder or item: skip.
     if decline_leaves_a_copy(group_notice, task, accept) {
-        let trash = state.inv_trash.lock().unwrap().clone();
-        let item = item_id.as_deref().and_then(|raw| require_uuid(raw, "item").ok());
-        if let (Some(item), Ok(trash)) = (item, require_uuid(&trash, "trash folder")) {
+        if let Some(item) = item_id.as_deref().and_then(|raw| require_uuid(raw, "item").ok()) {
             let state = state.inner().clone();
             let session = s.clone();
             tokio::spawn(async move {
-                match inventory_move(&state, &session, &item, &trash).await {
-                    Ok(()) => crate::dlog!("inventory: declined offer {item} moved to Trash"),
-                    Err(e) => crate::dlog!(
-                        "inventory: could not move declined offer {item} to Trash: {}",
-                        crate::uitext::plain(&e)
-                    ),
-                }
+                crate::bridge::inventory::discard_offer(&state, &session, &item).await;
             });
         }
     }

@@ -82,3 +82,14 @@ fn uuid_shape_check() {
     assert!(is_zero_uuid("00000000-0000-0000-0000-000000000000"));
     assert!(!is_zero_uuid("aa000000-0000-0000-0000-000000000001"));
 }
+
+#[test]
+fn only_a_whole_id_that_is_not_the_null_one_names_an_object_in_a_request() {
+    assert!(is_object_id("aa000000-0000-0000-0000-000000000001"));
+    assert!(!is_object_id("00000000-0000-0000-0000-000000000000"));
+    assert!(!is_object_id(""));
+    assert!(!is_object_id("item"));
+    // Nothing that could bend the address it is put into.
+    assert!(!is_object_id("aa000000-0000-0000-0000-000000000001/../x"));
+    assert!(!is_object_id("../000000-0000-0000-0000-000000000001"));
+}

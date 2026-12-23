@@ -70,6 +70,10 @@ pub enum Action {
     /// while the account was offline are asked for without it. See
     /// `SessionState::offline_messages_request`.
     OfflineMessagesDeadline { delay_ms: u64 },
+    /// A blocked resident's offer has left this object in the inventory, and
+    /// nobody is asked about it: file it in Trash. See
+    /// `inventory::discard_offer`.
+    DiscardOffer { object_id: String },
 }
 
 impl Action {
@@ -1950,6 +1954,16 @@ fn offer_item_name(text: &str) -> String {
     let t = t.find("( http").or_else(|| t.find("(http")).map_or(t, |i| &t[..i]);
     let t = t.find("\nhttp").map_or(t, |i| &t[..i]);
     t.trim().trim_matches('\'').trim().to_string()
+}
+
+/// The inventory object a resident's offer names. Its bucket is the asset
+/// type in one byte and then the object's id - the copy the grid has already
+/// made, an item or a folder - and not a byte more: a bucket of any other
+/// length names nothing.
+fn offered_object_id(bucket: &[u8]) -> Option<String> {
+    let (_asset_type, id) = bucket.split_first()?;
+    let id: [u8; 16] = id.try_into().ok()?;
+    Some(crate::bridge::objects::id_string(&id))
 }
 
 /// Parse a teleport-lure BinaryBucket of the form `gx|gy|x|y|z|lx|ly|lz[|access]`.
@@ -5388,6 +5402,16 @@ fn route_im(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             || state.is_muted_name(&from_name)
             || (dialog == 3 && state.is_muted_account(&from_name)))
     {
+        // A resident's offer (4) is in the inventory before its message is
+        // here, so from a blocked sender it goes to Trash unseen. Nothing is
+        // answered: an object's offer and a friendship offer leave nothing
+        // behind, and stay without a reply like every other message.
+        if dialog == 4 {
+            let offered = offered_object_id(&inst_bytes(&msg, "BinaryBucket"));
+            if let Some(object_id) = offered.filter(|id| !is_zero_uuid(id)) {
+                actions.push(Action::DiscardOffer { object_id });
+            }
+        }
         return actions;
     }
 
@@ -5613,13 +5637,10 @@ fn route_im(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             // A resident offer's bucket is binary: asset type (1 byte) then the
             // item's UUID - the item is already in our inventory, and a decline
             // is supposed to move it to Trash. Task offers only carry the type.
-            let raw_bucket = inst_bytes(&msg, "BinaryBucket");
-            let item_id = if !from_task && raw_bucket.len() >= 17 {
-                let mut b = [0u8; 16];
-                b.copy_from_slice(&raw_bucket[1..17]);
-                crate::bridge::objects::id_string(&b)
-            } else {
+            let item_id = if from_task {
                 String::new()
+            } else {
+                offered_object_id(&inst_bytes(&msg, "BinaryBucket")).unwrap_or_default()
             };
             let args = json!({ "name": &display, "item": &item });
             let line = match (from_task, item.is_empty()) {

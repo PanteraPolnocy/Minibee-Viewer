@@ -1,15 +1,17 @@
-//! Inventory reads over the region caps. There is no local inventory model;
+//! Inventory reads over the region caps, and the one move the core makes by
+//! itself: a refused offer into Trash. There is no local inventory model;
 //! each caller fetches the folder or items it needs and keeps nothing.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::bridge::circuit::Session;
 use crate::bridge::proxy;
 use crate::bridge::state::AppState;
 use crate::codec;
+use crate::uitext::ui_err;
 
 /// Inventory asset types the core reads.
 pub const AT_LANDMARK: i64 = 3;
@@ -258,6 +260,81 @@ pub fn link_target(item: &Value) -> Option<String> {
         None
     } else {
         Some(target)
+    }
+}
+
+/// An id that can name an inventory object in a request: well formed, and
+/// not the null one.
+pub fn is_object_id(id: &str) -> bool {
+    is_uuid(id) && !is_zero_uuid(id)
+}
+
+/// Move an inventory object into `folder_id` over the AIS cap: a PATCH of
+/// `parent_id`. An offer does not say whether the thing offered is an item
+/// or a folder, so an item PATCH that 404s is retried as a category.
+pub async fn move_object(
+    state: &AppState,
+    session: &Session,
+    object_id: &str,
+    folder_id: &str,
+) -> Result<(), String> {
+    // Both ids go into the request as they are written.
+    if !is_object_id(object_id) || !is_object_id(folder_id) {
+        return Err(ui_err("err.inventoryMoveNotFound", json!({})));
+    }
+    let cap = session.cap("InventoryAPIv3").ok_or_else(|| {
+        ui_err("err.inventoryUpdateCapUnavailable", json!({}))
+    })?;
+    let body = format!(
+        "<?xml version=\"1.0\"?><llsd><map><key>parent_id</key><uuid>{folder_id}</uuid></map></llsd>"
+    );
+    let agent_session = session.agent_ids().map(|(_, s)| s).unwrap_or_default();
+    let headers: Vec<(String, String)> = if agent_session.is_empty() {
+        Vec::new()
+    } else {
+        vec![("X-SecondLife-Session-ID".to_string(), agent_session)]
+    };
+    let base = cap.trim_end_matches('/');
+    for kind in ["item", "category"] {
+        let url = format!("{base}/{kind}/{object_id}");
+        let (pin, _) = proxy::simhost_pin(&url, "").await;
+        let ex = proxy::exchange(
+            &state.ua,
+            "PATCH",
+            &url,
+            &body,
+            "application/llsd+xml",
+            &headers,
+            pin,
+            Duration::from_secs(30),
+            true,
+        )
+        .await?;
+        if (200..300).contains(&ex.status) {
+            return Ok(());
+        }
+        if ex.status != 404 {
+            return Err(ui_err("err.inventoryMoveFailed", json!({ "status": ex.status })));
+        }
+    }
+    Err(ui_err("err.inventoryMoveNotFound", json!({})))
+}
+
+/// File in Trash what a refused offer left behind: a resident's offer is in
+/// the inventory before it is seen, and the grid never takes it back. Best
+/// effort - without a Trash folder or a usable id nothing is asked, and a
+/// move that fails is only logged.
+pub async fn discard_offer(state: &AppState, session: &Session, object_id: &str) {
+    let trash = state.inv_trash.lock().unwrap().clone();
+    if !is_object_id(object_id) || !is_object_id(&trash) {
+        return;
+    }
+    match move_object(state, session, object_id, &trash).await {
+        Ok(()) => crate::dlog!("inventory: refused offer {object_id} moved to Trash"),
+        Err(e) => crate::dlog!(
+            "inventory: could not move refused offer {object_id} to Trash: {}",
+            crate::uitext::plain(&e)
+        ),
     }
 }
 

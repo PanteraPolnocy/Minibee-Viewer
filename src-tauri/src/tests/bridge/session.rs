@@ -786,6 +786,74 @@ fn ims_and_offers_from_blocked_senders_are_dropped_but_replies_pass() {
     assert!(emit_of(&a, "teleport-accepted").is_some(), "their reply to our offer");
 }
 
+/// A resident's offer with the bucket the grid gives it: the asset type, then
+/// the id of the copy that is in the inventory already.
+fn item_offer_packet(from: &str, tx: &str, object: [u8; 16]) -> Value {
+    let mut bucket = vec![6u8];
+    bucket.extend_from_slice(&object);
+    let mut pkt = im_packet(4, from, ME, false, tx, "Blue Hat", "");
+    pkt["blocks"]["MessageBlock"][0]["BinaryBucket"] = json!(B64.encode(bucket));
+    pkt
+}
+
+#[test]
+fn what_a_blocked_resident_hands_over_goes_to_trash_and_nobody_is_answered() {
+    let tx = "33333333-3333-3333-3333-333333333333";
+    let copy = "aa000000-0000-0000-0000-000000000001";
+    let mut object = [0u8; 16];
+    object[0] = 0xaa;
+    object[15] = 1;
+    let offer = |object: [u8; 16]| item_offer_packet(OTHER, tx, object);
+    let filed = vec![Action::DiscardOffer { object_id: copy.to_string() }];
+
+    // Nobody blocked: the offer is a card to answer, and it names the copy.
+    let mut st = me_state();
+    let a = route(&mut st, &offer(object));
+    assert_eq!(emit_of(&a, "event").expect("the card")["prompt"]["itemId"], copy);
+    assert!(!a.iter().any(|x| matches!(x, Action::DiscardOffer { .. })), "nothing is filed unasked");
+
+    // Blocked: no card, no reply to anyone, and the copy is filed in Trash.
+    st.muted.insert(OTHER.into(), 0);
+    assert_eq!(route(&mut st, &offer(object)), filed);
+
+    // A sender whose name is blocked as a name is met the same way.
+    let mut st = me_state();
+    st.take_mute_list(&format!("0 {NO_ID} Ruth Resident|0\n"));
+    assert_eq!(route(&mut st, &offer(object)), filed);
+
+    // An offer that names no object leaves nothing to file, and neither does
+    // a bucket that is not the grid's: an id cut short, or a byte too many.
+    let mut st = me_state();
+    st.muted.insert(OTHER.into(), 0);
+    assert!(route(&mut st, &offer([0u8; 16])).is_empty(), "the null id");
+    let mut short = offer(object);
+    short["blocks"]["MessageBlock"][0]["BinaryBucket"] = json!(B64.encode([6u8, 0xaa, 0, 0]));
+    assert!(route(&mut st, &short).is_empty(), "a bucket cut short");
+    let mut bucket = vec![6u8];
+    bucket.extend_from_slice(&object);
+    bucket.push(0);
+    let mut long = offer(object);
+    long["blocks"]["MessageBlock"][0]["BinaryBucket"] = json!(B64.encode(&bucket));
+    assert!(route(&mut st, &long).is_empty(), "a bucket a byte too long");
+    // Nor does such a bucket name a copy on the card of somebody not blocked.
+    let a = route(&mut me_state(), &long);
+    assert_eq!(emit_of(&a, "event").expect("the card")["prompt"]["itemId"], "");
+
+    // What a blocked owner's object offers was never handed over, and a
+    // friendship offer leaves nothing behind: both stay without an answer.
+    let mut from_object = offer(object);
+    from_object["blocks"]["MessageBlock"][0]["Dialog"] = json!(9);
+    assert!(route(&mut st, &from_object).is_empty(), "an object's offer");
+    assert!(route(&mut st, &im_packet(38, OTHER, ME, false, tx, "", "")).is_empty(), "a friendship offer");
+
+    // An entry that spares text spares offers: the card comes as ever.
+    let mut st = me_state();
+    st.muted.insert(OTHER.into(), MUTE_FLAG_TEXT_EXEMPT);
+    let a = route(&mut st, &offer(object));
+    assert!(emit_of(&a, "event").is_some());
+    assert!(!a.iter().any(|x| matches!(x, Action::DiscardOffer { .. })));
+}
+
 #[test]
 fn object_im_is_dropped_when_the_object_id_is_blocked() {
     let mut st = me_state();

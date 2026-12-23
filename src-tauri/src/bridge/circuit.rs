@@ -1221,6 +1221,13 @@ impl Session {
                     .await;
                 });
             }
+            Action::DiscardOffer { object_id } => {
+                let state = app.state::<Arc<crate::bridge::state::AppState>>().inner().clone();
+                let me = self.clone();
+                tokio::spawn(async move {
+                    crate::bridge::inventory::discard_offer(&state, &me, &object_id).await;
+                });
+            }
         }
     }
 
