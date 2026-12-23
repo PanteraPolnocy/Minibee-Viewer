@@ -1,4 +1,5 @@
-//! The SL UDP circuit: one socket per session and a datagram relay.
+//! The SL UDP circuit: one socket per session, and the session engine's
+//! hands - what it decides to send and to say is carried out here.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
@@ -22,7 +23,7 @@ use crate::uitext::{ui_err, UiText};
 /// A reliable send still waiting on its ack: the framed bytes, when we last sent it (ms), and the attempt count.
 type Pending = (Vec<u8>, u64, u8);
 
-/// Everything needed to start a circuit in native engine mode.
+/// What a circuit's session engine starts from.
 pub struct EngineInit {
     pub agent_id: String,
     pub session_uuid: String,
@@ -105,13 +106,12 @@ impl RegionSeed {
 pub struct Session {
     pub udp: Arc<UdpSocket>,
     pub target: Mutex<SocketAddr>,
-    pub local_port: u16,
     seq: AtomicU32,
     tasks: Mutex<Vec<JoinHandle<()>>>,
     /// The parsed message template, used for both encode and decode.
     pub registry: Arc<Registry>,
-    /// Engine state when this circuit drives the native session engine (the new
-    /// path); `None` when it's the legacy raw-relay path the JS frontend uses.
+    /// The session engine's state. Every circuit has one: the `Option` is
+    /// left from the days of a second mode that only relayed packets.
     engine: Mutex<Option<SessionState>>,
     /// Reliable sends still waiting to be acked, keyed by sequence number.
     awaiting: Mutex<HashMap<u32, Pending>>,
@@ -179,10 +179,6 @@ impl Session {
         *self.target.lock().unwrap() = addr;
     }
 
-    pub fn sim_ip(&self) -> String {
-        self.target.lock().unwrap().ip().to_string()
-    }
-
     /// Tear the circuit down: every background task (reader, resender,
     /// agent-update, net meter, watchdog) and the EventQueue poll are aborted,
     /// the poll is told `done`, and further sends become no-ops. The UDP socket
@@ -236,10 +232,6 @@ impl Session {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         self.logout_acked.load(Ordering::SeqCst)
-    }
-
-    fn has_engine(&self) -> bool {
-        self.engine.lock().unwrap().is_some()
     }
 
     /// The (agent_id, session_uuid) pair used to build outbound AgentData blocks.
@@ -697,10 +689,6 @@ impl Session {
         }
     }
 
-    pub fn object_scan(&self) -> bool {
-        self.engine.lock().unwrap().as_ref().map(|s| s.object_scan).unwrap_or(false)
-    }
-
     pub fn set_object_scan(&self, on: bool) {
         if let Some(st) = self.engine.lock().unwrap().as_mut() {
             st.object_scan = on;
@@ -718,15 +706,6 @@ impl Session {
             .as_ref()
             .map(|st| st.objects.missing_parent_ids())
             .unwrap_or_default()
-    }
-
-    pub fn unresolved_parent_count(&self) -> usize {
-        self.engine
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|st| st.objects.unresolved_parent_count())
-            .unwrap_or(0)
     }
 
     pub fn nearby_objects(
@@ -776,15 +755,6 @@ impl Session {
         }
     }
 
-    pub fn objects_missing_from_cache(&self, limit: usize) -> Vec<u32> {
-        self.engine
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|st| st.objects.ids_missing_rows(limit))
-            .unwrap_or_default()
-    }
-
     pub fn objects_missing_from_cache_all(&self) -> Vec<u32> {
         self.engine
             .lock()
@@ -792,21 +762,6 @@ impl Session {
             .as_ref()
             .map(|st| st.objects.ids_missing_rows_all())
             .unwrap_or_default()
-    }
-
-    pub fn all_cached_object_ids(&self) -> Vec<u32> {
-        self.engine
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|st| st.objects.all_cached_ids())
-            .unwrap_or_default()
-    }
-
-    pub fn clear_object_rows_keep_cache(&self) {
-        if let Some(st) = self.engine.lock().unwrap().as_mut() {
-            st.objects.clear_rows_keep_cache();
-        }
     }
 
     pub fn allow_props_retry(&self, min_age_ms: u64) {
@@ -831,16 +786,6 @@ impl Session {
             }
             None => Vec::new(),
         }
-    }
-
-    pub fn object_full_id(&self, local_id: u32) -> Option<String> {
-        let guard = self.engine.lock().unwrap();
-        let st = guard.as_ref()?;
-        st.objects
-            .nearby([0.0, 0.0, 0.0], f32::MAX)
-            .into_iter()
-            .find(|(r, _)| r.local_id == local_id)
-            .map(|(r, _)| crate::bridge::objects::id_string(&r.full_id))
     }
 
     /// Swap in a fresh capability map for the engine, e.g. after a region change.
@@ -975,7 +920,7 @@ impl Session {
     }
 
     /// Decode one datagram, handle its acks, run the session router, and carry out
-    /// whatever sends/emits come back. Engine path only.
+    /// whatever sends/emits come back.
     async fn handle_datagram(self: &Arc<Self>, app: &AppHandle, bytes: &[u8]) {
         let reg = self.registry.clone();
         let decoded = match codec::decode(&reg, bytes) {
@@ -1738,15 +1683,14 @@ const IGNORED_MEDIUM_FREQ: &[u8] = &[
 ];
 
 /// Open a new circuit toward `sim_ip:sim_port` and spawn its background tasks.
-/// `engine` = Some((agent_id, session_uuid)) runs the native session engine
-/// (decoding and routing inbound); None falls back to the legacy raw relay (JS
-/// frontend). Returns `(session_id, session, local_port)`.
+/// What arrives on it is decoded and routed by the session engine, which
+/// starts from `engine`. Returns `(session_id, session, local_port)`.
 pub async fn open(
     app: AppHandle,
     registry: Arc<Registry>,
     sim_ip: &str,
     sim_port: u16,
-    engine: Option<EngineInit>,
+    engine: EngineInit,
 ) -> Result<(String, Arc<Session>, u16), String> {
     let target = resolve_target(sim_ip, sim_port)
         .await
@@ -1757,29 +1701,27 @@ pub async fn open(
     let local_port = socket.local_addr().map(|a| a.port()).unwrap_or(0);
     let udp = Arc::new(socket);
 
-    let udp_banned = engine.as_ref().map(|e| e.udp_banned.clone()).unwrap_or_default();
-    let engine_state = engine.map(|e| SessionState {
-        agent_id: e.agent_id,
-        session_uuid: e.session_uuid,
-        sim_ip: e.sim_ip,
-        sim_port: e.sim_port,
-        circuit_code: e.circuit_code,
-        caps: e.caps,
-        closed_chats: e.closed_chats,
-        im_threads: e.im_memory.0,
-        offline_seen: e.im_memory.1,
+    let udp_banned = engine.udp_banned;
+    let engine_state = SessionState {
+        agent_id: engine.agent_id,
+        session_uuid: engine.session_uuid,
+        sim_ip: engine.sim_ip,
+        sim_port: engine.sim_port,
+        circuit_code: engine.circuit_code,
+        caps: engine.caps,
+        closed_chats: engine.closed_chats,
+        im_threads: engine.im_memory.0,
+        offline_seen: engine.im_memory.1,
         ..Default::default()
-    });
-    let engine_mode = engine_state.is_some();
+    };
 
     let session = Arc::new(Session {
         udp: udp.clone(),
         target: Mutex::new(target),
-        local_port,
         seq: AtomicU32::new(1),
         tasks: Mutex::new(Vec::new()),
         registry,
-        engine: Mutex::new(engine_state),
+        engine: Mutex::new(Some(engine_state)),
         awaiting: Mutex::new(HashMap::new()),
         pending_acks: Mutex::new(Vec::new()),
         recent_reliable: Mutex::new(VecDeque::new()),
@@ -1800,22 +1742,20 @@ pub async fn open(
 
     // Nothing listens for connections from outside: everything a simulator
     // has to say arrives on this circuit's own socket or over the event queue.
-    let reader = spawn_reader(app.clone(), session.clone(), session_id.clone());
+    let reader = spawn_reader(app.clone(), session.clone());
     {
         let mut tasks = session.tasks.lock().unwrap();
         tasks.push(reader);
-        if engine_mode {
-            tasks.push(spawn_resender(session.clone()));
-            tasks.push(spawn_watchdog(app.clone(), session.clone()));
-            tasks.push(spawn_agent_update(session.clone()));
-            tasks.push(spawn_net_meter(app, session.clone()));
-        }
+        tasks.push(spawn_resender(session.clone()));
+        tasks.push(spawn_watchdog(app.clone(), session.clone()));
+        tasks.push(spawn_agent_update(session.clone()));
+        tasks.push(spawn_net_meter(app, session.clone()));
     }
 
     Ok((session_id, session, local_port))
 }
 
-/// Periodically resend unacked reliable packets (engine path). Declaring the
+/// Periodically resend unacked reliable packets. Declaring the
 /// circuit dead is the watchdog's job, not the resender's, so this just loops for
 /// the whole life of the session.
 fn spawn_resender(session: Arc<Session>) -> JoinHandle<()> {
@@ -1930,7 +1870,7 @@ fn refused_over_udp(reg: &Registry, banned: &HashSet<String>, name: &str) -> boo
     banned.contains(name) || reg.by_name(name).is_some_and(|def| def.udp_blacklisted)
 }
 
-fn spawn_reader(app: AppHandle, session: Arc<Session>, session_id: String) -> JoinHandle<()> {
+fn spawn_reader(app: AppHandle, session: Arc<Session>) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut buf = vec![0u8; 65535];
         loop {
@@ -1991,17 +1931,8 @@ fn spawn_reader(app: AppHandle, session: Arc<Session>, session_id: String) -> Jo
                 }
             }
 
-            if session.has_engine() {
-                // Native engine: decode, route, and perform the sends/emits right here.
-                let dg = datagram.to_vec();
-                session.handle_datagram(&app, &dg).await;
-            } else {
-                // Legacy raw relay: hand it off for the JS frontend's codec to decode and route.
-                let _ = app.emit(
-                    "minibee-viewer://packet-raw",
-                    json!({ "sessionId": session_id, "packet": B64.encode(datagram) }),
-                );
-            }
+            // Decode, route, and perform the sends and emits right here.
+            session.handle_datagram(&app, datagram).await;
         }
     })
 }

@@ -57,7 +57,7 @@ pub struct ObjectRow {
     pub sale_type: u8,
     /// The sim's UpdateFlags word. Decides which row actions make sense.
     pub flags: u32,
-    /// llSetClickAction, from the update itself. CLICK_ACTION_SIT and friends.
+    /// llSetClickAction, from the update itself. See `CLICK_ACTION_PAY`.
     pub click_action: u8,
     /// ObjectUpdate State byte. Non-zero means worn attachment.
     pub attachment_state: u8,
@@ -101,9 +101,7 @@ pub const FLAGS_HANDLE_TOUCH: u32 = 1 << 7;
 pub const FLAGS_TAKES_MONEY: u32 = 1 << 9;
 pub const FLAGS_TEMPORARY_ON_REZ: u32 = 1 << 29;
 
-/// Click actions we care about.
-pub const CLICK_ACTION_SIT: u8 = 1;
-pub const CLICK_ACTION_BUY: u8 = 2;
+/// The one click action a row acts on: a click that pays.
 pub const CLICK_ACTION_PAY: u8 = 3;
 
 /// Permission bits decoded for the object detail view.
@@ -455,12 +453,6 @@ impl ObjectTable {
         self.forget_dropped();
     }
 
-    /// Drop decoded rows but keep cached local ids, so Load can re-request every
-    /// object and pick up positions decoded with a fixed layout.
-    pub fn clear_rows_keep_cache(&mut self) {
-        self.rows.clear();
-    }
-
     /// Remember local ids from ObjectUpdateCached even before we have rows.
     pub fn note_cached_ids(&mut self, ids: impl IntoIterator<Item = u32>) {
         for id in ids {
@@ -474,27 +466,14 @@ impl ObjectTable {
         self.cached_ids.len()
     }
 
-    /// Re-request cached local ids the sim announced but we have no row for.
-    pub fn ids_missing_rows(&self, limit: usize) -> Vec<u32> {
-        self.cached_ids
-            .iter()
-            .filter(|id| !self.rows.contains_key(id))
-            .take(limit)
-            .copied()
-            .collect()
-    }
-
+    /// The cached local ids the sim announced but we have no row for: what
+    /// Load asks for again.
     pub fn ids_missing_rows_all(&self) -> Vec<u32> {
         self.cached_ids
             .iter()
             .filter(|id| !self.rows.contains_key(id))
             .copied()
             .collect()
-    }
-
-    /// Every cached id we know about, for a full refetch after interest-list changes.
-    pub fn all_cached_ids(&self) -> Vec<u32> {
-        self.cached_ids.iter().copied().collect()
     }
 
     /// Best region position for distance filtering: a root's update position
@@ -628,18 +607,11 @@ impl ObjectTable {
         None
     }
 
-    /// True 3D distance from `from` to a prim's resolved region position.
-    pub fn list_distance(&self, local_id: u32, from: [f32; 3]) -> f32 {
-        self.region_pos(local_id)
-            .map(|pos| distance(from, pos))
-            .unwrap_or(f32::MAX)
-    }
-
     /// Drop the rows on the way out of a region, but keep their LocalIDs.
     ///
     /// A sim only describes its contents when you arrive, so if the teleport fails
     /// we'd be left standing in the old region with an empty list and no way to ask
-    /// for it back. Four bytes per object - 32 KB at the cap, against the rows
+    /// for it back. Four bytes per object - 400 KB at the cap, against the rows
     /// themselves - buys a second chance via RequestMultipleObjects. See
     /// `take_dropped`.
     pub fn clear_for_teleport(&mut self, region: (i64, i64)) {
@@ -666,10 +638,6 @@ impl ObjectTable {
     /// The teleport worked, so the ids belong to a region we've left.
     pub fn forget_dropped(&mut self) {
         self.dropped = Vec::new();
-    }
-
-    pub fn len(&self) -> usize {
-        self.rows.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -807,32 +775,22 @@ impl ObjectTable {
         out
     }
 
-    /// Where an object is, by LocalID. Needed to turn a seated avatar's parent-relative
-    /// position into a region one.
-    pub fn position_of(&self, local_id: u32) -> Option<[f32; 3]> {
-        self.rows.get(&local_id).map(|r| r.pos)
-    }
-
     pub fn parent_id_of(&self, local_id: u32) -> Option<u32> {
         self.rows.get(&local_id).map(|r| r.parent_id)
     }
 
-    /// Remove an object AND its descendants. A KillObject for a linkset root
-    /// stands for the whole linkset; leaving the children behind kept ghost
-    /// rows pointing at a dead id, and once the sim recycled that id they
-    /// re-attached to whatever unrelated object received it.
-    pub fn remove(&mut self, local_id: u32) {
-        self.remove_all(&[local_id]);
-    }
-
-    /// `remove` for everything one message names. The table is walked once
-    /// for each level of the linksets, not once for each object: leaving a
-    /// busy place brings these by the hundred.
+    /// Remove the objects one message names AND their descendants. A
+    /// KillObject for a linkset root stands for the whole linkset; leaving
+    /// the children behind kept ghost rows pointing at a dead id, and once
+    /// the sim recycled that id they re-attached to whatever unrelated object
+    /// received it. The table is walked once for each level of the linksets,
+    /// not once for each object: leaving a busy place brings these by the
+    /// hundred.
     pub fn remove_all(&mut self, local_ids: &[u32]) {
         for id in self.with_descendants(local_ids) {
             self.rows.remove(&id);
             // A killed id must leave the cached set too, or every later Load
-            // re-requests the dead object forever (ids_missing_rows never rests).
+            // re-requests the dead object forever (ids_missing_rows_all never rests).
             self.cached_ids.remove(&id);
         }
     }
@@ -1365,6 +1323,11 @@ pub fn row_json(
 mod tests {
     use super::*;
 
+    /// How far a row is from `from`, by the place the table resolves for it.
+    fn list_distance(t: &ObjectTable, local_id: u32, from: [f32; 3]) -> f32 {
+        t.region_pos(local_id).map(|pos| distance(from, pos)).unwrap_or(f32::MAX)
+    }
+
     /// Build a compressed blob the way the sim would, so the decoder is exercised
     /// against the real field order rather than its own assumptions.
     fn compressed_blob(local_id: u32, pos: [f32; 3], owner: u8, special: u32, parent: u32) -> Vec<u8> {
@@ -1538,8 +1501,8 @@ mod tests {
             ..Default::default()
         });
         let from = [128.0, 235.0, 2099.0];
-        let root_d = t.list_distance(1, from);
-        let child_d = t.list_distance(2, from);
+        let root_d = list_distance(&t, 1, from);
+        let child_d = list_distance(&t, 2, from);
         assert!((root_d - 4.5).abs() < 2.0, "root distance {root_d}");
         assert!(
             (child_d - root_d).abs() < 2.0,
@@ -1622,7 +1585,7 @@ mod tests {
         t.upsert(row([1.0, 0.0, 0.0]));
         t.upsert(row([2.0, 0.0, 0.0]));
         t.upsert(row([3.0, 0.0, 0.0]));
-        assert_eq!(t.len(), 1, "repeat updates must not duplicate the row");
+        assert_eq!(t.rows.len(), 1, "repeat updates must not duplicate the row");
         let rows = t.nearby([0.0, 0.0, 0.0], 100.0);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].0.pos[0], 3.0, "the newest position wins");
@@ -1634,7 +1597,7 @@ mod tests {
         for id in 1..=5u32 {
             t.upsert(ObjectRow { local_id: id, full_id: id_bytes(&format!("{id:032x}")), ..Default::default() });
         }
-        assert_eq!(t.len(), 5);
+        assert_eq!(t.rows.len(), 5);
         t.clear();
         assert!(t.is_empty());
         assert!(t.nearby([0.0; 3], 100.0).is_empty());
@@ -1889,7 +1852,7 @@ mod tests {
         // Standing right next to it, the distance is meters - not a re-anchor
         // to groundRoot.xy + offset.
         let eye = [102.0, 100.0, 2020.0];
-        assert!(t.list_distance(2, eye) < 25.0, "got {}", t.list_distance(2, eye));
+        assert!(list_distance(&t, 2, eye) < 25.0, "got {}", list_distance(&t, 2, eye));
     }
 
     #[test]
@@ -1899,7 +1862,7 @@ mod tests {
         // Eye at 1080m, object 980m below - close to one "storey" of 983m,
         // which used to snap its Z onto the eye's altitude.
         let eye = [128.0, 128.0, 1080.0];
-        let d = t.list_distance(7, eye);
+        let d = list_distance(&t, 7, eye);
         assert!((d - 980.0).abs() < 0.5, "true vertical distance, got {d}");
     }
 
@@ -1913,7 +1876,7 @@ mod tests {
         t.upsert(ObjectRow { local_id: 90, full_id: [0xEE; 16], parent_id: 10, pcode: PCODE_AVATAR, ..Default::default() });
         // An unrelated object stays.
         t.upsert(ObjectRow { local_id: 50, full_id: [0xDD; 16], parent_id: 0, ..Default::default() });
-        t.remove(10);
+        t.remove_all(&[10]);
         assert!(t.rows.get(&10).is_none());
         assert!(t.rows.get(&11).is_none(), "child must go with its killed root");
         assert!(t.rows.get(&12).is_none(), "grandchild too");
@@ -1949,7 +1912,6 @@ mod tests {
         // Id 0 names no object. It is what every root has for a parent, so a
         // message naming it must not take the region's roots with it.
         t.remove_all(&[0]);
-        t.remove(0);
         assert_eq!(t.rows.len(), 3);
         t.remove_all(&[]);
         assert_eq!(t.rows.len(), 3);
@@ -2264,7 +2226,7 @@ mod tests {
             ..Default::default()
         });
         let from = [128.0, 235.0, 2098.0];
-        let d = t.list_distance(1, from);
+        let d = list_distance(&t, 1, from);
         let expected = distance(from, [123.0, 235.0, 2003.0]);
         assert!((d - expected).abs() < 0.1, "got {d}, want {expected}");
         assert!(d > 90.0, "must include vertical separation, got {d}");
@@ -2300,13 +2262,13 @@ mod tests {
         t.note_cached_ids([1, 2, 3]);
         t.upsert(ObjectRow { local_id: 2, ..Default::default() });
         assert_eq!(t.cached_id_count(), 3);
-        let missing = t.ids_missing_rows(10);
+        let missing = t.ids_missing_rows_all();
         assert_eq!(missing.len(), 2);
         assert!(missing.contains(&1));
         assert!(missing.contains(&3));
         t.clear();
         assert_eq!(t.cached_id_count(), 0);
-        assert!(t.ids_missing_rows(10).is_empty());
+        assert!(t.ids_missing_rows_all().is_empty());
     }
 
     #[test]
@@ -2336,7 +2298,7 @@ mod tests {
         t.upsert(ObjectRow { local_id: 11, parent_id: 10, ..Default::default() });
         // KillObject on the root: the whole linkset leaves the cached set too,
         // or every later Load would re-request the dead ids forever.
-        t.remove(10);
+        t.remove_all(&[10]);
         let missing = t.ids_missing_rows_all();
         assert_eq!(missing, vec![20], "only the never-seen id is still worth asking about");
     }
@@ -2375,8 +2337,8 @@ mod tests {
     #[test]
     fn compressed_blob_carries_the_click_action() {
         let mut blob = compressed_blob(7, [1.0, 2.0, 3.0], 0xcd, 0, 0);
-        blob[21 + 6] = CLICK_ACTION_SIT;
-        assert_eq!(decode_compressed(&blob).unwrap().0.click_action, CLICK_ACTION_SIT);
+        blob[21 + 6] = CLICK_ACTION_PAY;
+        assert_eq!(decode_compressed(&blob).unwrap().0.click_action, CLICK_ACTION_PAY);
     }
 
     // Local ids are recycled by the sim, so a stale parent link can close a

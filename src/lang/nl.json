@@ -290,7 +290,6 @@
   "err.environmentCapUnavailable": "Environment-capability niet beschikbaar",
   "err.environmentFetchFailedHttp": "Omgeving ophalen mislukt (HTTP {status}).",
   "err.experienceCapUnavailable": "Experience-capability niet beschikbaar",
-  "err.invalidGridCoordinates": "ongeldige gridcoördinaten",
   "err.invalidRegionId": "Ongeldig regio-id",
   "err.invalidSimAddress": "Ongeldige sim_ip of sim_port",
   "err.invalidTileCoordinates": "ongeldige tegelcoördinaten",

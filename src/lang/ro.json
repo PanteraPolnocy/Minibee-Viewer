@@ -291,7 +291,6 @@
   "err.environmentCapUnavailable": "Capabilitatea de mediu este indisponibilă",
   "err.environmentFetchFailedHttp": "Preluarea mediului a eșuat (HTTP {status}).",
   "err.experienceCapUnavailable": "Capabilitatea de experiență este indisponibilă",
-  "err.invalidGridCoordinates": "coordonate de grid invalide",
   "err.invalidRegionId": "Identificator de regiune invalid",
   "err.invalidSimAddress": "sim_ip sau sim_port invalid",
   "err.invalidTileCoordinates": "coordonate de dală invalide",

@@ -291,7 +291,6 @@
   "err.environmentCapUnavailable": "Capability ambiente non disponibile",
   "err.environmentFetchFailedHttp": "Lettura dell'ambiente non riuscita (HTTP {status}).",
   "err.experienceCapUnavailable": "Capability esperienza non disponibile",
-  "err.invalidGridCoordinates": "coordinate di grid non valide",
   "err.invalidRegionId": "Id regione non valido",
   "err.invalidSimAddress": "sim_ip o sim_port non valido",
   "err.invalidTileCoordinates": "coordinate del tile non valide",

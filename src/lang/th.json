@@ -289,7 +289,6 @@
   "err.environmentCapUnavailable": "ความสามารถสภาพแวดล้อมไม่พร้อมใช้งาน",
   "err.environmentFetchFailedHttp": "ดึงสภาพแวดล้อมไม่สำเร็จ (HTTP {status})",
   "err.experienceCapUnavailable": "ความสามารถประสบการณ์ไม่พร้อมใช้งาน",
-  "err.invalidGridCoordinates": "พิกัด grid ไม่ถูกต้อง",
   "err.invalidRegionId": "รหัสภูมิภาคไม่ถูกต้อง",
   "err.invalidSimAddress": "sim_ip หรือ sim_port ไม่ถูกต้อง",
   "err.invalidTileCoordinates": "พิกัดไทล์ไม่ถูกต้อง",

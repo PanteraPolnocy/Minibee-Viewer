@@ -290,7 +290,6 @@
   "err.environmentCapUnavailable": "Az Environment szolgáltatás nem érhető el",
   "err.environmentFetchFailedHttp": "A környezet lekérése sikertelen (HTTP {status}).",
   "err.experienceCapUnavailable": "Az Experience szolgáltatás nem érhető el",
-  "err.invalidGridCoordinates": "érvénytelen gridkoordináták",
   "err.invalidRegionId": "Érvénytelen régióazonosító",
   "err.invalidSimAddress": "Érvénytelen sim_ip vagy sim_port",
   "err.invalidTileCoordinates": "érvénytelen csempekoordináták",

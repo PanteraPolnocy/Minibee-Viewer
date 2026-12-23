@@ -291,7 +291,6 @@
   "err.environmentCapUnavailable": "יכולת הסביבה לא זמינה",
   "err.environmentFetchFailedHttp": "טעינת הסביבה נכשלה (HTTP {status}).",
   "err.experienceCapUnavailable": "יכולת החוויה לא זמינה",
-  "err.invalidGridCoordinates": "קואורדינטות grid לא תקינות",
   "err.invalidRegionId": "מזהה אזור לא תקין",
   "err.invalidSimAddress": "sim_ip או sim_port לא תקינים",
   "err.invalidTileCoordinates": "קואורדינטות אריח לא תקינות",

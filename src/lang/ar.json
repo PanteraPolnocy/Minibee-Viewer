@@ -294,7 +294,6 @@
   "err.environmentCapUnavailable": "قدرة البيئة غير متاحة.",
   "err.environmentFetchFailedHttp": "فشل جلب البيئة (HTTP {status}).",
   "err.experienceCapUnavailable": "قدرة التجربة غير متاحة.",
-  "err.invalidGridCoordinates": "إحداثيات الشبكة غير صالحة.",
   "err.invalidRegionId": "معرّف المنطقة غير صالح.",
   "err.invalidSimAddress": "قيمة sim_ip أو sim_port غير صالحة.",
   "err.invalidTileCoordinates": "إحداثيات البلاطة غير صالحة.",

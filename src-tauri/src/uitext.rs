@@ -37,11 +37,6 @@ fn english() -> &'static HashMap<String, Value> {
     WORDS.get_or_init(|| serde_json::from_str(ENGLISH_JSON).unwrap_or_default())
 }
 
-/// The English wording for `key` as en.json holds it.
-pub fn wording(key: &str) -> Option<&'static Value> {
-    english().get(key)
-}
-
 /// Fill `{name}` placeholders in `template` from `args` (an object). A
 /// placeholder with no value, or a brace that opens no placeholder, stays as
 /// written.

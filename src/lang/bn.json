@@ -290,7 +290,6 @@
   "err.environmentCapUnavailable": "এনভায়রনমেন্ট ক্যাপাবিলিটি নেই",
   "err.environmentFetchFailedHttp": "এনভায়রনমেন্ট আনা যায়নি (HTTP {status}).",
   "err.experienceCapUnavailable": "এক্সপেরিয়েন্স ক্যাপাবিলিটি নেই",
-  "err.invalidGridCoordinates": "গ্রিড স্থানাঙ্ক সঠিক নয়",
   "err.invalidRegionId": "রিজন আইডি সঠিক নয়",
   "err.invalidSimAddress": "sim_ip বা sim_port সঠিক নয়",
   "err.invalidTileCoordinates": "টাইল স্থানাঙ্ক সঠিক নয়",

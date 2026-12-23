@@ -290,7 +290,6 @@
   "err.environmentCapUnavailable": "Miljökapabiliteten är inte tillgänglig",
   "err.environmentFetchFailedHttp": "Hämtning av miljön misslyckades (HTTP {status}).",
   "err.experienceCapUnavailable": "Upplevelsekapabiliteten är inte tillgänglig",
-  "err.invalidGridCoordinates": "ogiltiga gridkoordinater",
   "err.invalidRegionId": "Ogiltigt region-id",
   "err.invalidSimAddress": "Ogiltig sim_ip eller sim_port",
   "err.invalidTileCoordinates": "ogiltiga rutkoordinater",

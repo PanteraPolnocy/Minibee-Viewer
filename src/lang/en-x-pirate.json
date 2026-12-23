@@ -290,7 +290,6 @@
   "err.environmentCapUnavailable": "Environment capability out o' reach",
   "err.environmentFetchFailedHttp": "Environment fetch foundered (HTTP {status}).",
   "err.experienceCapUnavailable": "Experience capability out o' reach",
-  "err.invalidGridCoordinates": "invalid ocean coordinates",
   "err.invalidRegionId": "Invalid sea id",
   "err.invalidSimAddress": "Bad sim_ip or sim_port",
   "err.invalidTileCoordinates": "chart tile marks be foul",

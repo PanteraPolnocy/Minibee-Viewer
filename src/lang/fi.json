@@ -290,7 +290,6 @@
   "err.environmentCapUnavailable": "Ympäristökyky ei ole käytettävissä",
   "err.environmentFetchFailedHttp": "Ympäristön haku epäonnistui (HTTP {status}).",
   "err.experienceCapUnavailable": "Kokemuskyky ei ole käytettävissä",
-  "err.invalidGridCoordinates": "virheelliset grid-koordinaatit",
   "err.invalidRegionId": "Virheellinen alueen tunniste",
   "err.invalidSimAddress": "Virheellinen sim_ip tai sim_port",
   "err.invalidTileCoordinates": "virheelliset ruutukoordinaatit",

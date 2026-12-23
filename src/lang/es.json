@@ -291,7 +291,6 @@
   "err.environmentCapUnavailable": "Capacidad de entorno no disponible",
   "err.environmentFetchFailedHttp": "Error al obtener el entorno (HTTP {status}).",
   "err.experienceCapUnavailable": "Capacidad de Experiencia no disponible",
-  "err.invalidGridCoordinates": "coordenadas de grid no válidas",
   "err.invalidRegionId": "Id de región no válido",
   "err.invalidSimAddress": "sim_ip o sim_port no válido",
   "err.invalidTileCoordinates": "coordenadas de tesela no válidas",

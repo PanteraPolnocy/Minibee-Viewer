@@ -292,7 +292,6 @@
   "err.environmentCapUnavailable": "Zmožnost za okolje ni na voljo",
   "err.environmentFetchFailedHttp": "Prenos okolja ni uspel (HTTP {status}).",
   "err.experienceCapUnavailable": "Zmožnost za izkušnje ni na voljo",
-  "err.invalidGridCoordinates": "neveljavne koordinate grida",
   "err.invalidRegionId": "Neveljaven id regije",
   "err.invalidSimAddress": "Neveljaven sim_ip ali sim_port",
   "err.invalidTileCoordinates": "neveljavne koordinate ploščice",

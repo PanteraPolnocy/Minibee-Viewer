@@ -291,7 +291,6 @@
   "err.environmentCapUnavailable": "Mogućnost okruženja nije dostupna",
   "err.environmentFetchFailedHttp": "Preuzimanje okruženja nije uspelo (HTTP {status}).",
   "err.experienceCapUnavailable": "Mogućnost iskustva nije dostupna",
-  "err.invalidGridCoordinates": "neispravne koordinate grida",
   "err.invalidRegionId": "Neispravan id regiona",
   "err.invalidSimAddress": "Neispravan sim_ip ili sim_port",
   "err.invalidTileCoordinates": "neispravne koordinate pločice",

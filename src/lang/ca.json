@@ -291,7 +291,6 @@
   "err.environmentCapUnavailable": "Capacitat d'entorn no disponible",
   "err.environmentFetchFailedHttp": "Ha fallat l'obtenció de l'entorn (HTTP {status}).",
   "err.experienceCapUnavailable": "Capacitat d'experiència no disponible",
-  "err.invalidGridCoordinates": "coordenades del grid no vàlides",
   "err.invalidRegionId": "Identificador de regió no vàlid",
   "err.invalidSimAddress": "sim_ip o sim_port no vàlids",
   "err.invalidTileCoordinates": "coordenades de tessel·la no vàlides",

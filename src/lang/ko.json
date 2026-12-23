@@ -289,7 +289,6 @@
   "err.environmentCapUnavailable": "환경 기능을 사용할 수 없습니다.",
   "err.environmentFetchFailedHttp": "환경을 가져오지 못했습니다 (HTTP {status}).",
   "err.experienceCapUnavailable": "익스피리언스 기능을 사용할 수 없습니다.",
-  "err.invalidGridCoordinates": "그리드 좌표가 올바르지 않습니다.",
   "err.invalidRegionId": "리전 ID가 올바르지 않습니다.",
   "err.invalidSimAddress": "sim_ip 또는 sim_port가 올바르지 않습니다.",
   "err.invalidTileCoordinates": "타일 좌표가 올바르지 않습니다.",

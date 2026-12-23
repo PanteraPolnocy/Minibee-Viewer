@@ -290,7 +290,6 @@
   "err.environmentCapUnavailable": "Η δυνατότητα περιβάλλοντος δεν είναι διαθέσιμη",
   "err.environmentFetchFailedHttp": "Η λήψη περιβάλλοντος απέτυχε (HTTP {status}).",
   "err.experienceCapUnavailable": "Η δυνατότητα εμπειρίας δεν είναι διαθέσιμη",
-  "err.invalidGridCoordinates": "άκυρες συντεταγμένες grid",
   "err.invalidRegionId": "Άκυρο αναγνωριστικό περιοχής",
   "err.invalidSimAddress": "Άκυρο sim_ip ή sim_port",
   "err.invalidTileCoordinates": "άκυρες συντεταγμένες πλακιδίου",

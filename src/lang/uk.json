@@ -292,7 +292,6 @@
   "err.environmentCapUnavailable": "Можливість оточення недоступна",
   "err.environmentFetchFailedHttp": "Не вдалося отримати оточення (HTTP {status}).",
   "err.experienceCapUnavailable": "Можливість досвіду недоступна",
-  "err.invalidGridCoordinates": "некоректні координати сітки",
   "err.invalidRegionId": "Некоректний ідентифікатор регіону",
   "err.invalidSimAddress": "Некоректний sim_ip або sim_port",
   "err.invalidTileCoordinates": "некоректні координати тайла",

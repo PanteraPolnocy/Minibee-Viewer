@@ -290,7 +290,6 @@
   "err.environmentCapUnavailable": "Environment-capability er ikke tilgængelig",
   "err.environmentFetchFailedHttp": "Hentning af omgivelser mislykkedes (HTTP {status}).",
   "err.experienceCapUnavailable": "Experience-capability er ikke tilgængelig",
-  "err.invalidGridCoordinates": "ugyldige grid-koordinater",
   "err.invalidRegionId": "Ugyldigt regions-id",
   "err.invalidSimAddress": "Ugyldig sim_ip eller sim_port",
   "err.invalidTileCoordinates": "ugyldige flisekoordinater",

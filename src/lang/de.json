@@ -290,7 +290,6 @@
   "err.environmentCapUnavailable": "Umgebungs-Capability nicht verfügbar",
   "err.environmentFetchFailedHttp": "Umgebung konnte nicht geladen werden (HTTP {status}).",
   "err.experienceCapUnavailable": "Erlebnis-Capability nicht verfügbar",
-  "err.invalidGridCoordinates": "ungültige Grid-Koordinaten",
   "err.invalidRegionId": "Ungültige Regions-ID",
   "err.invalidSimAddress": "Ungültige sim_ip oder sim_port",
   "err.invalidTileCoordinates": "ungültige Kachelkoordinaten",

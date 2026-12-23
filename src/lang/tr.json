@@ -290,7 +290,6 @@
   "err.environmentCapUnavailable": "Ortam yeteneği yok",
   "err.environmentFetchFailedHttp": "Ortam alınamadı (HTTP {status}).",
   "err.experienceCapUnavailable": "Deneyim yeteneği yok",
-  "err.invalidGridCoordinates": "geçersiz grid koordinatları",
   "err.invalidRegionId": "Geçersiz bölge kimliği",
   "err.invalidSimAddress": "Geçersiz sim_ip veya sim_port",
   "err.invalidTileCoordinates": "geçersiz karo koordinatları",

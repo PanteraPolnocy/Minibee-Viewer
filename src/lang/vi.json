@@ -289,7 +289,6 @@
   "err.environmentCapUnavailable": "Không có khả năng Environment",
   "err.environmentFetchFailedHttp": "Tải môi trường thất bại (HTTP {status}).",
   "err.experienceCapUnavailable": "Không có khả năng Experience",
-  "err.invalidGridCoordinates": "tọa độ grid không hợp lệ",
   "err.invalidRegionId": "Mã khu vực không hợp lệ",
   "err.invalidSimAddress": "sim_ip hoặc sim_port không hợp lệ",
   "err.invalidTileCoordinates": "tọa độ ô bản đồ không hợp lệ",

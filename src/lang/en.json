@@ -290,7 +290,6 @@
   "err.environmentCapUnavailable": "Environment capability unavailable",
   "err.environmentFetchFailedHttp": "Environment fetch failed (HTTP {status}).",
   "err.experienceCapUnavailable": "Experience capability unavailable",
-  "err.invalidGridCoordinates": "invalid grid coordinates",
   "err.invalidRegionId": "Invalid region id",
   "err.invalidSimAddress": "Invalid sim_ip or sim_port",
   "err.invalidTileCoordinates": "invalid tile coordinates",

@@ -290,7 +290,6 @@
   "err.environmentCapUnavailable": "Възможността за средата не е налична",
   "err.environmentFetchFailedHttp": "Средата не можа да се вземе (HTTP {status}).",
   "err.experienceCapUnavailable": "Възможността за преживявания не е налична",
-  "err.invalidGridCoordinates": "невалидни координати в grid",
   "err.invalidRegionId": "Невалиден идентификатор на регион",
   "err.invalidSimAddress": "Невалидни sim_ip или sim_port",
   "err.invalidTileCoordinates": "невалидни координати на плочка",

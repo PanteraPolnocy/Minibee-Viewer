@@ -547,14 +547,6 @@ pub async fn bridge_map_tile(
 }
 
 #[tauri::command]
-pub async fn bridge_map_region(state: State<'_, Arc<AppState>>, x: i64, y: i64) -> Cmd {
-    if !(0..=65535).contains(&x) || !(0..=65535).contains(&y) {
-        return Err(ui_err("err.invalidGridCoordinates", json!({})));
-    }
-    Ok(map::fetch_region_by_grid(state.inner(), x, y).await)
-}
-
-#[tauri::command]
 pub async fn bridge_map_regions(state: State<'_, Arc<AppState>>, tiles: String) -> Cmd {
     if tiles.trim().is_empty() {
         return Err(ui_err("err.tilesRequired", json!({})));
@@ -2341,14 +2333,6 @@ pub async fn sl_teleport_cancel(state: State<'_, Arc<AppState>>) -> Cmd {
     Ok(json!({ "ok": true }))
 }
 
-#[tauri::command]
-pub async fn sl_resolve_names(state: State<'_, Arc<AppState>>, ids: Vec<String>) -> Cmd {
-    let (s, _a, _sess) = active_ids(&state)?;
-    let blocks = json!({ "UUIDNameBlock": ids.iter().take(40).map(|id| json!({ "ID": id })).collect::<Vec<_>>() });
-    s.send_encoded("UUIDNameRequest", &blocks, false).await;
-    Ok(json!({ "ok": true }))
-}
-
 /// Ask the sim for the block list.
 ///
 /// The reply doesn't come back inline: the sim writes a file, tells us its name in
@@ -3139,21 +3123,6 @@ pub async fn sl_request_map_area(state: State<'_, Arc<AppState>>, min_x: i64, mi
         &json!({
             "AgentData": [{ "AgentID": agent, "SessionID": sess, "Flags": 2, "EstateID": 0, "Godlike": false }],
             "PositionData": [{ "MinX": min_x, "MaxX": max_x, "MinY": min_y, "MaxY": max_y }],
-        }),
-        false,
-    )
-    .await;
-    Ok(json!({ "ok": true }))
-}
-
-#[tauri::command]
-pub async fn sl_request_map_name(state: State<'_, Arc<AppState>>, name: String) -> Cmd {
-    let (s, agent, sess) = active_ids(&state)?;
-    s.send_encoded(
-        "MapNameRequest",
-        &json!({
-            "AgentData": [{ "AgentID": agent, "SessionID": sess, "Flags": 2, "EstateID": 0, "Godlike": false }],
-            "NameData": [{ "Name": vstr(&name) }],
         }),
         false,
     )
@@ -4167,7 +4136,7 @@ pub async fn sl_start_session(app: AppHandle, state: State<'_, Arc<AppState>>, p
         state.registry.clone(),
         &sim_ip,
         sim_port,
-        Some(circuit::EngineInit {
+        circuit::EngineInit {
             agent_id: agent_id.clone(),
             session_uuid: session_uuid.clone(),
             sim_ip: sim_ip.clone(),
@@ -4177,7 +4146,7 @@ pub async fn sl_start_session(app: AppHandle, state: State<'_, Arc<AppState>>, p
             closed_chats,
             im_memory,
             udp_banned,
-        }),
+        },
     )
     .await?;
     state.sessions.lock().unwrap().insert(id.clone(), session.clone());

@@ -289,7 +289,6 @@
   "err.environmentCapUnavailable": "Environment機能を利用できません",
   "err.environmentFetchFailedHttp": "環境の取得に失敗しました（HTTP {status}）。",
   "err.experienceCapUnavailable": "Experience機能を利用できません",
-  "err.invalidGridCoordinates": "グリッド座標が正しくありません",
   "err.invalidRegionId": "リージョンIDが正しくありません",
   "err.invalidSimAddress": "sim_ipまたはsim_portが正しくありません",
   "err.invalidTileCoordinates": "タイル座標が正しくありません",

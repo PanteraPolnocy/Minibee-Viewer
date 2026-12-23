@@ -292,7 +292,6 @@
   "err.environmentCapUnavailable": "Usługa otoczenia niedostępna",
   "err.environmentFetchFailedHttp": "Nie udało się pobrać otoczenia (HTTP {status}).",
   "err.experienceCapUnavailable": "Usługa przygód niedostępna",
-  "err.invalidGridCoordinates": "nieprawidłowe współrzędne gridu",
   "err.invalidRegionId": "Nieprawidłowy identyfikator regionu",
   "err.invalidSimAddress": "Nieprawidłowy sim_ip lub sim_port",
   "err.invalidTileCoordinates": "nieprawidłowe współrzędne kafelka",

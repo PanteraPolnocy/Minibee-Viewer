@@ -289,7 +289,6 @@
   "err.environmentCapUnavailable": "Kapabilitas lingkungan tidak tersedia",
   "err.environmentFetchFailedHttp": "Pengambilan lingkungan gagal (HTTP {status}).",
   "err.experienceCapUnavailable": "Kapabilitas pengalaman tidak tersedia",
-  "err.invalidGridCoordinates": "koordinat grid tidak valid",
   "err.invalidRegionId": "ID wilayah tidak valid",
   "err.invalidSimAddress": "sim_ip atau sim_port tidak valid",
   "err.invalidTileCoordinates": "koordinat ubin tidak valid",

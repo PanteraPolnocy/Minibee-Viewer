@@ -690,17 +690,6 @@ async fn fetch_region_name_at(state: &AppState, grid_x: i64, grid_y: i64) -> Res
     }
 }
 
-pub async fn fetch_region_by_grid(state: &AppState, grid_x: i64, grid_y: i64) -> Value {
-    match fetch_region_name_at(state, grid_x, grid_y).await {
-        Ok(Some(name)) => json!({ "name": name, "gridX": grid_x, "gridY": grid_y }),
-        Ok(None) => failed(region_not_found(), json!({ "gridX": grid_x, "gridY": grid_y })),
-        Err(()) => failed(
-            region_lookup_failed(&format!("{grid_x}, {grid_y}")),
-            json!({ "gridX": grid_x, "gridY": grid_y, "unavailable": true }),
-        ),
-    }
-}
-
 /// One tile of a batch lookup, as the map reads it: the region's `name`;
 /// `empty` when a service looked and found no region there; `unknown` when
 /// none of them gave an answer - which says nothing about the tile, and must

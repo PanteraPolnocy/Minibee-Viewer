@@ -167,8 +167,6 @@ pub struct ExchangeResult {
     pub status: u16,
     pub body: String,
     pub content_type: String,
-    pub effective_url: String,
-    pub redirect_count: u32,
 }
 
 /// Ceiling on a response body. A login reply carrying a big inventory
@@ -367,7 +365,6 @@ pub async fn exchange(
             ui_err("err.proxyHttpError", json!({ "error": error }))
         })?;
         let status = resp.status();
-        let effective_url = resp.url().to_string();
         let ctype = resp
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
@@ -434,8 +431,6 @@ pub async fn exchange(
             status: status.as_u16(),
             body,
             content_type: ctype,
-            effective_url: if effective_url.is_empty() { cur_url } else { effective_url },
-            redirect_count: redirects,
         });
     }
 }

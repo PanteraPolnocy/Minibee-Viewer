@@ -5,11 +5,8 @@
 //! The heart of it, `route`, is a pure function: hand it the mutable session
 //! state and a decoded packet and it hands back a list of `Action`s (packets to
 //! send, events to emit). The caller does all the socket / IPC I/O, which keeps
-//! the routing logic unit-testable without a live circuit.
-//!
-//! We're growing this module a message at a time; it isn't wired into the live
-//! reader yet, and the cutover happens once the handler set is complete.
-#![allow(dead_code)]
+//! the routing logic unit-testable without a live circuit. `route_eq` is the
+//! same for what the event queue brings.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt::Write;
@@ -803,11 +800,6 @@ pub fn maturity_hidden_line(level: Maturity, what: &str) -> Option<UiText> {
     })
 }
 
-/// The English of `maturity_hidden_line`, for a caller that wants the words alone.
-pub fn maturity_hidden_note(level: Maturity, what: &str) -> Option<String> {
-    maturity_hidden_line(level, what).map(|line| line.text)
-}
-
 /// The interest radius to ask the sim for right now.
 pub fn interest_far() -> f64 {
     if data_saver() {
@@ -816,9 +808,6 @@ pub fn interest_far() -> f64 {
         INTEREST_FAR
     }
 }
-
-/// Where to look from when we don't know yet: the middle of the region.
-const REGION_CENTRE: [f64; 3] = [128.0, 128.0, 25.0];
 
 /// Build an AgentUpdate body for the position we're standing at; `far` is
 /// the interest radius (see `interest_far`).
@@ -1309,12 +1298,6 @@ fn skill_line(bit: usize) -> Option<UiText> {
         5 => UiText::new("profile.skillCustomCharacters", json!({})),
         _ => return None,
     })
-}
-
-/// The set bits of an interest mask as their lines, lowest bit first.
-fn interest_lines(mask: i64, line: fn(usize) -> Option<UiText>) -> Vec<UiText> {
-    let m = mask as u32;
-    (0..8).filter(|i| m & (1 << i) != 0).filter_map(line).collect()
 }
 
 // Parcel flag bits - just the subset the UI surfaces.
