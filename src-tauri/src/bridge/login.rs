@@ -526,6 +526,19 @@ const CAPS_WE_USE: &[&str] = &[
     "VoiceSignalingRequest",
 ];
 
+/// The seed capability a login reply names, with the simulator's address
+/// beside it (which the grid writes as a text, or not at all). None when the
+/// reply names no seed.
+fn login_seed(login: &Map<String, Value>) -> Option<(String, String)> {
+    let seed = login.get("seed_capability").and_then(|v| v.as_str()).filter(|seed| !seed.is_empty())?;
+    let sim_ip = match login.get("sim_ip") {
+        Some(Value::String(ip)) => ip.clone(),
+        Some(other) => other.to_string(),
+        None => String::new(),
+    };
+    Some((seed.to_string(), sim_ip))
+}
+
 /// Re-fetch a region's capability map from its seed URL (we do this on teleport and
 /// region cross). Returns the `name -> url` map, or None if the fetch failed or came
 /// back with no usable region caps.
@@ -972,6 +985,37 @@ mod tests {
         assert!(names.contains("TeleportFinish") && names.contains("CrossedRegion"));
     }
 
+    #[test]
+    fn the_seed_is_read_from_the_login_reply_with_the_simulators_address() {
+        let reply = |pairs: &[(&str, Value)]| -> Map<String, Value> {
+            pairs.iter().map(|(key, value)| (key.to_string(), value.clone())).collect()
+        };
+        let seed = json!("https://sim.example:12043/cap/seed");
+        assert_eq!(
+            login_seed(&reply(&[("seed_capability", seed.clone()), ("sim_ip", json!("192.0.2.7"))])),
+            Some(("https://sim.example:12043/cap/seed".to_string(), "192.0.2.7".to_string()))
+        );
+        // An address that is no text is taken as it is written; none is none.
+        assert_eq!(
+            login_seed(&reply(&[("seed_capability", seed.clone()), ("sim_ip", json!(7))])),
+            Some(("https://sim.example:12043/cap/seed".to_string(), "7".to_string()))
+        );
+        assert_eq!(
+            login_seed(&reply(&[("seed_capability", seed)])),
+            Some(("https://sim.example:12043/cap/seed".to_string(), String::new()))
+        );
+        // A reply without a seed names none, whatever else it holds.
+        for no_seed in [
+            reply(&[]),
+            reply(&[("sim_ip", json!("192.0.2.7"))]),
+            reply(&[("seed_capability", json!("")), ("sim_ip", json!("192.0.2.7"))]),
+            reply(&[("seed_capability", json!(7)), ("sim_ip", json!("192.0.2.7"))]),
+            reply(&[("seed_capability", Value::Null)]),
+        ] {
+            assert_eq!(login_seed(&no_seed), None, "{no_seed:?}");
+        }
+    }
+
     #[tokio::test]
     async fn stored_mfa_opens_with_the_password_and_is_never_forwarded() {
         let sealed = crate::bridge::mfa::seal("hunter2", "device-token").unwrap();
@@ -1243,24 +1287,13 @@ async fn login_with(
         *state.udp_blacklist.lock().unwrap() = udp_blacklist_names(&parsed);
     }
 
-    let seed_caps = if login_ok {
-        if let Some(seed) = parsed.get("seed_capability").and_then(|v| v.as_str()) {
-            if !seed.is_empty() {
-                let sim_ip = parsed.get("sim_ip").map(|v| v.clone()).unwrap_or(json!(""));
-                let sim_ip = match &sim_ip {
-                    Value::String(s) => s.clone(),
-                    other => other.to_string(),
-                };
-                let session_id = parsed.get("session_id").and_then(|v| v.as_str()).unwrap_or("");
-                fetch_login_seed_caps(&state, seed, &sim_ip, session_id).await
-            } else {
-                json!({ "ok": false })
-            }
-        } else {
-            json!({ "ok": false })
+    let seed = if login_ok { login_seed(&parsed) } else { None };
+    let seed_caps = match &seed {
+        Some((seed_url, sim_ip)) => {
+            let session_id = parsed.get("session_id").and_then(|v| v.as_str()).unwrap_or("");
+            fetch_login_seed_caps(&state, seed_url, sim_ip, session_id).await
         }
-    } else {
-        json!({ "ok": false })
+        None => json!({ "ok": false }),
     };
 
     // The grid's "remember this device" hash goes back to the UI sealed under
@@ -1288,6 +1321,11 @@ async fn login_with(
         crate::dlog!("relogin: logged out while the region's capabilities were fetched - dropping the reply");
         return Err(ui_err("err.loggedOutDuringReconnect", json!({})));
     }
+
+    // The session this login starts takes the seed over: it asks it again
+    // itself when the answer above brought no capabilities, and when its
+    // event queue goes away. A login that failed leaves none behind.
+    *state.login_seed.lock().unwrap() = seed;
 
     Ok(json!({
         "login": trim_login_for_client(&parsed),

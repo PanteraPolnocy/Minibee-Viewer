@@ -46,6 +46,62 @@ pub struct EngineInit {
 /// the stored messages already delivered (`SessionState::offline_seen`).
 pub type ImMemory = (crate::bridge::chathistory::Threads, HashSet<u64>);
 
+/// How often a region's seed is asked before its capabilities are given up on.
+const SEED_ATTEMPTS: u32 = 30;
+
+/// The wait before a region's seed is asked again, after `failed` attempts
+/// that brought nothing: 2, 4, 8 and 16 seconds, then half a minute each
+/// time. None once it has been asked often enough.
+fn seed_retry_pause(failed: u32) -> Option<Duration> {
+    (failed < SEED_ATTEMPTS).then(|| Duration::from_secs((1u64 << failed.min(5)).min(30)))
+}
+
+/// The seed capability of the region the circuit is in, and whether it is
+/// being asked. A region can take several attempts to hand its capabilities
+/// out: an asking that is still going when the region has changed again has
+/// to find that out, and one seed needs no two askers.
+#[derive(Default)]
+struct RegionSeed {
+    /// The seed's address, and the simulator's beside it.
+    seed: Option<(String, String)>,
+    /// Counts the seeds held: an asking goes on only while its own is the last.
+    turn: u64,
+    asking: bool,
+}
+
+impl RegionSeed {
+    /// Hold a seed that nobody is asking.
+    fn note(&mut self, seed_url: &str, sim_ip: &str) {
+        self.seed = Some((seed_url.to_string(), sim_ip.to_string()));
+        self.turn += 1;
+        self.asking = false;
+    }
+
+    /// Begin to ask a seed: the turn to ask it under, or None when that very
+    /// seed is being asked already.
+    fn begin(&mut self, seed_url: &str, sim_ip: &str) -> Option<u64> {
+        let held = self.seed.as_ref().is_some_and(|(url, ip)| url == seed_url && ip == sim_ip);
+        if held && self.asking {
+            return None;
+        }
+        self.note(seed_url, sim_ip);
+        self.asking = true;
+        Some(self.turn)
+    }
+
+    /// Whether the asking under `turn` is still the one that counts.
+    fn holds(&self, turn: u64) -> bool {
+        self.turn == turn
+    }
+
+    /// The asking under `turn` is over - unless another has taken its place.
+    fn end(&mut self, turn: u64) {
+        if self.turn == turn {
+            self.asking = false;
+        }
+    }
+}
+
 pub struct Session {
     pub udp: Arc<UdpSocket>,
     pub target: Mutex<SocketAddr>,
@@ -80,9 +136,10 @@ pub struct Session {
     /// Wall-clock ms of the last inbound datagram we accepted, feeding the liveness
     /// watchdog (a silently dead sim sends nothing at all, not even ping checks).
     last_inbound: AtomicU64,
-    /// The current region's seed cap and sim IP, saved on every cap refresh so a
-    /// dead EventQueue can be recovered by re-fetching caps.
-    last_seed: Mutex<Option<(String, String)>>,
+    /// The current region's seed, held from the login on and through every
+    /// region change, so that capabilities which did not come, and an event
+    /// queue that went away, can be asked for again.
+    region_seed: Mutex<RegionSeed>,
     /// How many EventQueue recovery attempts we've made since the last healthy poll,
     /// bounded so a region whose EQ never comes back doesn't retry forever.
     eq_recover: AtomicU32,
@@ -217,6 +274,17 @@ impl Session {
             Some(st) => st.caps.get("EventQueueGet").map(|u| u == cap_url).unwrap_or(false),
             None => false,
         }
+    }
+
+    /// The region's capabilities as the engine holds them.
+    pub fn caps_map(&self) -> HashMap<String, String> {
+        self.engine.lock().unwrap().as_ref().map(|st| st.caps.clone()).unwrap_or_default()
+    }
+
+    /// Whether a poll that is still running asks the event queue at `cap_url`.
+    pub fn polls_event_queue(&self, cap_url: &str) -> bool {
+        let installed = self.eq_task.lock().unwrap();
+        installed.as_ref().is_some_and(|(task, poll)| !task.is_finished() && poll.polls(cap_url))
     }
 
     pub fn circuit_alive(&self) -> bool {
@@ -784,10 +852,26 @@ impl Session {
         }
     }
 
-    /// Remember the current region's seed cap and sim IP so a dead EventQueue can
-    /// be recovered later by re-fetching caps.
-    pub fn set_last_seed(&self, seed_url: &str, sim_ip: &str) {
-        *self.last_seed.lock().unwrap() = Some((seed_url.to_string(), sim_ip.to_string()));
+    /// Hold the region's seed without asking it: the capabilities it gives
+    /// are here already (the login brought them).
+    pub fn note_seed(&self, seed_url: &str, sim_ip: &str) {
+        self.region_seed.lock().unwrap().note(seed_url, sim_ip);
+    }
+
+    /// Ask a region's capabilities from its seed, in a task of its own, and
+    /// bring the event queue up on what comes. A seed that is being asked
+    /// already is not asked a second time beside that.
+    pub fn refresh_caps(self: &Arc<Self>, app: &AppHandle, seed_url: String, sim_ip: String) {
+        let Some(turn) = self.region_seed.lock().unwrap().begin(&seed_url, &sim_ip) else {
+            crate::dlog!("caps: the region's seed is being asked already");
+            return;
+        };
+        let me = self.clone();
+        let app = app.clone();
+        tokio::spawn(async move {
+            me.refresh_region_caps(&app, turn, &seed_url, &sim_ip).await;
+            me.region_seed.lock().unwrap().end(turn);
+        });
     }
 
     /// A healthy EventQueue poll resets the recovery budget.
@@ -795,24 +879,25 @@ impl Session {
         self.eq_recover.store(0, Ordering::SeqCst);
     }
 
-    /// Recover a 404'd EventQueue by re-fetching the current region's caps and
-    /// restarting the poll. A 404 is usually harmless (region changed, old cap
-    /// canceled), so keep this bounded:
-    /// at most EQ_MAX_RECOVER attempts (any healthy poll resets the count), one cap
-    /// refetch apiece, and never a tight retry loop hammering Linden's servers.
-    /// Returns true once a fresh poll is running (the caller then ends this task).
-    pub async fn recover_eq(self: &Arc<Self>, app: &AppHandle) -> bool {
+    /// An event queue that answered 404 is gone. In case it was not meant to
+    /// go, the region's capabilities are asked again and the queue they name
+    /// is polled anew: at most EQ_MAX_RECOVER times between two event replies,
+    /// and without waiting here - the asking has a task of its own. False
+    /// when nothing is asked: no seed is held, the session is over, or it has
+    /// been tried often enough.
+    pub fn recover_eq(self: &Arc<Self>, app: &AppHandle) -> bool {
         const EQ_MAX_RECOVER: u32 = 6;
+        if self.is_closed() {
+            return false;
+        }
+        let Some((seed_url, sim_ip)) = self.region_seed.lock().unwrap().seed.clone() else {
+            return false;
+        };
         if self.eq_recover.fetch_add(1, Ordering::SeqCst) >= EQ_MAX_RECOVER {
             return false;
         }
-        let seed = self.last_seed.lock().unwrap().clone();
-        let (seed_url, sim_ip) = match seed {
-            Some(s) => s,
-            None => return false,
-        };
-        crate::dlog!("eventqueue: 404 recovery - refetching region caps");
-        self.refresh_region_caps(app, &seed_url, &sim_ip).await;
+        crate::dlog!("eventqueue: 404 recovery - asking the region's capabilities again");
+        self.refresh_caps(app, seed_url, sim_ip);
         true
     }
 
@@ -1133,11 +1218,7 @@ impl Session {
                 self.start_handshake(&agent_id, &session_uuid, circuit_code).await;
             }
             Action::RefreshCaps { seed_url, sim_ip } => {
-                let me = self.clone();
-                let app = app.clone();
-                tokio::spawn(async move {
-                    me.refresh_region_caps(&app, &seed_url, &sim_ip).await;
-                });
+                self.refresh_caps(app, seed_url, sim_ip);
             }
             Action::NeighbourVoiceCaps { key, grid_x, grid_y, seed_url, sim_ip } => {
                 let me = self.clone();
@@ -1240,39 +1321,62 @@ impl Session {
         self.emit_live(app, "voice-neighbours", serde_json::json!({ "neighbours": neighbours }));
     }
 
-    /// Re-fetch the new region's caps and restart the EventQueue against them.
-    /// Best-effort: if anything fails, the retargeted UDP circuit is left untouched.
-    async fn refresh_region_caps(self: &Arc<Self>, app: &AppHandle, seed_url: &str, sim_ip: &str) {
-        // Save the region's seed so a later EventQueue 404 can self-heal.
-        self.set_last_seed(seed_url, sim_ip);
-        let session_uuid = match self.agent_ids() {
-            Some((_, s)) => s,
-            None => return,
+    /// Ask a region's capabilities from its seed until they come - a region
+    /// can be slow to hand them out - and bring the event queue up on them.
+    /// The circuit itself is left as it is throughout. `turn` is this
+    /// asking's place in `region_seed`: one that has lost it, because the
+    /// region changed again meanwhile, ends without a trace.
+    async fn refresh_region_caps(self: &Arc<Self>, app: &AppHandle, turn: u64, seed_url: &str, sim_ip: &str) {
+        let Some((_, session_uuid)) = self.agent_ids() else {
+            return;
         };
         let state = app.state::<Arc<crate::bridge::state::AppState>>().inner().clone();
-        let caps = match crate::bridge::login::fetch_region_caps(&state, seed_url, sim_ip, &session_uuid).await {
-            Some(c) => c,
-            None => {
-                // Cap refetch failed for the new region: the UDP circuit still
-                // works, but names/land/live updates won't. Better to warn than
-                // to fail silently.
-                if self.is_live(app) {
-                    crate::bridge::caps::emit_caps_status(app, None, "region-cross");
-                }
+        let still_asked = || !self.is_closed() && self.region_seed.lock().unwrap().holds(turn);
+        let mut failed = 0u32;
+        let caps = loop {
+            let answer = crate::bridge::login::fetch_region_caps(&state, seed_url, sim_ip, &session_uuid).await;
+            if !still_asked() {
+                return;
+            }
+            if let Some(caps) = answer {
+                break caps;
+            }
+            failed += 1;
+            // The circuit still works, but names, land and live updates will
+            // not until this comes through. Said at the first failure, not at
+            // every one after it.
+            if failed == 1 && self.is_live(app) {
+                crate::bridge::caps::emit_caps_status(app, None, "region-cross");
+            }
+            let Some(pause) = seed_retry_pause(failed) else {
+                crate::dlog!("caps: the region's seed gave nothing in {failed} attempts - given up");
+                return;
+            };
+            tokio::time::sleep(pause).await;
+            if !still_asked() {
                 return;
             }
         };
         let eq_url = caps.get("EventQueueGet").cloned().unwrap_or_default();
-        // Re-evaluate against the new region's caps: clear the banner if this
-        // region is healthy, raise it again if it isn't.
-        if self.is_live(app) {
-            crate::bridge::caps::emit_caps_status(app, Some(&caps), "region-cross");
+        {
+            // With the seed held, so that a region change either came before
+            // this - and then nothing of it is taken - or comes after all of it.
+            let seed = self.region_seed.lock().unwrap();
+            if self.is_closed() || !seed.holds(turn) {
+                return;
+            }
+            // Re-evaluate against the new region's caps: clear the banner if this
+            // region is healthy, raise it again if it isn't.
+            if self.is_live(app) {
+                crate::bridge::caps::emit_caps_status(app, Some(&caps), "region-cross");
+            }
+            self.set_caps(caps);
+            // The queue first: nothing else brings a teleport's answer.
+            if !eq_url.is_empty() {
+                crate::bridge::eventqueue::start(app.clone(), self.clone(), state.ua.clone(), eq_url, session_uuid);
+            }
         }
-        self.set_caps(caps);
         crate::bridge::caps::interest_list_360(&state, self).await;
-        if !eq_url.is_empty() && !self.is_closed() {
-            crate::bridge::eventqueue::start(app.clone(), self.clone(), state.ua.clone(), eq_url, session_uuid);
-        }
     }
 
     async fn flush_acks(&self) {
@@ -1346,6 +1450,59 @@ pub(crate) fn gen_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_seed_is_asked_by_one_asker_and_a_new_region_takes_the_asking_over() {
+        let mut seed = RegionSeed::default();
+        assert!(seed.seed.is_none());
+        let first = seed.begin("https://sim.example/seed/a", "192.0.2.1").expect("nobody is asking yet");
+        assert!(seed.holds(first));
+        assert_eq!(seed.seed, Some(("https://sim.example/seed/a".into(), "192.0.2.1".into())));
+        // The same seed, while it is being asked, is not asked beside that.
+        assert_eq!(seed.begin("https://sim.example/seed/a", "192.0.2.1"), None);
+        assert!(seed.holds(first), "and the asking goes on");
+        // Another region's seed is: the asking for the region left no longer counts.
+        let second = seed.begin("https://sim.example/seed/b", "192.0.2.2").expect("a new region");
+        assert!(seed.holds(second));
+        assert!(!seed.holds(first));
+        assert_eq!(seed.seed, Some(("https://sim.example/seed/b".into(), "192.0.2.2".into())));
+        // That one ending leaves the new one asking...
+        seed.end(first);
+        assert_eq!(seed.begin("https://sim.example/seed/b", "192.0.2.2"), None);
+        // ...and once the new one is over, the seed can be asked again.
+        seed.end(second);
+        let third = seed.begin("https://sim.example/seed/b", "192.0.2.2").expect("asked again");
+        assert!(seed.holds(third));
+        assert!(!seed.holds(second));
+        // The same address at another simulator is another seed.
+        assert!(seed.begin("https://sim.example/seed/b", "192.0.2.3").is_some());
+        assert!(!seed.holds(third));
+    }
+
+    #[test]
+    fn a_seed_that_came_with_its_answer_is_held_without_being_asked() {
+        let mut seed = RegionSeed::default();
+        seed.note("https://sim.example/seed/a", "192.0.2.1");
+        assert_eq!(seed.seed, Some(("https://sim.example/seed/a".into(), "192.0.2.1".into())));
+        // Nobody is asking it, so the first who has to, may.
+        let asked = seed.begin("https://sim.example/seed/a", "192.0.2.1").expect("held, not asked");
+        // A seed noted while another is asked ends that asking's turn.
+        seed.note("https://sim.example/seed/b", "192.0.2.2");
+        assert!(!seed.holds(asked));
+        assert!(seed.begin("https://sim.example/seed/b", "192.0.2.2").is_some(), "and is itself not being asked");
+    }
+
+    #[test]
+    fn a_seed_is_asked_again_after_a_growing_wait_and_not_for_ever() {
+        let waits: Vec<u64> = (1..SEED_ATTEMPTS).map(|failed| seed_retry_pause(failed).expect("asked again").as_secs()).collect();
+        assert_eq!(waits[..6], [2, 4, 8, 16, 30, 30]);
+        assert!(waits[6..].iter().all(|wait| *wait == 30));
+        assert_eq!(waits.len(), 29, "a wait before each attempt but the first");
+        // The attempt after which there is no other.
+        assert_eq!(seed_retry_pause(SEED_ATTEMPTS), None);
+        assert_eq!(seed_retry_pause(SEED_ATTEMPTS + 1), None);
+        assert_eq!(seed_retry_pause(u32::MAX), None);
+    }
 
     #[test]
     fn stamp_adds_id_and_timestamp_to_chat() {
@@ -1623,7 +1780,7 @@ pub async fn open(
         closed: AtomicBool::new(false),
         logout_acked: AtomicBool::new(false),
         last_inbound: AtomicU64::new(mono_ms()),
-        last_seed: Mutex::new(None),
+        region_seed: Mutex::new(RegionSeed::default()),
         eq_recover: AtomicU32::new(0),
         props_drain_gen: AtomicU64::new(0),
         finish_anim_at: AtomicU64::new(0),

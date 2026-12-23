@@ -155,6 +155,10 @@ pub struct AppState {
     /// Message names the grid listed at login (`udp_blacklist`) as never valid
     /// over UDP; each circuit takes a copy when it opens.
     pub udp_blacklist: Mutex<std::collections::HashSet<String>>,
+    /// The seed capability the last login reply named, with the simulator's
+    /// address beside it. The session that login starts takes it over: the
+    /// seed is what a region's capabilities are asked from, again if need be.
+    pub login_seed: Mutex<Option<(String, String)>>,
 }
 
 /// Parse `major.minor.patch` from a three-part semver string.
@@ -337,6 +341,7 @@ impl AppState {
             lsl_syntax: Mutex::new(None),
             currency: Mutex::new(None),
             udp_blacklist: Mutex::new(std::collections::HashSet::new()),
+            login_seed: Mutex::new(None),
         })
     }
 

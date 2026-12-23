@@ -1073,6 +1073,20 @@ pub fn emit_caps_status(app: &AppHandle, caps: Option<&std::collections::HashMap
     let _ = app.emit("minibee-viewer://caps-status", status);
 }
 
+/// What a region's capabilities come to while its event queue does not
+/// answer: the same set without the queue.
+fn caps_with_the_queue_down(caps: &std::collections::HashMap<String, String>) -> std::collections::HashMap<String, String> {
+    let mut left = caps.clone();
+    left.remove("EventQueueGet");
+    left
+}
+
+/// Tell the page that the region's event queue is down, as it is told of a
+/// region that never offered one.
+pub fn emit_event_queue_down(app: &AppHandle, caps: &std::collections::HashMap<String, String>) {
+    emit_caps_status(app, Some(&caps_with_the_queue_down(caps)), "eventqueue");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1461,6 +1475,26 @@ mod tests {
         let (_, _, detail) = assess_caps(Some(&both));
         assert_eq!(key(&detail), "caps.minorNamesAndLand");
         assert!(text(&detail).contains("resident names") && text(&detail).contains("land / parcel info"));
+    }
+
+    #[test]
+    fn a_queue_that_is_down_reads_as_a_region_without_one() {
+        let healthy = caps_from(&[
+            ("EventQueueGet", "http://x/eq"),
+            ("GetDisplayNames", "http://x/n"),
+            ("RemoteParcelRequest", "http://x/p"),
+        ]);
+        let down = caps_with_the_queue_down(&healthy);
+        assert_eq!(down, caps_from(&[("GetDisplayNames", "http://x/n"), ("RemoteParcelRequest", "http://x/p")]));
+        let (ok, title, detail) = assess_caps(Some(&down));
+        assert!(!ok);
+        assert_eq!(key(&title), "caps.noEventQueueTitle");
+        assert_eq!(key(&detail), "caps.noEventQueueDetail");
+        // What the session holds is left as it was: the queue may answer again.
+        assert!(assess_caps(Some(&healthy)).0);
+        // Live updates are what is named, whatever else the region lacks.
+        let poor = caps_from(&[("EventQueueGet", "http://x/eq"), ("GetDisplayNames", "http://x/n")]);
+        assert_eq!(key(&assess_caps(Some(&caps_with_the_queue_down(&poor))).1), "caps.noEventQueueTitle");
     }
 
     #[test]

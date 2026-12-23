@@ -4100,6 +4100,9 @@ pub async fn sl_start_session(app: AppHandle, state: State<'_, Arc<AppState>>, p
             .unwrap_or_default(),
     );
 
+    // The seed the login reply named is this start's, whatever becomes of it.
+    let login_seed = state.login_seed.lock().unwrap().take();
+
     // A reconnect keeps its conversations on screen (`resumed`, said by the
     // interface, which alone knows it did): what the core knew of them goes
     // on to the new session. A fresh login starts with none.
@@ -4194,6 +4197,18 @@ pub async fn sl_start_session(app: AppHandle, state: State<'_, Arc<AppState>>, p
     // failed and the login only *looks* clean - exactly the silent cascade this
     // banner exists to surface.
     crate::bridge::caps::emit_caps_status(&app, Some(&caps_map), "connect");
+
+    // The session holds the region's seed for an event queue that goes away.
+    // A login that came without any capabilities has it asked again at once:
+    // a region can be slow to hand them out, and a session without them
+    // gets no teleport's answer.
+    if let Some((seed_url, seed_ip)) = login_seed {
+        if caps_map.is_empty() {
+            session.refresh_caps(&app, seed_url, seed_ip);
+        } else {
+            session.note_seed(&seed_url, &seed_ip);
+        }
+    }
 
     // Request 360-degree interest at connect; we have no camera frustum to aim.
     let boot_state = state.inner().clone();

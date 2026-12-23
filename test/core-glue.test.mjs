@@ -161,6 +161,165 @@ test('voice endpoints of a region next door that answer late are not kept', () =
   assert.match(retarget, /\.neighbour_voice\s*\.lock\(\)\s*\.unwrap\(\)\s*\.clear\(\);/);
 });
 
+test('a region is asked for its capabilities until they come, by one asker at a time', () => {
+  // A teleport's and a region crossing's answer arrive over the event queue
+  // alone, and the queue is named by the region's capabilities: a region
+  // that was slow to hand them out once must not stay without them.
+  const circuit = read('bridge/circuit.rs');
+  const ask = between(circuit, 'pub fn refresh_caps(', '\n    }\n');
+  inOrder(ask, [
+    'let Some(turn) = self.region_seed.lock().unwrap().begin(&seed_url, &sim_ip) else {',
+    'return;',
+    'tokio::spawn(async move {',
+    'me.refresh_region_caps(&app, turn, &seed_url, &sim_ip).await;',
+    'me.region_seed.lock().unwrap().end(turn);'
+  ], 'an asking');
+  // A region change asks through that place and no other.
+  assert.match(circuit, /Action::RefreshCaps \{ seed_url, sim_ip \} => \{\s*self\.refresh_caps\(app, seed_url, sim_ip\);\s*\}/);
+  assert.equal(circuit.split('.refresh_region_caps(').length, 2, 'the asking itself is started in one place');
+
+  const refresh = between(circuit, 'async fn refresh_region_caps(', '\n    }\n');
+  inOrder(refresh, [
+    'let still_asked = || !self.is_closed() && self.region_seed.lock().unwrap().holds(turn);',
+    'let caps = loop {',
+    'fetch_region_caps(&state, seed_url, sim_ip, &session_uuid).await;',
+    'break caps;',
+    'failed += 1;',
+    'if failed == 1 && self.is_live(app) {',
+    'emit_caps_status(app, None, "region-cross");',
+    'let Some(pause) = seed_retry_pause(failed) else {',
+    'tokio::time::sleep(pause).await;',
+    'let seed = self.region_seed.lock().unwrap();',
+    'if self.is_closed() || !seed.holds(turn) {\n                return;\n            }',
+    'emit_caps_status(app, Some(&caps), "region-cross");',
+    'self.set_caps(caps);',
+    'crate::bridge::eventqueue::start(',
+    'interest_list_360(&state, self).await;'
+  ], 'a region asked for its capabilities');
+  assert.match(refresh, /let Some\(pause\) = seed_retry_pause\(failed\) else \{\s*crate::dlog!\([^;]*\);\s*return;\s*\};/, 'asked often enough, it is given up');
+  // An answer, and a wait, can each outlast the session or the stay in the
+  // region: what comes after either is for the asking that still counts.
+  const asked = refresh.split('if !still_asked() {\n                return;\n            }');
+  assert.equal(asked.length, 3, 'looked at twice in each round');
+  assert.ok(asked[0].trimEnd().endsWith('fetch_region_caps(&state, seed_url, sim_ip, &session_uuid).await;'), 'right behind the answer');
+  assert.ok(asked[1].trimEnd().endsWith('tokio::time::sleep(pause).await;'), 'and right behind the wait');
+  // The queue is started with the seed still held, and the request that can
+  // take its time comes after that is let go.
+  const taken = between(refresh, 'let seed = self.region_seed.lock().unwrap();', '\n        }\n');
+  assert.ok(taken.includes('crate::bridge::eventqueue::start(') && !taken.includes('.await'), 'nothing waited for with the seed held');
+
+  // The login's own seed is the session's from its start: held for a queue
+  // that goes away, and asked at once when the login brought no capabilities.
+  const login = between(read('bridge/login.rs'), 'async fn login_with(', '\n}\n');
+  inOrder(login, [
+    'let seed = if login_ok { login_seed(&parsed) } else { None };',
+    'fetch_login_seed_caps(&state, seed_url, sim_ip, session_id).await',
+    '*state.login_seed.lock().unwrap() = seed;',
+    'Ok(json!({'
+  ], 'a login');
+  const kept = login.split('if login_ok && logged_out() {')[2];
+  assert.ok(kept.includes('*state.login_seed.lock().unwrap() = seed;'), 'kept only for a login that was not ended meanwhile');
+  assert.equal(login.split('state.login_seed').length, 2, 'and kept in that one place');
+  const start = between(read('commands.rs'), 'pub async fn sl_start_session(', '\n}\n');
+  assert.equal(start.split('state.login_seed').length, 2, 'the start takes it once, before anything can refuse it');
+  inOrder(start, [
+    'let login_seed = state.login_seed.lock().unwrap().take();',
+    'if resumed_after_logout(resumed, state.creds.holds_login()) {',
+    'circuit::open(',
+    'crate::bridge::caps::emit_caps_status(&app, Some(&caps_map), "connect");',
+    'if let Some((seed_url, seed_ip)) = login_seed {'
+  ], 'a session started');
+  assert.match(
+    start,
+    /if let Some\(\(seed_url, seed_ip\)\) = login_seed \{\s*if caps_map\.is_empty\(\) \{\s*session\.refresh_caps\(&app, seed_url, seed_ip\);\s*\} else \{\s*session\.note_seed\(&seed_url, &seed_ip\);\s*\}\s*\}/
+  );
+});
+
+test('an event queue that fails is asked on, and one that is gone is asked for again', () => {
+  const eventqueue = read('bridge/eventqueue.rs');
+  // A queue that is polled already is not taken away from its poll: the
+  // sign-off of the poll replaced would go to the queue the new one asks.
+  const begin = between(eventqueue, 'pub fn start(', '\n}\n');
+  inOrder(begin, ['if session.polls_event_queue(&cap_url) {', 'return;', 'session.set_eq_task(handle, poll);'], 'a poll started');
+  const circuit = read('bridge/circuit.rs');
+  assert.ok(
+    between(circuit, 'pub fn polls_event_queue(', '\n    }\n').includes('!task.is_finished() && poll.polls(cap_url)'),
+    'a poll that has ended polls nothing'
+  );
+
+  const poll = between(eventqueue, 'fn spawn(', '\n}\n');
+  inOrder(poll, [
+    'let held_full = started.elapsed().as_secs_f64() >= MIN_HOLD_SECS;',
+    'let answer = result.as_ref().ok().map(|ex| (ex.status, ex.body.as_str(), ex.content_type.as_str()));',
+    'let parsed = match judge(answer, held_full) {',
+    'Poll::Events(parsed) => parsed,'
+  ], 'a poll judged');
+
+  // The sim's "no events" ends a run of failures, and the banner too when
+  // the sim said it itself.
+  const quiet = between(poll, 'Poll::Quiet { answered } => {', 'Poll::Gone => {');
+  inOrder(quiet, ['errors = 0;', 'if answered && down {', 'down = false;', 'say_queue_up(&app, &session);', 'continue;'], 'a quiet poll');
+
+  // A queue that is gone: a left region's ends without a word, the session's
+  // own is asked for again, and only when that cannot be is the user told.
+  const gone = between(poll, 'Poll::Gone => {', 'Poll::Failed => {');
+  inOrder(gone, [
+    'shared.alive.store(false, Ordering::SeqCst);',
+    'if !session.is_current_eq(&cap_url) {',
+    '} else if session.recover_eq(&app) {',
+    '} else if session.is_live(&app) {',
+    'crate::bridge::caps::emit_event_queue_down(&app, &session.caps_map());',
+    'break;'
+  ], 'a queue gone');
+  const recover = between(circuit, 'pub fn recover_eq(', '\n    }\n');
+  placed(recover, [
+    'const EQ_MAX_RECOVER: u32 = 6;',
+    'if self.is_closed() {',
+    'let Some((seed_url, sim_ip)) = self.region_seed.lock().unwrap().seed.clone() else {',
+    'if self.eq_recover.fetch_add(1, Ordering::SeqCst) >= EQ_MAX_RECOVER {'
+  ]);
+  assert.equal(recover.split('return false;').length, 4, 'three reasons not to ask');
+  assert.match(recover, /return false;\s*\}\s*crate::dlog!\([^;]*\);\s*self\.refresh_caps\(app, seed_url, sim_ip\);\s*true$/, 'asked after all of them');
+  assert.ok(!recover.includes('.await'), 'and the poll does not wait for the answer');
+
+  // A queue that fails: tried again after a wait, and when it has failed
+  // long enough under a circuit that answers, the user is told once and the
+  // asking goes on. Only a left region's poll and a lost session's end.
+  const failed = between(poll, 'Poll::Failed => {', '\n            };\n');
+  inOrder(failed, [
+    'let current = session.is_current_eq(&cap_url);',
+    'match after_failure(errors, current, session.is_live(&app), session.circuit_alive()) {',
+    'AfterFailure::Retry => {}',
+    'AfterFailure::Down => {',
+    'if !down {',
+    'down = true;',
+    'crate::bridge::caps::emit_event_queue_down(&app, &session.caps_map());',
+    'AfterFailure::End => {',
+    'AfterFailure::Lost => {',
+    'session.emit_live(&app, "session-lost", lost);',
+    'tokio::time::sleep(pause_after(errors)).await;',
+    'errors += 1;',
+    'continue;'
+  ], 'a poll failed');
+  assert.ok(!between(failed, 'AfterFailure::Down => {', 'AfterFailure::End => {').includes('break;'), 'a queue that is down is asked on');
+  assert.ok(between(failed, 'AfterFailure::End => {', 'AfterFailure::Lost => {').includes('break;'), 'a left one is not');
+  assert.match(failed, /session\.emit_live\(&app, "session-lost", lost\);\s*break;/, 'nor one of a session that is lost');
+  assert.equal(failed.split('break;').length, 3, 'and those are the two ways out');
+
+  // An event reply ends a run of failures, gives the recovery its tries
+  // back, and takes the banner down.
+  const good = between(poll, '\n            };\n', 'if let Some(id) =');
+  inOrder(good, ['errors = 0;', 'session.note_eq_healthy();', 'if down {', 'down = false;', 'say_queue_up(&app, &session);'], 'a poll that brought events');
+
+  // Up or down, the page hears of it only from the session it shows.
+  const up = between(eventqueue, 'fn say_queue_up(', '\n}\n');
+  inOrder(up, ['if session.is_live(app) {', 'emit_caps_status(app, Some(&session.caps_map()), "eventqueue");'], 'a queue that answers again');
+  assert.ok(
+    between(read('bridge/caps.rs'), 'pub fn emit_event_queue_down(', '\n}\n').includes('emit_caps_status(app, Some(&caps_with_the_queue_down(caps)), "eventqueue");'),
+    'a queue that is down is told as a region without one'
+  );
+});
+
 test('a block made here is kept under the name its write to the grid carries', () => {
   // The grid sends a group invitation with its sender's name and no id for
   // them, so the core can only meet a block by the name it was made under:
