@@ -529,11 +529,18 @@ impl Session {
         Some((std::mem::take(&mut st.im_threads), std::mem::take(&mut st.offline_seen)))
     }
 
-    /// Keep the inbound-filter set in step with a block/unblock the moment it is
-    /// sent - the sim never echoes the write back.
-    pub fn set_block_state(&self, id: &str, blocked: bool) {
+    /// Keep the inbound filters in step with a block the moment it is sent,
+    /// under the name the write carries - the sim never echoes the write back.
+    pub fn note_block(&self, id: &str, name: &str) {
         if let Some(st) = self.engine.lock().unwrap().as_mut() {
-            st.set_block_state(id, blocked);
+            st.note_block(id, name);
+        }
+    }
+
+    /// The same for an unblock.
+    pub fn note_unblock(&self, id: &str) {
+        if let Some(st) = self.engine.lock().unwrap().as_mut() {
+            st.note_unblock(id);
         }
     }
 

@@ -2433,7 +2433,7 @@ pub async fn sl_block_agent(
         true,
     )
     .await;
-    s.set_block_state(&agent_id, true);
+    s.note_block(&agent_id, &label);
     crate::dlog!("blocked {}", agent_id);
     Ok(json!({ "ok": true }))
 }
@@ -2465,7 +2465,7 @@ pub async fn sl_unblock_agent(
         true,
     )
     .await;
-    s.set_block_state(&agent_id, false);
+    s.note_unblock(&agent_id);
     crate::dlog!("unblocked {}", agent_id);
     Ok(json!({ "ok": true }))
 }

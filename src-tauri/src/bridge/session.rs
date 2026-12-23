@@ -202,6 +202,16 @@ pub struct SessionState {
     /// subset). Flag bits are exemptions - 0 is a full block, bit 1 spares
     /// text - which is how the grid's mute-list file encodes them.
     pub muted: HashMap<String, u32>,
+    /// Names blocked as names: the entries of the grid's list that carry no
+    /// id. Whatever bears such a name is unheard, whoever owns it - how an
+    /// object that comes back under a new id each time is kept quiet.
+    pub muted_names: HashSet<String>,
+    /// The account each blocked resident's entry names, by id (see
+    /// `account_key`). The grid sends a group invitation and a group notice
+    /// with their sender's name and no id for them, so a block can only meet
+    /// those by name. A row may outlive its block: it counts only while its
+    /// id is still blocked.
+    pub muted_accounts: HashMap<String, String>,
     /// Blocks and unblocks made this session (id -> Some(flags) / None for a
     /// removal), re-applied over every fetched list. The sim's file can predate
     /// a write that's already on the wire, so a fetch alone would undo it.
@@ -2046,7 +2056,7 @@ pub(crate) fn parse_mute_list(text: &str) -> Vec<Value> {
         if kind != MUTE_TYPE_AGENT && kind != MUTE_TYPE_BY_NAME {
             continue; // objects and groups aren't people
         }
-        if is_zero_uuid(id) || id.len() < 36 {
+        if !has_mute_id(id) {
             continue; // a by-name entry has no profile to open
         }
         out.push(json!({ "id": id, "name": name, "type": kind, "flags": flags }));
@@ -2088,9 +2098,32 @@ pub(crate) fn mute_key(id: &str) -> String {
 pub(crate) fn parse_mute_filters(text: &str) -> HashMap<String, u32> {
     text.lines()
         .filter_map(parse_mute_line)
-        .filter(|(_, id, _, _)| !is_zero_uuid(id) && id.len() >= 36)
+        .filter(|(_, id, _, _)| has_mute_id(id))
         .map(|(_, id, _, flags)| (mute_key(id), flags as u32))
         .collect()
+}
+
+/// Whether a mute-list line carries a real id (one made by name carries a null one).
+fn has_mute_id(id: &str) -> bool {
+    !is_zero_uuid(id) && id.len() >= 36
+}
+
+/// The names the mute-list file blocks as names: an entry of that type, or
+/// one whose id is no id. An entry without a name blocks nothing - every
+/// object nobody named would answer to it.
+pub(crate) fn parse_mute_names(text: &str) -> HashSet<String> {
+    text.lines()
+        .filter_map(parse_mute_line)
+        .filter(|(kind, id, name, _)| !name.is_empty() && (*kind == MUTE_TYPE_BY_NAME || !has_mute_id(id)))
+        .map(|(_, _, name, _)| name.to_string())
+        .collect()
+}
+
+/// The account a resident's name stands for, however it is spelled: "First
+/// Last", "first.last", and a Resident with or without that last name all meet.
+fn account_key(name: &str) -> String {
+    let joined = name.split_whitespace().collect::<Vec<_>>().join(".").to_lowercase();
+    joined.strip_suffix(".resident").unwrap_or(&joined).to_string()
 }
 
 impl SessionState {
@@ -2114,16 +2147,56 @@ impl SessionState {
         self.mute_flags(id).is_some_and(|flags| flags & MUTE_FLAG_TEXT_EXEMPT == 0)
     }
 
-    /// Record a block (full, flags 0) or unblock the moment its write is sent.
-    pub fn set_block_state(&mut self, id: &str, blocked: bool) {
-        let key = mute_key(id);
-        if blocked {
-            self.muted.insert(key.clone(), 0);
-            self.mute_overrides.insert(key, Some(0));
-        } else {
-            self.muted.remove(&key);
-            self.mute_overrides.insert(key, None);
+    /// Whether a name the grid put on chat, a message or a card is blocked as
+    /// a name. The entry holds the name as it was typed, so the two are
+    /// compared letter for letter.
+    pub fn is_muted_name(&self, name: &str) -> bool {
+        self.muted_names.contains(name.trim())
+    }
+
+    /// Whether a resident known by name alone is blocked: the entry of an id
+    /// whose text is blocked names the same account.
+    pub fn is_muted_account(&self, name: &str) -> bool {
+        let account = account_key(name);
+        self.muted_accounts.iter().any(|(id, held)| *held == account && self.is_muted_text(id))
+    }
+
+    /// Remember whose account a blocked resident's entry names. An entry
+    /// without a name names nobody - a sender without one would answer to it.
+    fn note_blocked_account(&mut self, id: &str, name: &str) {
+        let account = account_key(name);
+        if !account.is_empty() {
+            self.muted_accounts.insert(mute_key(id), account);
         }
+    }
+
+    /// Record a block (full, flags 0) the moment its write is sent, under the
+    /// name that write carries.
+    pub fn note_block(&mut self, id: &str, name: &str) {
+        let key = mute_key(id);
+        self.muted.insert(key.clone(), 0);
+        self.mute_overrides.insert(key, Some(0));
+        self.note_blocked_account(id, name);
+    }
+
+    /// Record an unblock the moment its write is sent.
+    pub fn note_unblock(&mut self, id: &str) {
+        let key = mute_key(id);
+        self.muted.remove(&key);
+        self.mute_overrides.insert(key, None);
+    }
+
+    /// Take a freshly fetched mute-list file as the block list, and hand back
+    /// the people on it.
+    fn take_mute_list(&mut self, text: &str) -> Vec<Value> {
+        let people = parse_mute_list(text);
+        self.muted = parse_mute_filters(text);
+        self.muted_names = parse_mute_names(text);
+        for person in &people {
+            self.note_blocked_account(&inst_str(person, "id"), &inst_str(person, "name"));
+        }
+        self.apply_mute_overrides();
+        people
     }
 
     /// Lay this session's own blocks/unblocks back over a freshly fetched list.
@@ -2340,11 +2413,13 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                 String::new()
             };
             // The block list: the sim keeps relaying chat from blocked residents
-            // (and their objects), so dropping it is the viewer's job.
+            // (and their objects), so dropping it is the viewer's job. A name
+            // blocked as a name silences whoever and whatever speaks under it.
             if !is_self
                 && (source == "agent" && state.is_muted_text(&source_id)
                     || source == "object"
-                        && (state.is_muted_text(&source_id) || state.is_muted_text(&owner_id)))
+                        && (state.is_muted_text(&source_id) || state.is_muted_text(&owner_id))
+                    || state.is_muted_name(&raw_name))
             {
                 return actions;
             }
@@ -2534,9 +2609,7 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                 if let Some(x) = state.xfers.remove(&id) {
                     if x.kind == "mute-list" {
                         let text = String::from_utf8_lossy(&x.data).to_string();
-                        let people = parse_mute_list(&text);
-                        state.muted = parse_mute_filters(&text);
-                        state.apply_mute_overrides();
+                        let people = state.take_mute_list(&text);
                         crate::dlog!("mute list: {} blocked person/people", people.len());
                         let ids: Vec<String> = people
                             .iter()
@@ -3285,10 +3358,14 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                 return actions;
             }
             let owner_id = inst_str(&d, "OwnerID");
-            if state.is_muted(&inst_str(&d, "ObjectID")) || state.is_muted(&owner_id) {
+            let wire_name = inst_text(&d, "ObjectName");
+            if state.is_muted(&inst_str(&d, "ObjectID"))
+                || state.is_muted(&owner_id)
+                || state.is_muted_name(&wire_name)
+            {
                 return actions;
             }
-            let (object_name, unnamed) = name_or_stand_in(inst_text(&d, "ObjectName"), object_default_name);
+            let (object_name, unnamed) = name_or_stand_in(wire_name, object_default_name);
             let message = inst_text(&d, "Message");
             // A group that owns the object is named as a group: looked up
             // among residents it has no name, and the card would wait for
@@ -4802,13 +4879,14 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
             // session, and refusing it over them would silence the whole group
             // for everyone else - so it is joined as usual, minus their line.
             // A blocked group itself still opens nothing.
+            let from_name = str_field(mp, &["from_name", "fromName"]);
             let muted_session = state.is_muted_text(&session_id);
-            let muted_sender = state.is_muted_text(&from_id) || muted_session;
+            let muted_sender =
+                state.is_muted_text(&from_id) || muted_session || state.is_muted_name(&from_name);
             let our_group = state.groups.contains(&session_id.to_lowercase()) && !muted_session;
             if muted_sender && !our_group && !state.im_rosters.contains_key(&session_id) {
                 return actions;
             }
-            let from_name = str_field(mp, &["from_name", "fromName"]);
             state.cache_name(&from_id, &from_name);
             let display = state.cached_name(&from_id).unwrap_or(&from_name).to_string();
             actions.push(Action::ResolveNames(vec![from_id.clone()]));
@@ -5363,11 +5441,16 @@ fn route_im(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
     // and the group for session chat, so a blocked object or group is checked
     // there. AgentID is the owner for an object IM and the group for a group
     // invitation (3), so the sender check covers a blocked owner or group.
+    // A name blocked as a name silences whatever is signed with it. And a
+    // group invitation gives no id for the resident who sent it, only their
+    // name: a blocked resident's is met by that.
     let is_reply_dialog = matches!(dialog, 5 | 6 | 23 | 24 | 39 | 40);
     if !is_reply_dialog
         && (state.is_muted_text(&from_id)
             || (matches!(dialog, 19 | 31) && state.is_muted(&im_id))
-            || (is_session && state.is_muted_text(&im_id)))
+            || (is_session && state.is_muted_text(&im_id))
+            || state.is_muted_name(&from_name)
+            || (dialog == 3 && state.is_muted_account(&from_name)))
     {
         return actions;
     }
@@ -5523,6 +5606,12 @@ fn route_im(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             };
             if state.is_muted_text(&group_id) {
                 return actions; // the group itself is blocked
+            }
+            // A notice names its author and, where AgentID is the group,
+            // gives no id for them: a blocked resident's is met by name. One
+            // the user asks to read (37) is theirs to read all the same.
+            if dialog == 32 && state.is_muted_account(&from_name) {
+                return actions;
             }
             let (subject, body) = split_notice_text(&text);
             // A notice we asked for by id (37 answers GroupNoticeRequest) is
@@ -6402,14 +6491,12 @@ mod tests {
         let mut st = me_state();
         // A block sent while the (older) list file is in flight must not be
         // undone when that file lands.
-        st.set_block_state(OTHER, true);
-        st.muted = parse_mute_filters("");
-        st.apply_mute_overrides();
+        st.note_block(OTHER, "Ruth Resident");
+        st.take_mute_list("");
         assert!(st.is_muted_text(OTHER));
         // Same for an unblock racing a file that still carries the entry.
-        st.set_block_state(OTHER, false);
-        st.muted = parse_mute_filters(&format!("1 {OTHER} Ruth Resident|0\n"));
-        st.apply_mute_overrides();
+        st.note_unblock(OTHER);
+        st.take_mute_list(&format!("1 {OTHER} Ruth Resident|0\n"));
         assert!(!st.is_muted(OTHER));
     }
 
@@ -6698,6 +6785,211 @@ mod tests {
         }));
         assert!(st.is_muted("66666666-6666-6666-6666-666666666666"));
         assert!(!st.is_muted("77777777-7777-7777-7777-777777777777"));
+    }
+
+    const NO_ID: &str = "00000000-0000-0000-0000-000000000000";
+
+    fn mute_list_packet(id: u64, text: &str) -> Value {
+        let mut data = (text.len() as u32).to_be_bytes().to_vec();
+        data.extend_from_slice(text.as_bytes());
+        json!({
+            "name": "SendXferPacket",
+            "blocks": {
+                "XferID": [{ "ID": id.to_string(), "Packet": 0x8000_0000u32 }],
+                "DataPacket": [{ "Data": B64.encode(&data) }],
+            },
+        })
+    }
+
+    #[test]
+    fn names_blocked_as_names_are_read_from_the_list() {
+        let text = format!(
+            "0 {NO_ID} Spam Cube|0\n\
+             2 {NO_ID} Ghost Box|0\n\
+             0 88888888-8888-8888-8888-888888888888 Old Name|0\n\
+             1 55555555-5555-5555-5555-555555555555 Rude Resident|0\n\
+             2 66666666-6666-6666-6666-666666666666 Spammy Object|0\n\
+             1 6666 Half An Id|0\n\
+             0 {NO_ID} |0\n\
+             0 {NO_ID}\n"
+        );
+        let expected: HashSet<String> =
+            ["Spam Cube", "Ghost Box", "Old Name", "Half An Id"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(
+            parse_mute_names(&text),
+            expected,
+            "an entry made by name and one whose id is none, and no entry without a name"
+        );
+    }
+
+    #[test]
+    fn block_list_fetch_fills_the_names_and_the_accounts() {
+        let mut st = me_state();
+        st.now_ms = 1;
+        st.xfers.insert(4244, XferIn { kind: "mute-list".into(), ..Default::default() });
+        route(&mut st, &mute_list_packet(4244, &format!("0 {NO_ID} Spam Cube|0\n1 {OTHER} Ruth Resident|0\n")));
+        assert!(st.is_muted_name("Spam Cube"));
+        assert!(st.is_muted_account("ruth.resident"));
+        // The next list is the whole truth about names: one gone from it speaks again.
+        st.xfers.insert(4245, XferIn { kind: "mute-list".into(), ..Default::default() });
+        route(&mut st, &mute_list_packet(4245, &format!("1 {OTHER} Ruth Resident|0\n")));
+        assert!(!st.is_muted_name("Spam Cube"));
+        assert!(st.is_muted_account("ruth.resident"));
+    }
+
+    #[test]
+    fn an_account_is_the_same_however_its_name_is_spelled() {
+        for name in ["Ruth Resident", "ruth.resident", "Ruth", "ruth", "  RUTH   resident "] {
+            assert_eq!(account_key(name), "ruth", "{name}");
+        }
+        assert_eq!(account_key("Bob Linden"), "bob.linden");
+        assert_eq!(account_key("bob.linden"), "bob.linden");
+        assert_eq!(account_key("Resident"), "resident", "a first name here, not a last one");
+        assert_eq!(account_key(""), "");
+    }
+
+    #[test]
+    fn chat_under_a_name_blocked_as_a_name_is_dropped() {
+        let cube = "66666666-6666-6666-6666-666666666666";
+        let mut st = me_state();
+        st.take_mute_list(&format!("0 {NO_ID} Spam Cube|0\n"));
+        // Whatever id the object comes back under, and whoever owns it.
+        assert!(route(&mut st, &chat_packet(2, 1, 1, "Spam Cube", cube, "buy now")).is_empty());
+        assert!(route(&mut st, &chat_packet(2, 1, 1, "Spam Cube", "77777777-7777-7777-7777-777777777777", "buy now")).is_empty());
+        // A resident speaking under that very name is unheard too.
+        assert!(route(&mut st, &chat_packet(1, 1, 1, "Spam Cube", OTHER, "hello")).is_empty());
+        // Spaces around the name on the packet do not hide it.
+        assert!(route(&mut st, &chat_packet(2, 1, 1, " Spam Cube ", cube, "buy now")).is_empty());
+        // Letter for letter: another spelling is another name.
+        assert!(emit_of(&route(&mut st, &chat_packet(2, 1, 1, "spam cube", cube, "hi")), "chat").is_some());
+        // What the user says is never unheard, whatever they are called.
+        let a = route(&mut st, &chat_packet(1, 1, 1, "Spam Cube", ME, "testing"));
+        assert_eq!(emit_of(&a, "chat").expect("the user's own line")["outgoing"], true);
+        // An entry without a name does not silence what nobody named.
+        st.take_mute_list(&format!("0 {NO_ID} |0\n"));
+        assert!(emit_of(&route(&mut st, &chat_packet(2, 1, 1, "", cube, "hi")), "chat").is_some());
+    }
+
+    #[test]
+    fn messages_and_offers_under_a_name_blocked_as_a_name_are_dropped() {
+        let cube = "66666666-6666-6666-6666-666666666666";
+        let tx = "33333333-3333-3333-3333-333333333333";
+        let named = |packet: Value| im_signed(packet, "Spam Cube");
+        let mut st = me_state();
+        st.take_mute_list(&format!("0 {NO_ID} Spam Cube|0\n"));
+        assert!(route(&mut st, &named(im_packet(19, OTHER, ME, false, cube, "spam", ""))).is_empty(), "an object's message");
+        assert!(route(&mut st, &named(im_packet(31, OTHER, ME, false, cube, "spam", ""))).is_empty(), "its alert form");
+        assert!(route(&mut st, &named(im_packet(9, OTHER, ME, false, tx, "Blue Hat", ""))).is_empty(), "an item it hands over");
+        assert!(route(&mut st, &named(im_packet(0, OTHER, ME, false, NO_ID, "hello", ""))).is_empty(), "a resident's message");
+        // The user's own object under that name is unheard too.
+        assert!(route(&mut st, &named(im_packet(19, ME, ME, false, cube, "sold", ""))).is_empty());
+        // An answer to something the user sent still lands.
+        let a = route(&mut st, &named(im_packet(23, OTHER, ME, false, tx, "", "")));
+        assert!(emit_of(&a, "teleport-accepted").is_some());
+        // Any other name comes through.
+        let a = route(&mut st, &im_signed(im_packet(19, OTHER, ME, false, cube, "Rent is due", ""), "Rental Box"));
+        assert!(emit_of(&a, "chat").is_some());
+    }
+
+    #[test]
+    fn a_session_line_under_a_name_blocked_as_a_name_is_dropped() {
+        let mut st = me_state();
+        st.take_mute_list(&format!("0 {NO_ID} Ruth|0\n"));
+        let session = "55555555-5555-5555-5555-555555555555";
+        let body = json!({ "instantmessage": { "message_params": {
+            "from_id": OTHER, "id": session, "from_name": "Ruth", "message": "ping",
+        } } });
+        // Nobody blocked by name pulls the user into a conference.
+        assert!(route_eq(&mut st, "ChatterBoxInvitation", &body).is_empty());
+        // In a session already open their line is dropped and the session kept.
+        st.im_rosters.insert(session.into(), ImRoster::default());
+        let a = route_eq(&mut st, "ChatterBoxInvitation", &body);
+        assert!(emit_of(&a, "im").is_none());
+        assert!(a.iter().any(|x| matches!(x, Action::AcceptChatSession { .. })));
+    }
+
+    #[test]
+    fn a_url_card_from_an_object_blocked_by_name_is_dropped() {
+        let load_url = |name: &str| {
+            json!({
+                "name": "LoadURL",
+                "blocks": { "Data": [{
+                    "ObjectName": B64.encode(format!("{name}\0").as_bytes()),
+                    "ObjectID": "d0000000-0000-0000-0000-000000000001",
+                    "OwnerID": OTHER, "OwnerIsGroup": false,
+                    "Message": B64.encode(b"Visit us\0"), "URL": B64.encode(b"https://example.com\0"),
+                }] }
+            })
+        };
+        let mut st = me_state();
+        st.take_mute_list(&format!("0 {NO_ID} Spam Sign|0\n"));
+        assert!(route(&mut st, &load_url("Spam Sign")).is_empty());
+        assert!(emit_of(&route(&mut st, &load_url("Sign")), "event").is_some());
+    }
+
+    // The grid names the resident who sent a group invitation and gives no id
+    // for them (AgentID is the group), so their block is met by their name.
+    #[test]
+    fn a_group_invitation_from_a_blocked_resident_is_dropped() {
+        let group = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+        let mut bucket = 0i32.to_be_bytes().to_vec();
+        bucket.extend_from_slice(&[0xAB; 16]);
+        let invite = |from: &str| {
+            im_signed(group_invite_packet(group, "33333333-3333-3333-3333-333333333333", "Come join us", &bucket), from)
+        };
+        let listed = |entry: &str| {
+            let mut st = me_state();
+            st.take_mute_list(&format!("1 {OTHER} {entry}\n"));
+            st
+        };
+        let shown = |st: &mut SessionState, from: &str| emit_of(&route(st, &invite(from)), "event").is_some();
+        // However the entry spells them, and however the grid does.
+        for entry in ["Ruth Resident|0", "ruth.resident|0", "Ruth|0"] {
+            for from in ["Ruth Resident", "ruth.resident", "ruth", "Ruth"] {
+                assert!(route(&mut listed(entry), &invite(from)).is_empty(), "{entry} / {from}");
+            }
+        }
+        assert!(route(&mut listed("Bob Linden|0"), &invite("bob.linden")).is_empty());
+        // Another account's invitation is still a card.
+        assert!(shown(&mut listed("Bob Linden|0"), "bob"));
+        assert!(shown(&mut listed("Ruth Resident|0"), "Ann Resident"));
+        // An entry that spares text spares the invitation.
+        assert!(shown(&mut listed("Ruth Resident|1"), "Ruth Resident"));
+        // Unblocked, they invite again; blocked in this session, they do not.
+        let mut st = listed("Ruth Resident|0");
+        st.note_unblock(OTHER);
+        assert!(shown(&mut st, "Ruth Resident"));
+        let mut st = me_state();
+        st.note_block(OTHER, "ruth.resident");
+        assert!(route(&mut st, &invite("Ruth Resident")).is_empty());
+        // An entry without a name names nobody: a sender without one is no match.
+        let mut st = me_state();
+        st.note_block(OTHER, "");
+        assert!(shown(&mut st, ""));
+        // A resident the list names anew is known by that name alone,
+        // however their id was spelled when the old one was kept.
+        let lettered = "abcdef00-1111-2222-3333-444444444444";
+        let mut st = me_state();
+        st.note_block(&lettered.to_uppercase(), "ruth.resident");
+        st.take_mute_list(&format!("1 {lettered} Ruthie Resident|0\n"));
+        assert!(shown(&mut st, "Ruth Resident"));
+        assert!(route(&mut st, &invite("ruthie")).is_empty());
+    }
+
+    #[test]
+    fn a_live_group_notice_written_by_a_blocked_resident_is_dropped() {
+        let group = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+        let notice = "66666666-6666-6666-6666-666666666666";
+        let mut st = me_state();
+        st.take_mute_list(&format!("1 {OTHER} Ruth Resident|0\n"));
+        // AgentID is the group: only the name says who wrote it.
+        assert!(route(&mut st, &notice_packet(32, group, notice, "Ruth Resident")).is_empty());
+        // One the user asks to read is read all the same.
+        let a = route(&mut st, &notice_packet(37, group, notice, "Ruth Resident"));
+        assert!(emit_of(&a, "group-notice-detail").is_some());
+        // Anybody else's notice is a card.
+        let a = route(&mut st, &notice_packet(32, group, "77777777-7777-7777-7777-777777777777", "Ann Resident"));
+        assert_eq!(emit_of(&a, "event").expect("card")["kind"], "group-notice");
     }
 
     #[test]

@@ -858,7 +858,7 @@ mod tests {
         // Nothing is asked about a blocked resident, and a page that arrives
         // after the block is not shown.
         let mut st = SessionState { agent_id: ME.into(), ..Default::default() };
-        st.set_block_state(PEER, true);
+        st.note_block(PEER, "");
         assert_eq!(st.im_history_begin(PEER, T), Err("blocked"));
         assert_eq!(st.im_history_hand_over(ME, PEER, rows(&[(T, PEER, "hello")])), Err("blocked"));
     }

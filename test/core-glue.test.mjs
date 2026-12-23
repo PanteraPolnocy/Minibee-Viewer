@@ -160,3 +160,21 @@ test('voice endpoints of a region next door that answer late are not kept', () =
   inOrder(retarget, ['self.retarget(addr);', '.neighbour_voice'], 'a circuit turned to its new region');
   assert.match(retarget, /\.neighbour_voice\s*\.lock\(\)\s*\.unwrap\(\)\s*\.clear\(\);/);
 });
+
+test('a block made here is kept under the name its write to the grid carries', () => {
+  // The grid sends a group invitation with its sender's name and no id for
+  // them, so the core can only meet a block by the name it was made under:
+  // the one sent to the grid, and the same one kept.
+  const commands = read('commands.rs');
+  const block = between(commands, 'pub async fn sl_block_agent(', '\n}\n');
+  inOrder(block, [
+    'let label = name.unwrap_or_default();',
+    '"MuteName": vstr(&label),',
+    's.note_block(&agent_id, &label);'
+  ], 'a block');
+  const unblock = between(commands, 'pub async fn sl_unblock_agent(', '\n}\n');
+  inOrder(unblock, ['"RemoveMuteListEntry"', 's.note_unblock(&agent_id);'], 'an unblock');
+  const circuit = read('bridge/circuit.rs');
+  assert.ok(between(circuit, 'pub fn note_block(', '\n    }\n').includes('st.note_block(id, name);'), 'handed on to the session with its name');
+  assert.ok(between(circuit, 'pub fn note_unblock(', '\n    }\n').includes('st.note_unblock(id);'), 'as an unblock is');
+});
