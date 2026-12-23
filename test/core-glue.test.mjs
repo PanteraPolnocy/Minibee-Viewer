@@ -65,7 +65,53 @@ test('a logout ends a reconnect that is under way, whichever of its steps it is 
   // And a logout says so before anything in it can fail: with no session
   // left to log out of, it still ends the reconnect.
   const logout = between(read('commands.rs'), 'pub async fn sl_logout(', '\n}\n');
-  inOrder(logout, ['state.creds.clear();', 'state.logout_gen.fetch_add(1,', 'active_ids(&state)?'], 'a logout');
+  inOrder(logout, ['state.creds.clear();', 'state.logout_gen.fetch_add(1,', 'send_logout(&state).await?'], 'a logout');
+});
+
+test('the app going away logs a live session out, and waits for the grid no longer than a logout does', () => {
+  // However the app ends - its window closed, a second press on the close
+  // button, a restart into an update - the core hears of it in one place.
+  const lib = read('lib.rs');
+  const run = between(lib, '.build(tauri::generate_context!())', '\n}\n');
+  inOrder(run, [
+    '.run(|app, event| {',
+    'if let tauri::RunEvent::Exit = event {',
+    'commands::logout_on_exit(app);'
+  ], 'the way out');
+  assert.ok(!lib.includes('.run(tauri::generate_context!())'), 'the app is not run without that place');
+
+  // The grid is told by the steps of a logout by hand: every circuit out of
+  // reach, the others closed, and the request sent so that it is sent again
+  // when it is lost.
+  const commands = read('commands.rs');
+  const said = between(commands, 'async fn send_logout(', '\n}\n');
+  inOrder(said, [
+    'let (s, agent, sess) = active_ids(state)?;',
+    'detach_all_sessions(state)',
+    'other.close();',
+    '"LogoutRequest"',
+    'Ok(s)'
+  ], 'a logout said');
+  assert.match(said, /"LogoutRequest",\s*&json!\(\{ "AgentData": \[\{ "AgentID": agent, "SessionID": sess \}\] \}\),\s*true,\s*\)/);
+  const logout = between(commands, 'pub async fn sl_logout(', '\n}\n');
+  inOrder(logout, [
+    'send_logout(&state).await?',
+    'minibee-viewer://disconnected',
+    'tokio::spawn(finish_logout(s));'
+  ], 'a logout by hand');
+
+  // A logout by hand lets the page go on and waits behind its back; the way
+  // out has nothing to go on to, and waits itself - for the grid's reply, and
+  // no longer than a logout does.
+  const exit = between(commands, 'pub fn logout_on_exit(', '\n}\n');
+  inOrder(exit, [
+    'tauri::async_runtime::block_on(',
+    'if let Ok(s) = send_logout(&state).await {',
+    'finish_logout(s).await;'
+  ], 'the way out');
+  const finish = between(commands, 'async fn finish_logout(', '\n}\n');
+  inOrder(finish, ['s.wait_logout_ack(LOGOUT_GRACE).await', 's.close();'], 'the end of a logout');
+  assert.match(commands, /const LOGOUT_GRACE: Duration = Duration::from_secs\(3\);/);
 });
 
 test('a resident the name capability gave no name for is asked for over the circuit', () => {

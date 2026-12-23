@@ -6,7 +6,7 @@ use std::time::Duration;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::bridge::session::{Maturity, ParcelSnapshot};
 use crate::bridge::state::{viewer_identity_for_product, AppState};
@@ -2942,21 +2942,13 @@ pub async fn sl_reply_script_dialog(
 /// datagram was lost.
 const LOGOUT_GRACE: Duration = Duration::from_secs(3);
 
-/// Log out: send LogoutRequest, then close the circuit. The circuit leaves the
-/// shared state at once (no command or late emit can reach it) and the UI is
-/// told `disconnected` right away, exactly as the routed LogoutReply used to
-/// do a moment later - the login screen appears as before, and the close guard
-/// is released even on a sim that never answers. The socket and tasks go away
-/// as soon as the reply lands, or after LOGOUT_GRACE at the latest.
-#[tauri::command]
-pub async fn sl_logout(app: AppHandle, state: State<'_, Arc<AppState>>) -> Cmd {
-    // On an explicit logout, drop the cached reconnect credentials, and make
-    // sure a reconnect whose HTTP login is still in flight cannot restore them.
-    state.creds.clear();
-    *state.currency.lock().unwrap() = None;
-    state.logout_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let (s, agent, sess) = active_ids(&state)?;
-    for other in detach_all_sessions(&state) {
+/// What a logout says to the grid. Every circuit leaves the shared state at
+/// once (no command or late emit can reach it), the ones beside the active
+/// one are closed, and the active one sends its LogoutRequest. It is handed
+/// back still open: its reply is the caller's to wait for.
+async fn send_logout(state: &AppState) -> Result<Arc<circuit::Session>, String> {
+    let (s, agent, sess) = active_ids(state)?;
+    for other in detach_all_sessions(state) {
         if !Arc::ptr_eq(&other, &s) {
             other.close();
         }
@@ -2967,13 +2959,47 @@ pub async fn sl_logout(app: AppHandle, state: State<'_, Arc<AppState>>) -> Cmd {
         true,
     )
     .await;
+    Ok(s)
+}
+
+/// The end of a logout: the socket and tasks go away as soon as the sim's
+/// reply lands, or after LOGOUT_GRACE at the latest.
+async fn finish_logout(s: Arc<circuit::Session>) {
+    let acked = s.wait_logout_ack(LOGOUT_GRACE).await;
+    crate::dlog!("logout: closing circuit (LogoutReply {})", if acked { "received" } else { "not received" });
+    s.close();
+}
+
+/// Log out: send LogoutRequest, then close the circuit. The UI is told
+/// `disconnected` right away, exactly as the routed LogoutReply used to do a
+/// moment later - the login screen appears as before, and the close guard is
+/// released even on a sim that never answers.
+#[tauri::command]
+pub async fn sl_logout(app: AppHandle, state: State<'_, Arc<AppState>>) -> Cmd {
+    // On an explicit logout, drop the cached reconnect credentials, and make
+    // sure a reconnect whose HTTP login is still in flight cannot restore them.
+    state.creds.clear();
+    *state.currency.lock().unwrap() = None;
+    state.logout_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let s = send_logout(&state).await?;
     let _ = app.emit("minibee-viewer://disconnected", json!({}));
-    tokio::spawn(async move {
-        let acked = s.wait_logout_ack(LOGOUT_GRACE).await;
-        crate::dlog!("logout: closing circuit (LogoutReply {})", if acked { "received" } else { "not received" });
-        s.close();
-    });
+    tokio::spawn(finish_logout(s));
     Ok(json!({ "ok": true }))
+}
+
+/// The app is going away - its window closed, or a restart into an update -
+/// with a session still live: the grid is told, as a logout by hand tells it.
+/// Without that the avatar stands in the region until the sim gives the
+/// circuit up, and a login in that time is refused as one already there. The
+/// way out waits for the sim's reply no longer than a logout does.
+pub fn logout_on_exit(app: &AppHandle) {
+    let Some(state) = app.try_state::<Arc<AppState>>() else { return };
+    let state = state.inner().clone();
+    tauri::async_runtime::block_on(async move {
+        if let Ok(s) = send_logout(&state).await {
+            finish_logout(s).await;
+        }
+    });
 }
 
 // Teleport flags used when accepting a lure.

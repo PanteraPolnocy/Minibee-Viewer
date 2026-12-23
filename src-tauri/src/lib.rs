@@ -255,6 +255,12 @@ pub fn run() {
             bridge::caps::sl_chat_session_moderate,
             bridge::chathistory::sl_im_history,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        // However the app goes away, a session still live is logged out first.
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                commands::logout_on_exit(app);
+            }
+        });
 }
