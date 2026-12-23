@@ -2743,6 +2743,16 @@ pub async fn sl_parcel_return_objects(
     Ok(json!({ "ok": true }))
 }
 
+/// What sets a parcel's autoreturn. The minutes are held to what the field's
+/// signed 32 bits carry: a number past their end used to wrap on the way out -
+/// 4294967296 to 0, which switches autoreturn off.
+fn autoreturn_request(agent: &str, sess: &str, local_id: i64, minutes: i64) -> Value {
+    json!({
+        "AgentData": [{ "AgentID": agent, "SessionID": sess }],
+        "ParcelData": [{ "LocalID": local_id, "OtherCleanTime": minutes.clamp(0, i32::MAX as i64) }],
+    })
+}
+
 /// Set the parcel's autoreturn (minutes; 0 disables).
 #[tauri::command]
 pub async fn sl_parcel_set_autoreturn(
@@ -2758,15 +2768,8 @@ pub async fn sl_parcel_set_autoreturn(
     // Autoreturn is a write: never apply it to whichever parcel now owns a
     // LocalID the form captured somewhere else.
     parcel_is_the_one_meant(s.parcel_snapshot().as_ref(), &region_id, local_id)?;
-    s.send_encoded(
-        "ParcelSetOtherCleanTime",
-        &json!({
-            "AgentData": [{ "AgentID": agent, "SessionID": sess }],
-            "ParcelData": [{ "LocalID": local_id, "OtherCleanTime": minutes.max(0) }],
-        }),
-        true,
-    )
-    .await;
+    s.send_encoded("ParcelSetOtherCleanTime", &autoreturn_request(&agent, &sess, local_id, minutes), true)
+        .await;
     Ok(json!({ "ok": true }))
 }
 
@@ -3265,6 +3268,27 @@ mod tests {
         assert!(!resumed_after_logout(true, true));
         assert!(!resumed_after_logout(false, false));
         assert!(!resumed_after_logout(false, true));
+    }
+
+    #[test]
+    fn an_autoreturn_past_what_the_message_holds_arrives_as_its_largest_number() {
+        const AGENT: &str = "11111111-1111-1111-1111-111111111111";
+        const SESSION: &str = "22222222-2222-2222-2222-222222222222";
+        let reg = crate::codec::template::build_registry();
+        // The minutes as the grid reads them off the message.
+        let arrives = |minutes: i64| {
+            let request = autoreturn_request(AGENT, SESSION, 7, minutes);
+            let packet = crate::codec::encode(&reg, "ParcelSetOtherCleanTime", &request, 1, 0).unwrap();
+            let arrived = crate::codec::decode(&reg, &packet).unwrap();
+            assert_eq!(arrived["blocks"]["AgentData"][0], json!({ "AgentID": AGENT, "SessionID": SESSION }));
+            assert_eq!(arrived["blocks"]["ParcelData"][0]["LocalID"], 7);
+            arrived["blocks"]["ParcelData"][0]["OtherCleanTime"].as_i64().unwrap()
+        };
+        assert_eq!((arrives(90), arrives(0), arrives(-5)), (90, 0, 0));
+        let most = i32::MAX as i64;
+        assert_eq!(arrives(most), most);
+        // One more used to arrive as a negative number, and 2^32 as 0: off.
+        assert_eq!((arrives(most + 1), arrives(1 << 32), arrives(i64::MAX)), (most, most, most));
     }
 
     #[test]
