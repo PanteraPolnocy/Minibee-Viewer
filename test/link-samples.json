@@ -8,8 +8,7 @@
     "link reads as the name), so only the rest of it is compared. A line added here is a",
     "line both grammars answer for.",
     "Not held here: the next-line control (U+0085) and the zero-width no-break space (U+FEFF),",
-    "which only one of the two reads as a blank; and a coordinate of sixteen digits or more,",
-    "which the page rounds and the core reads to the digit or, where it is too long, not at all."
+    "which only one of the two reads as a blank."
   ],
   "samples": [
     {
@@ -353,14 +352,14 @@
       "line": "app secondlife:///app/teleport/Natoma/1/2/3",
       "segments": [
         { "text": "app " },
-        { "url": "secondlife:///app/teleport/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false }
+        { "url": "secondlife:///app/teleport/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" }
       ]
     },
     {
       "line": "app secondlife:///app/maptrackavatar/11223344-5566-7788-99aa-bbccddeeff00",
       "segments": [
         { "text": "app " },
-        { "url": "secondlife:///app/maptrackavatar/11223344-5566-7788-99aa-bbccddeeff00", "kind": "slurl", "trusted": true, "bracketed": false }
+        { "url": "secondlife:///app/maptrackavatar/11223344-5566-7788-99aa-bbccddeeff00", "kind": "slurl", "trusted": true, "bracketed": false, "label": "secondlife:///app/maptrackavatar/11223344-5566-7788-99aa-bbccddeeff00" }
       ]
     },
     {
@@ -862,6 +861,360 @@
       "line": "   ",
       "segments": [
         { "text": "   " }
+      ]
+    },
+    {
+      "line": "wiki (http://en.wikipedia.org/wiki/Foo_(bar)) done",
+      "segments": [
+        { "text": "wiki (" },
+        { "url": "http://en.wikipedia.org/wiki/Foo_(bar)", "kind": "http", "trusted": false, "bracketed": false, "label": "http://en.wikipedia.org/wiki/Foo_(bar)" },
+        { "text": ") done" }
+      ]
+    },
+    {
+      "line": "see (https://example.com/a(b)c) ok",
+      "segments": [
+        { "text": "see (" },
+        { "url": "https://example.com/a(b)c", "kind": "http", "trusted": false, "bracketed": false, "label": "https://example.com/a(b)c" },
+        { "text": ") ok" }
+      ]
+    },
+    {
+      "line": "nested https://example.com/((a)) end",
+      "segments": [
+        { "text": "nested " },
+        { "url": "https://example.com/((a))", "kind": "http", "trusted": false, "bracketed": false, "label": "https://example.com/((a))" },
+        { "text": " end" }
+      ]
+    },
+    {
+      "line": "stray https://example.com/a)b(c) end",
+      "segments": [
+        { "text": "stray " },
+        { "url": "https://example.com/a)b(c)", "kind": "http", "trusted": false, "bracketed": false, "label": "https://example.com/a)b(c)" },
+        { "text": " end" }
+      ]
+    },
+    {
+      "line": "tail (https://example.com/x_(y))).",
+      "segments": [
+        { "text": "tail (" },
+        { "url": "https://example.com/x_(y)", "kind": "http", "trusted": false, "bracketed": false, "label": "https://example.com/x_(y)" },
+        { "text": "))." }
+      ]
+    },
+    {
+      "line": "open https://example.com/a(b end",
+      "segments": [
+        { "text": "open " },
+        { "url": "https://example.com/a(b", "kind": "http", "trusted": false, "bracketed": false, "label": "https://example.com/a(b" },
+        { "text": " end" }
+      ]
+    },
+    {
+      "line": "dots https://example.com/a(b).) end",
+      "segments": [
+        { "text": "dots " },
+        { "url": "https://example.com/a(b)", "kind": "http", "trusted": false, "bracketed": false, "label": "https://example.com/a(b)" },
+        { "text": ".) end" }
+      ]
+    },
+    {
+      "line": "closed https://example.com/a)) end",
+      "segments": [
+        { "text": "closed " },
+        { "url": "https://example.com/a", "kind": "http", "trusted": false, "bracketed": false, "label": "https://example.com/a" },
+        { "text": ")) end" }
+      ]
+    },
+    {
+      "line": "(secondlife://Burning%20Life%20(Hyper)/27/210/30)",
+      "segments": [
+        { "text": "(" },
+        { "url": "secondlife://Burning%20Life%20(Hyper)/27/210/30", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Burning Life (Hyper) (27, 210, 30)" },
+        { "text": ")" }
+      ]
+    },
+    {
+      "line": "[https://example.com/Foo_(bar)) Label]",
+      "segments": [
+        { "url": "https://example.com/Foo_(bar)", "kind": "http", "trusted": false, "bracketed": true, "label": "Label" }
+      ]
+    },
+    {
+      "line": "far secondlife://Natoma/999999999999999/1/2",
+      "segments": [
+        { "text": "far " },
+        { "url": "secondlife://Natoma/999999999999999/1/2", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (999999999999999, 1, 2)" }
+      ]
+    },
+    {
+      "line": "too far secondlife://Natoma/1000000000000000/1/2",
+      "segments": [
+        { "text": "too far " },
+        { "url": "secondlife://Natoma/1000000000000000/1/2", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma" }
+      ]
+    },
+    {
+      "line": "high secondlife://Natoma/1/2/1234567890123456789",
+      "segments": [
+        { "text": "high " },
+        { "url": "secondlife://Natoma/1/2/1234567890123456789", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 25)" }
+      ]
+    },
+    {
+      "line": "zeros secondlife://Natoma/0000000000000128/64/25",
+      "segments": [
+        { "text": "zeros " },
+        { "url": "secondlife://Natoma/0000000000000128/64/25", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma" }
+      ]
+    },
+    {
+      "line": "long secondlife://Natoma/12345678901234567890123/5/6",
+      "segments": [
+        { "text": "long " },
+        { "url": "secondlife://Natoma/12345678901234567890123/5/6", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma" }
+      ]
+    },
+    {
+      "line": "low secondlife://Natoma/-999999999999999/-1/-2",
+      "segments": [
+        { "text": "low " },
+        { "url": "secondlife://Natoma/-999999999999999/-1/-2", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (-999999999999999, -1, -2)" }
+      ]
+    },
+    {
+      "line": "too low secondlife://Natoma/-1234567890123456/1/2",
+      "segments": [
+        { "text": "too low " },
+        { "url": "secondlife://Natoma/-1234567890123456/1/2", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma" }
+      ]
+    },
+    {
+      "line": "signed secondlife://Natoma/+999999999999999/+1/+2",
+      "segments": [
+        { "text": "signed " },
+        { "url": "secondlife://Natoma/+999999999999999/+1/+2", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (999999999999999, 1, 2)" }
+      ]
+    },
+    {
+      "line": "map https://maps.secondlife.com/secondlife/Natoma/9007199254740993/1/2",
+      "segments": [
+        { "text": "map " },
+        { "url": "https://maps.secondlife.com/secondlife/Natoma/9007199254740993/1/2", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma" }
+      ]
+    },
+    {
+      "line": "map https://maps.secondlife.com/secondlife/Natoma/1/9007199254740993/2",
+      "segments": [
+        { "text": "map " },
+        { "url": "https://maps.secondlife.com/secondlife/Natoma/1/9007199254740993/2", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma" }
+      ]
+    },
+    {
+      "line": "go secondlife:///app/worldmap/Natoma/10/20/30",
+      "segments": [
+        { "text": "go " },
+        { "url": "secondlife:///app/worldmap/Natoma/10/20/30", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (10, 20, 30)" }
+      ]
+    },
+    {
+      "line": "see secondlife:///app/region/Da%20Boom/128/128/0",
+      "segments": [
+        { "text": "see " },
+        { "url": "secondlife:///app/region/Da%20Boom/128/128/0", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Da Boom (128, 128, 0)" }
+      ]
+    },
+    {
+      "line": "two secondlife://app/teleport/Natoma/1/2/3",
+      "segments": [
+        { "text": "two " },
+        { "url": "secondlife://app/teleport/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "caps SECONDLIFE:///APP/TELEPORT/Natoma/1/2/3",
+      "segments": [
+        { "text": "caps " },
+        { "url": "SECONDLIFE:///APP/TELEPORT/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "mixed SecondLife://App/WorldMap/Natoma/1/2/3",
+      "segments": [
+        { "text": "mixed " },
+        { "url": "SecondLife://App/WorldMap/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "bare secondlife:///app/teleport/Natoma",
+      "segments": [
+        { "text": "bare " },
+        { "url": "secondlife:///app/teleport/Natoma", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma" }
+      ]
+    },
+    {
+      "line": "one secondlife:///app/teleport/Natoma/128",
+      "segments": [
+        { "text": "one " },
+        { "url": "secondlife:///app/teleport/Natoma/128", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma" }
+      ]
+    },
+    {
+      "line": "none secondlife:///app/teleport/",
+      "segments": [
+        { "text": "none " },
+        { "url": "secondlife:///app/teleport/", "kind": "slurl", "trusted": true, "bracketed": false, "label": "secondlife:///app/teleport/" }
+      ]
+    },
+    {
+      "line": "none secondlife:///app/teleport",
+      "segments": [
+        { "text": "none " },
+        { "url": "secondlife:///app/teleport", "kind": "slurl", "trusted": true, "bracketed": false, "label": "secondlife:///app/teleport" }
+      ]
+    },
+    {
+      "line": "none secondlife:///app/worldmap",
+      "segments": [
+        { "text": "none " },
+        { "url": "secondlife:///app/worldmap", "kind": "slurl", "trusted": true, "bracketed": false, "label": "secondlife:///app/worldmap" }
+      ]
+    },
+    {
+      "line": "named secondlife:///app/teleport/app/1/2/3",
+      "segments": [
+        { "text": "named " },
+        { "url": "secondlife:///app/teleport/app/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "app (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "named secondlife:///app/region/secondlife/1/2/3",
+      "segments": [
+        { "text": "named " },
+        { "url": "secondlife:///app/region/secondlife/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "secondlife (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "other secondlife:///app/objectim/11223344-5566-7788-99aa-bbccddeeff00?name=Box",
+      "segments": [
+        { "text": "other " },
+        { "url": "secondlife:///app/objectim/11223344-5566-7788-99aa-bbccddeeff00?name=Box", "kind": "slurl", "trusted": true, "bracketed": false, "label": "secondlife:///app/objectim/11223344-5566-7788-99aa-bbccddeeff00?name=Box" }
+      ]
+    },
+    {
+      "line": "other secondlife:///app/teleporter/Natoma/1/2/3",
+      "segments": [
+        { "text": "other " },
+        { "url": "secondlife:///app/teleporter/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "secondlife:///app/teleporter/Natoma/1/2/3" }
+      ]
+    },
+    {
+      "line": "other secondlife:///app/tele/Natoma/1/2/3",
+      "segments": [
+        { "text": "other " },
+        { "url": "secondlife:///app/tele/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "secondlife:///app/tele/Natoma/1/2/3" }
+      ]
+    },
+    {
+      "line": "other secondlife://app/128/128/25",
+      "segments": [
+        { "text": "other " },
+        { "url": "secondlife://app/128/128/25", "kind": "slurl", "trusted": true, "bracketed": false, "label": "secondlife://app/128/128/25" }
+      ]
+    },
+    {
+      "line": "slashes secondlife:///app//teleport//Natoma/1/2/3",
+      "segments": [
+        { "text": "slashes " },
+        { "url": "secondlife:///app//teleport//Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "short secondlife:///app/agent/1122/about",
+      "segments": [
+        { "text": "short " },
+        { "url": "secondlife:///app/agent/1122/about", "kind": "slurl", "trusted": true, "bracketed": false, "label": "secondlife:///app/agent/1122/about" }
+      ]
+    },
+    {
+      "line": "query secondlife:///app/teleport/Ahern/50/50/50/?title=Hi",
+      "segments": [
+        { "text": "query " },
+        { "url": "secondlife:///app/teleport/Ahern/50/50/50/?title=Hi", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Ahern (50, 50, 50)" }
+      ]
+    },
+    {
+      "line": "[secondlife:///app/teleport/Natoma/1/2/3 Come over]",
+      "segments": [
+        { "url": "secondlife:///app/teleport/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": true, "label": "Come over" }
+      ]
+    },
+    {
+      "line": "(secondlife:///app/teleport/Burning%20Life%20(Hyper)/27/210/30)",
+      "segments": [
+        { "text": "(" },
+        { "url": "secondlife:///app/teleport/Burning%20Life%20(Hyper)/27/210/30", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Burning Life (Hyper) (27, 210, 30)" },
+        { "text": ")" }
+      ]
+    },
+    {
+      "line": "four secondlife:////app/teleport/Natoma/1/2/3",
+      "segments": [
+        { "text": "four " },
+        { "url": "secondlife:////app/teleport/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "Natoma (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "word secondlife://app",
+      "segments": [
+        { "text": "word " },
+        { "url": "secondlife://app", "kind": "slurl", "trusted": true, "bracketed": false, "label": "secondlife://app" }
+      ]
+    },
+    {
+      "line": "fruit secondlife://apple/1/2/3",
+      "segments": [
+        { "text": "fruit " },
+        { "url": "secondlife://apple/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "apple (1, 2, 3)" }
+      ]
+    },
+    {
+      "line": "four secondlife:////app/agent/11223344-5566-7788-99aa-bbccddeeff00/about",
+      "segments": [
+        { "text": "four " },
+        { "url": "secondlife:////app/agent/11223344-5566-7788-99aa-bbccddeeff00/about", "kind": "slurl", "trusted": true, "bracketed": false, "label": "secondlife:////app/agent/11223344-5566-7788-99aa-bbccddeeff00/about" }
+      ]
+    },
+    {
+      "line": "other secondlife:///app/myregion/Natoma/1/2/3",
+      "segments": [
+        { "text": "other " },
+        { "url": "secondlife:///app/myregion/Natoma/1/2/3", "kind": "slurl", "trusted": true, "bracketed": false, "label": "secondlife:///app/myregion/Natoma/1/2/3" }
+      ]
+    },
+    {
+      "line": "left open https://example.com/a( end",
+      "segments": [
+        { "text": "left open " },
+        { "url": "https://example.com/a(", "kind": "http", "trusted": false, "bracketed": false, "label": "https://example.com/a(" },
+        { "text": " end" }
+      ]
+    },
+    {
+      "line": "accent http://example.com/caf\u00e9)., end",
+      "segments": [
+        { "text": "accent " },
+        { "url": "http://example.com/caf\u00e9", "kind": "http", "trusted": false, "bracketed": false, "label": "http://example.com/caf\u00e9" },
+        { "text": ")., end" }
+      ]
+    },
+    {
+      "line": "face http://example.com/(\ud83d\ude00) end",
+      "segments": [
+        { "text": "face " },
+        { "url": "http://example.com/(\ud83d\ude00)", "kind": "http", "trusted": false, "bracketed": false, "label": "http://example.com/(\ud83d\ude00)" },
+        { "text": " end" }
       ]
     }
   ]

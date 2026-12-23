@@ -60,6 +60,25 @@ test('a region the map knows is found, spelled the way the grid spells it', asyn
   assert.deepEqual(asked, ['coral reach']);
 });
 
+// A link that says where to teleport, which region, or what to show on the
+// map names its region behind the command. Read as a region path, the
+// command's own name was looked up.
+test('a command link that names a place is looked up by the region it names', async () => {
+  for (const [link, asks] of [
+    ['secondlife:///app/teleport/coral%20reach/10/20/30', 'coral reach'],
+    ['secondlife:///app/worldmap/Coral%20Reach/10/20/30', 'Coral Reach'],
+    ['secondlife://app/region/coral+reach/10/20/30', 'coral reach']
+  ]) {
+    const { bridge, asked } = boot();
+    const loc = await bridge.resolveLocation(link);
+    assert.deepEqual(loc, { regionName: 'Coral Reach', gridX: 1100, gridY: 1050, x: 10, y: 20, z: 30 }, link);
+    assert.deepEqual(asked, [asks], link);
+  }
+  const { bridge, teleports } = boot();
+  await bridge.teleportTo('secondlife:///app/teleport/coral%20reach');
+  assert.deepEqual(teleports()[0].args, { gridX: 1100, gridY: 1050, x: 128, y: 128, z: 25, regionName: 'Coral Reach' });
+});
+
 test('a name nobody could look up is not a missing region', async () => {
   const { bridge } = boot();
   const err = await refusal(bridge.resolveLocation('Silent'));

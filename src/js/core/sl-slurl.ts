@@ -49,16 +49,20 @@ const BeeSlurl = (function () {
     });
   }
 
-  // Strip trailing sentence punctuation a URL shouldn't swallow, but keep a
-  // closing paren when it balances an opening one inside the URL.
+  // Strip trailing sentence punctuation a URL shouldn't swallow, and a closing
+  // paren with no opening one of its own inside the URL: that one closes a
+  // bracket of the sentence around the link. The URL ends behind the last
+  // character that is neither - found in one pass, however long the tail.
   function trimTrailingUrl(url) {
-    let end = url.length;
-    while (end > 0) {
-      const c = url[end - 1];
-      let drop = false;
-      if ('.,;:!?\'">'.indexOf(c) >= 0 || c === ']') drop = true;
-      else if (c === ')') drop = url.slice(0, end).indexOf('(') < 0;
-      if (drop) end -= 1; else break;
+    let open = 0;
+    let end = 0;
+    for (let i = 0; i < url.length; i++) {
+      const c = url[i];
+      let kept = true;
+      if (c === '(') open += 1;
+      else if (c === ')') { if (open > 0) open -= 1; else kept = false; }
+      else if ('.,;:!?\'">]'.indexOf(c) >= 0) kept = false;
+      if (kept) end = i + 1;
     }
     return url.slice(0, end);
   }
@@ -230,6 +234,36 @@ const BeeSlurl = (function () {
     }
   }
 
+  // A number in a link, as far as it is one: a sign if there is one, then
+  // the digits the text leads with, whatever follows them ("128.5" is 128).
+  // Sixteen digits or more are no number: no place has one that long, and
+  // from there on this side would round what the core reads to the digit.
+  const LINK_NUMBER = /^\s*([+-]?)(\d{1,15})(?!\d)/;
+
+  function leadingInt(text) {
+    const m = LINK_NUMBER.exec(String(text));
+    if (!m) return NaN;
+    const value = parseInt(m[2], 10);
+    return m[1] === '-' ? 0 - value : value;
+  }
+
+  // The place a path names from its region on: the region and, where x and
+  // y both stand behind it, the spot in it.
+  function placeAt(parts, idx, raw) {
+    if (!parts[idx]) return null;
+    const regionName = decodeSegment(parts[idx]);
+    const nums = parts.slice(idx + 1).map(function (p) { return leadingInt(p); });
+    // Coordinates are optional - a bare region path carries none.
+    const out: { regionName: string; raw: any; x?: number; y?: number; z?: number } =
+      { regionName: regionName, raw: raw };
+    if (nums.length >= 2 && !Number.isNaN(nums[0]) && !Number.isNaN(nums[1])) {
+      out.x = nums[0];
+      out.y = nums[1];
+      out.z = (nums.length >= 3 && !Number.isNaN(nums[2])) ? nums[2] : 25;
+    }
+    return out;
+  }
+
   function decodeRegionPath(path) {
     const parts = String(path || '').split('/').filter(Boolean);
     if (!parts.length) return null;
@@ -238,19 +272,18 @@ const BeeSlurl = (function () {
     if (parts[0].toLowerCase() === 'secondlife') idx = 1;
     if (parts[idx] && parts[idx].toLowerCase() === 'app') idx += 1;
     if (parts[idx] && parts[idx].toLowerCase() === 'secondlife') idx += 1;
-    if (!parts[idx]) return null;
+    return placeAt(parts, idx, path);
+  }
 
-    const regionName = decodeSegment(parts[idx]);
-    const nums = parts.slice(idx + 1).map(function (p) { return parseInt(p, 10); });
-    // Coordinates are optional - a bare region path carries none.
-    const out: { regionName: string; raw: any; x?: number; y?: number; z?: number } =
-      { regionName: regionName, raw: path };
-    if (nums.length >= 2 && !Number.isNaN(nums[0]) && !Number.isNaN(nums[1])) {
-      out.x = nums[0];
-      out.y = nums[1];
-      out.z = (nums.length >= 3 && !Number.isNaN(nums[2])) ? nums[2] : 25;
-    }
-    return out;
+  // The command links that name a place: where to go, a region, what to show
+  // on the map. Each reads as the place it names. No other command is a
+  // place - read as one, it was a region called by the command's name.
+  const PLACE_COMMAND = /^(?:teleport|region|worldmap)$/i;
+
+  function decodeCommandPath(path) {
+    const parts = String(path || '').split('/').filter(Boolean);
+    if (!parts.length || !PLACE_COMMAND.test(parts[0])) return null;
+    return placeAt(parts, 1, path);
   }
 
   function parse(input) {
@@ -267,6 +300,14 @@ const BeeSlurl = (function () {
     m = raw.match(/^secondlife:\/\/\/?app\/(agent|group)\/([0-9a-f-]{32,36})/i);
     if (m) {
       return { type: 'app-' + m[1].toLowerCase(), id: m[2].toLowerCase(), url: raw };
+    }
+
+    // Any other command link - its path begins with the word "app" - is the
+    // place it names, or no location at all.
+    m = raw.match(/^secondlife:\/\/+app(?:\/(.*))?$/i);
+    if (m) {
+      const named = decodeCommandPath(m[1]);
+      return named ? enrichParsed(Object.assign({ type: 'slurl', url: raw }, named)) : null;
     }
 
     m = raw.match(/^secondlife:\/\/(.+)$/i);

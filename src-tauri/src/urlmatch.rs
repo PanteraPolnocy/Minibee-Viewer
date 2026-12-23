@@ -107,26 +107,36 @@ fn starts_as_slurl(lower: &str) -> bool {
     })
 }
 
-/// Strip trailing punctuation that a URL shouldn't swallow.
+/// Strip trailing punctuation that a URL shouldn't swallow, and a closing
+/// parenthesis with no opening one of its own in the URL: that one closes a
+/// bracket of the sentence around the link. The URL ends behind the last
+/// character that is neither - found in one pass, however long the tail.
 fn trim_trailing(url: &str) -> &str {
-    let mut end = url.len();
-    let bytes = url.as_bytes();
-    while end > 0 {
-        let c = bytes[end - 1] as char;
-        let drop = match c {
-            '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '"' | '>' => true,
-            ')' => !url[..end].contains('('),
-            ']' => true,
-            _ => false,
+    let mut open = 0usize;
+    let mut end = 0;
+    for (at, c) in url.char_indices() {
+        let kept = match c {
+            '(' => {
+                open += 1;
+                true
+            }
+            ')' if open > 0 => {
+                open -= 1;
+                true
+            }
+            ')' | '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '"' | '>' | ']' => false,
+            _ => true,
         };
-        if drop {
-            end -= 1;
-        } else {
-            break;
+        if kept {
+            end = at + c.len_utf8();
         }
     }
     &url[..end]
 }
+
+/// The command links that name a place: where to go, a region, what to show
+/// on the map. Each reads as the place it names; no other command is one.
+const PLACE_COMMANDS: [&str; 3] = ["teleport", "region", "worldmap"];
 
 /// Build a friendly label for a SLURL: `Region (x, y, z)` when it names a
 /// place in the region, otherwise the region name, and failing that the raw
@@ -135,23 +145,29 @@ fn trim_trailing(url: &str) -> &str {
 fn slurl_label(url: &str) -> String {
     // Find the path that follows the scheme and host.
     let lower = url.to_ascii_lowercase();
-    let path = if let Some(rest) = lower.strip_prefix("secondlife://") {
-        // secondlife:///app/... names a command, not a place.
-        if rest.starts_with("/app/") || rest.starts_with("app/") {
-            return url.to_string();
-        }
-        &url["secondlife://".len()..]
+    let (path, in_world) = if lower.starts_with("secondlife://") {
+        (&url["secondlife://".len()..], true)
     } else if let Some(idx) = lower.find("/secondlife/") {
-        &url[idx + "/secondlife/".len()..]
+        (&url[idx + "/secondlife/".len()..], false)
     } else {
         return url.to_string();
     };
 
     let mut parts = path.split('/').filter(|p| !p.is_empty()).peekable();
-    // Words a link may carry in front of its region.
-    for lead in ["secondlife", "app", "secondlife"] {
-        if parts.peek().is_some_and(|p| p.eq_ignore_ascii_case(lead)) {
-            parts.next();
+    if in_world && parts.peek().is_some_and(|p| p.eq_ignore_ascii_case("app")) {
+        // secondlife:///app/... is a command link. Behind "app" stands the
+        // command, and behind one that names a place its region, with no
+        // other word in between.
+        let command = parts.nth(1).unwrap_or("");
+        if !PLACE_COMMANDS.iter().any(|place| command.eq_ignore_ascii_case(place)) {
+            return url.to_string();
+        }
+    } else {
+        // Words a link may carry in front of its region.
+        for lead in ["secondlife", "app", "secondlife"] {
+            if parts.peek().is_some_and(|p| p.eq_ignore_ascii_case(lead)) {
+                parts.next();
+            }
         }
     }
     let Some(region) = parts.next() else {
@@ -168,9 +184,14 @@ fn slurl_label(url: &str) -> String {
     }
 }
 
+/// How many digits a number in a link may have. No place has one near that
+/// long, and from the next digit on the page, which holds numbers another
+/// way, would round what is read to the digit here.
+const LINK_NUMBER_DIGITS: usize = 15;
+
 /// A number as far as it is one: a sign if there is one, then the digits
 /// the text leads with, whatever follows them ("128.5" is 128, and so is
-/// "128?title=Home"). No digit there, no number.
+/// "128?title=Home"). No digit there, or more than a number has, no number.
 fn leading_int(text: &str) -> Option<i64> {
     let (negative, rest) = match text.as_bytes().first() {
         Some(b'-') => (true, &text[1..]),
@@ -178,6 +199,9 @@ fn leading_int(text: &str) -> Option<i64> {
         _ => (false, text),
     };
     let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if digits > LINK_NUMBER_DIGITS {
+        return None;
+    }
     let value = rest[..digits].parse::<i64>().ok()?;
     Some(if negative { -value } else { value })
 }

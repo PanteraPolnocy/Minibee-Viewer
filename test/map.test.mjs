@@ -52,6 +52,8 @@ function boot(code, answers = {}) {
   const nodes = {};
   const handlers = {};
   const asked = [];
+  const toasts = [];
+  const tabs = [];
   const document = {
     // No viewport: the tiles are never drawn, which these tests do not look at.
     getElementById(id) { return id === 'map-viewport' ? null : (nodes[id] || (nodes[id] = node())); },
@@ -74,10 +76,10 @@ function boot(code, answers = {}) {
       clamp: (value, low, high) => Math.min(high, Math.max(low, value)),
       debounce: (fn) => fn,
       errText: (err) => (err && err.message) || '',
-      showToast() {}
+      showToast(text, kind) { toasts.push([kind, text]); }
     },
     BeeBridge: {},
-    BeeNavigation: { switchTab() {} },
+    BeeNavigation: { switchTab(tab) { tabs.push(tab); } },
     BeeTransport: {
       on(name, fn) { (handlers[name] = handlers[name] || []).push(fn); },
       getMapServerUrl: () => '',
@@ -97,6 +99,8 @@ function boot(code, answers = {}) {
   return {
     map,
     asked,
+    toasts,
+    tabs,
     unnamed,
     field: () => field.value,
     info: () => nodes['map-info'].textContent,
@@ -220,6 +224,42 @@ test('a named place goes by its address, and the field takes the name as the gri
   page.map.showLocation('coral reach/10/20/30');
   await settled();
   assert.equal(page.field(), CORAL + '10/20/30');
+});
+
+// A link pressed in a line of chat is handed to the map as it was written.
+test('a command link is shown by the place it names, and one that names none is not looked up', async () => {
+  const found = { regionName: 'Coral Reach', gridX: 1000, gridY: 1000, x: 10, y: 20, z: 30 };
+  for (const link of [
+    'secondlife:///app/teleport/Coral%20Reach/10/20/30',
+    'secondlife:///app/worldmap/Coral%20Reach/10/20/30',
+    'secondlife:///app/region/Coral%20Reach/10/20/30'
+  ]) {
+    const page = boot('en', { resolveLocation: () => Object.assign({}, found) });
+    page.map.showLocation(link);
+    await settled();
+    assert.equal(page.asked.length, 1, link);
+    const [what, place] = page.asked[0];
+    assert.deepEqual([what, place.regionName, place.x, place.y, place.z],
+      ['resolveLocation', 'Coral Reach', 10, 20, 30], link);
+    assert.deepEqual(page.tabs, ['map'], link);
+    assert.deepEqual(page.toasts, [], link);
+    assert.equal(page.field(), CORAL + '10/20/30', link);
+  }
+
+  // A command that names no place is no region called by its own name:
+  // nothing is looked up, and the tab on screen stays.
+  for (const link of [
+    'secondlife:///app/objectim/11223344-5566-7788-99aa-bbccddeeff00?name=Box',
+    'secondlife:///app/maptrackavatar/11223344-5566-7788-99aa-bbccddeeff00',
+    'secondlife:///app/teleport'
+  ]) {
+    const page = boot('en', { resolveLocation: () => assert.fail('looked up ' + link) });
+    page.map.showLocation(link);
+    await settled();
+    assert.deepEqual(page.asked, [], link);
+    assert.deepEqual(page.tabs, [], link);
+    assert.deepEqual(page.toasts, [['error', 'Could not parse SLURL']], link);
+  }
 });
 
 test('a place typed by where it lies on the grid takes the region\'s name when it turns up', async () => {

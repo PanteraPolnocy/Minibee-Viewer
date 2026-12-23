@@ -179,6 +179,62 @@ fn balanced_paren_kept() {
     }
 }
 
+/// A closing parenthesis belongs to the address only when an opening one in
+/// the address waits for it. They are counted: one opening parenthesis
+/// anywhere used to keep every closing one at the end, the sentence's too.
+#[test]
+fn a_closing_parenthesis_stays_only_with_an_opening_one_of_its_own() {
+    for (text, address) in [
+        ("wiki (http://en.wikipedia.org/wiki/Foo_(bar)) done", "http://en.wikipedia.org/wiki/Foo_(bar)"),
+        ("(http://example.com/a(b)c)", "http://example.com/a(b)c"),
+        ("http://example.com/((a))", "http://example.com/((a))"),
+        ("http://example.com/((a)))", "http://example.com/((a))"),
+        // One that closes nothing further in is no reason to drop the last.
+        ("http://example.com/a)b(c)", "http://example.com/a)b(c)"),
+        ("http://example.com/x_(y))).", "http://example.com/x_(y)"),
+        ("http://example.com/a(b).)", "http://example.com/a(b)"),
+        ("http://example.com/a))", "http://example.com/a"),
+        // An opening one left open stays where it is.
+        ("http://example.com/a(b", "http://example.com/a(b"),
+        ("http://example.com/a(", "http://example.com/a("),
+        ("(secondlife://Burning%20Life%20(Hyper)/27/210/30)", "secondlife://Burning%20Life%20(Hyper)/27/210/30"),
+    ] {
+        match links(&linkify(text))[0] {
+            Segment::Link { url, .. } => assert_eq!(url, address, "{text}"),
+            _ => panic!(),
+        }
+    }
+    // In brackets too, where the label hides the address.
+    match links(&linkify("[http://example.com/Foo_(bar)) Label]"))[0] {
+        Segment::Link { url, label, .. } => {
+            assert_eq!(url, "http://example.com/Foo_(bar)");
+            assert_eq!(label, "Label");
+        }
+        _ => panic!(),
+    }
+}
+
+#[test]
+fn an_address_ends_behind_its_last_character_that_is_no_tail() {
+    for (matched, address) in [
+        ("http://x/a", "http://x/a"),
+        ("http://x/a.,;:!?'\">]", "http://x/a"),
+        ("http://x/caf\u{e9}).,", "http://x/caf\u{e9}"),
+        ("http://x/(\u{e9})", "http://x/(\u{e9})"),
+        ("http://x/a.b", "http://x/a.b"),
+        (").,", ""),
+        ("", ""),
+    ] {
+        assert_eq!(trim_trailing(matched), address, "{matched:?}");
+    }
+    // A tail of any length is cut in one pass over the address: with no
+    // opening parenthesis anywhere, each closing one is looked at once.
+    let long = format!("http://x/a{}", ")".repeat(400_000));
+    let began = std::time::Instant::now();
+    assert_eq!(trim_trailing(&long), "http://x/a");
+    assert!(began.elapsed() < std::time::Duration::from_secs(1), "{:?}", began.elapsed());
+}
+
 #[test]
 fn email_becomes_mailto() {
     let segs = linkify("mail me at bob@example.com please");
@@ -366,15 +422,26 @@ fn every_line_of_the_shared_list_is_read_as_the_list_says() {
     }
 }
 
-// The page words a command link from what it knows - a name for a profile -
-// so the shared list holds no label for one. Here it reads as its address,
-// and nothing in it is taken for a region.
+// The page words a profile link from what it knows - a name - so the shared
+// list holds no label for one. Here it reads as its address, as does every
+// command link that names no place: nothing in it is taken for a region.
 #[test]
 fn a_command_link_is_worded_by_its_address() {
     for url in [
         "secondlife:///app/agent/11223344-5566-7788-99aa-bbccddeeff00/about",
         "secondlife://app/group/11223344-5566-7788-99aa-bbccddeeff00/about",
-        "SecondLife:///App/teleport/Natoma/1/2/3",
+        "secondlife:///app/maptrackavatar/11223344-5566-7788-99aa-bbccddeeff00",
+        "secondlife:///app/objectim/11223344-5566-7788-99aa-bbccddeeff00?name=Box",
+        // A command is told by its whole name.
+        "secondlife:///app/teleporter/Natoma/1/2/3",
+        "secondlife:///app/tele/Natoma/1/2/3",
+        "secondlife:///app/myregion/Natoma/1/2/3",
+        // Numbers behind "app" are no place called by the first of them.
+        "secondlife://app/128/128/25",
+        // A command that names a place, and no place behind it.
+        "secondlife:///app/teleport",
+        "secondlife:///app/worldmap/",
+        "secondlife://app",
     ] {
         match links(&linkify(&format!("see {url} now")))[0] {
             Segment::Link { url: found, label, kind, trusted, .. } => {
@@ -386,6 +453,46 @@ fn a_command_link_is_worded_by_its_address() {
             _ => panic!(),
         }
     }
+}
+
+/// Three commands name a place - where to go, a region, what to show on the
+/// map - and their links read as that place, like any other link to it. Read
+/// as a region path, such a link was a region called "teleport".
+#[test]
+fn a_command_link_that_names_a_place_reads_as_the_place() {
+    for (url, place) in [
+        ("secondlife:///app/teleport/Natoma/1/2/3", "Natoma (1, 2, 3)"),
+        ("secondlife:///app/region/Da%20Boom/128/128/0", "Da Boom (128, 128, 0)"),
+        ("secondlife:///app/worldmap/Natoma/10/20/30", "Natoma (10, 20, 30)"),
+        // However many slashes stand before "app", in either case.
+        ("secondlife://app/teleport/Natoma/1/2/3", "Natoma (1, 2, 3)"),
+        ("secondlife:////app/teleport/Natoma/1/2/3", "Natoma (1, 2, 3)"),
+        ("secondlife:///app//teleport//Natoma/1/2/3", "Natoma (1, 2, 3)"),
+        ("SecondLife:///App/Teleport/Natoma/1/2/3", "Natoma (1, 2, 3)"),
+        ("SECONDLIFE://APP/WORLDMAP/Natoma/1/2/3", "Natoma (1, 2, 3)"),
+        // A place is told as in any other link: x and y, or the region alone.
+        ("secondlife:///app/teleport/Natoma", "Natoma"),
+        ("secondlife:///app/teleport/Natoma/128", "Natoma"),
+        ("secondlife:///app/teleport/Natoma/1/2", "Natoma (1, 2, 25)"),
+        ("secondlife:///app/teleport/Ahern/50/50/50/?title=Hi", "Ahern (50, 50, 50)"),
+        // What stands behind the command is the region, whatever it is called.
+        ("secondlife:///app/teleport/app/1/2/3", "app (1, 2, 3)"),
+        ("secondlife:///app/region/secondlife/1/2/3", "secondlife (1, 2, 3)"),
+        ("secondlife:///app/teleport/teleport/1/2/3", "teleport (1, 2, 3)"),
+    ] {
+        match links(&linkify(&format!("see {url} now")))[0] {
+            Segment::Link { url: found, label, kind, trusted, .. } => {
+                assert_eq!(found, url);
+                assert_eq!(label, place, "{url}");
+                assert_eq!(*kind, LinkKind::Slurl);
+                assert!(*trusted);
+            }
+            _ => panic!(),
+        }
+    }
+    // A word in front of a region is skipped only where no command stands.
+    assert_eq!(slurl_label("secondlife://secondlife/app/Natoma/1/2/3"), "Natoma (1, 2, 3)");
+    assert_eq!(slurl_label("secondlife://apple/1/2/3"), "apple (1, 2, 3)");
 }
 
 #[test]
@@ -401,7 +508,6 @@ fn a_number_in_a_link_is_read_as_far_as_it_is_one() {
         ("12abc", Some(12)),
         ("25?title=Home", Some(25)),
         ("0x10", Some(0)),
-        ("9223372036854775807", Some(i64::MAX)),
         ("", None),
         ("abc", None),
         ("-", None),
@@ -410,8 +516,22 @@ fn a_number_in_a_link_is_read_as_far_as_it_is_one() {
         ("+-5", None),
         (".5", None),
         (" 5", None),
-        // More than any place in a region, and more than the number holds.
+        // Fifteen digits are a number, to the digit and with either sign.
+        ("999999999999999", Some(999_999_999_999_999)),
+        ("-999999999999999", Some(-999_999_999_999_999)),
+        ("+999999999999999", Some(999_999_999_999_999)),
+        ("000000000000128", Some(128)),
+        ("123456789012345.9", Some(123_456_789_012_345)),
+        // Sixteen and more are none, whatever they would add up to: more
+        // than any place in a region, and more than the page reads exactly.
+        ("1000000000000000", None),
+        ("-1000000000000000", None),
+        ("0000000000000128", None),
+        ("9007199254740993", None),
+        ("1234567890123456.9", None),
+        ("9223372036854775807", None),
         ("9223372036854775808", None),
+        ("123456789012345678901234567890", None),
     ] {
         assert_eq!(leading_int(text), number, "{text:?}");
     }

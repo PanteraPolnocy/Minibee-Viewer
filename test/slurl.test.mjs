@@ -128,6 +128,108 @@ test('parse: a profile link has two slashes or three, in any case, and a whole i
   assert.ok(!short || short.type !== 'app-agent');
 });
 
+// Three commands name a place: where to go, a region, what to show on the
+// map. Read as a region path, such a link was a region called "teleport".
+test('parse: a command link that names a place is that place', () => {
+  const place = (url) => {
+    const p = BeeSlurl.parse(url);
+    return p && [p.type, p.regionName, p.x, p.y, p.z];
+  };
+  for (const [url, read] of [
+    ['secondlife:///app/teleport/Natoma/1/2/3', ['Natoma', 1, 2, 3]],
+    ['secondlife:///app/region/Da%20Boom/128/128/0', ['Da Boom', 128, 128, 0]],
+    ['secondlife:///app/worldmap/Natoma/10/20/30', ['Natoma', 10, 20, 30]],
+    // However many slashes stand before "app", in either case.
+    ['secondlife://app/teleport/Natoma/1/2/3', ['Natoma', 1, 2, 3]],
+    ['secondlife:////app/teleport/Natoma/1/2/3', ['Natoma', 1, 2, 3]],
+    ['secondlife:///app//teleport//Natoma/1/2/3', ['Natoma', 1, 2, 3]],
+    ['SecondLife:///App/Teleport/Natoma/1/2/3', ['Natoma', 1, 2, 3]],
+    ['SECONDLIFE://APP/WORLDMAP/Natoma/1/2/3', ['Natoma', 1, 2, 3]],
+    // A place is told as in any other link: x and y, or the region alone.
+    ['secondlife:///app/teleport/Natoma', ['Natoma', undefined, undefined, undefined]],
+    ['secondlife:///app/teleport/Natoma/128', ['Natoma', undefined, undefined, undefined]],
+    ['secondlife:///app/teleport/Natoma/1/2', ['Natoma', 1, 2, 25]],
+    ['secondlife:///app/teleport/Ahern/50/50/50/?title=Hi', ['Ahern', 50, 50, 50]],
+    // What stands behind the command is the region, whatever it is called.
+    ['secondlife:///app/teleport/app/1/2/3', ['app', 1, 2, 3]],
+    ['secondlife:///app/region/secondlife/1/2/3', ['secondlife', 1, 2, 3]],
+    ['secondlife:///app/teleport/teleport/1/2/3', ['teleport', 1, 2, 3]]
+  ]) {
+    assert.deepEqual(place(url), ['slurl'].concat(read), url);
+  }
+  // In a line of chat it is worded as the place, and still a link in-world.
+  const link = BeeSlurl.scanLinks('come to secondlife:///app/teleport/Da%20Boom/1/2/3 now').find((s) => s.type === 'link');
+  assert.deepEqual([link.kind, link.trusted, link.label], ['slurl', true, 'Da Boom (1, 2, 3)']);
+  assert.equal(link.agentId, undefined);
+  // A word in front of a region is skipped only where no command stands.
+  assert.deepEqual(place('secondlife://secondlife/app/Natoma/1/2/3'), ['slurl', 'Natoma', 1, 2, 3]);
+  assert.deepEqual(place('secondlife://apple/1/2/3'), ['slurl', 'apple', 1, 2, 3]);
+  // The address goes along, and a region told by where it lies on the grid
+  // is that spot, as in any other link to a place.
+  const spot = BeeSlurl.parse('secondlife:///app/teleport/Region%201000%2C1001/1/2/3');
+  assert.equal(spot.url, 'secondlife:///app/teleport/Region%201000%2C1001/1/2/3');
+  assert.deepEqual([spot.regionName, spot.gridX, spot.gridY, spot.isGlobalCoord], ['Region 1000,1001', 1000, 1001, true]);
+  const plain = BeeSlurl.parse('secondlife://Region%201000%2C1001/1/2/3');
+  assert.deepEqual([plain.regionName, plain.gridX, plain.gridY, plain.isGlobalCoord], ['Region 1000,1001', 1000, 1001, true]);
+});
+
+test('parse: any other command link is no location, and is worded by its address', () => {
+  for (const url of [
+    'secondlife:///app/maptrackavatar/11223344-5566-7788-99aa-bbccddeeff00',
+    'secondlife:///app/objectim/11223344-5566-7788-99aa-bbccddeeff00?name=Box',
+    // A command is told by its whole name.
+    'secondlife:///app/teleporter/Natoma/1/2/3',
+    'secondlife:///app/tele/Natoma/1/2/3',
+    'secondlife:///app/myregion/Natoma/1/2/3',
+    // Numbers behind "app" are no place called by the first of them.
+    'secondlife://app/128/128/25',
+    // A command that names a place, and no place behind it.
+    'secondlife:///app/teleport',
+    'secondlife:///app/worldmap/',
+    'secondlife://app',
+    // A profile link without a whole id is no profile, and no region either.
+    'secondlife:///app/agent/1122/about',
+    'secondlife:////app/agent/11223344-5566-7788-99aa-bbccddeeff00/about'
+  ]) {
+    assert.equal(BeeSlurl.parse(url), null, url);
+    const link = BeeSlurl.scanLinks('see ' + url + ' now').find((s) => s.type === 'link');
+    assert.deepEqual([link.url, link.label, link.kind, link.trusted], [url, url, 'slurl', true], url);
+    assert.equal(link.agentId, undefined, url);
+    assert.equal(link.groupId, undefined, url);
+  }
+});
+
+// The core reads a number to the digit and the page holds it another way:
+// from sixteen digits on the two would differ, so there neither reads one.
+test('parse: a number in a link has fifteen digits at most', () => {
+  const spot = (path) => {
+    const p = BeeSlurl.parse('secondlife://Natoma/' + path);
+    return [p.x, p.y, p.z];
+  };
+  assert.deepEqual(spot('999999999999999/1/2'), [999999999999999, 1, 2]);
+  assert.deepEqual(spot('-999999999999999/-1/-2'), [-999999999999999, -1, -2]);
+  assert.deepEqual(spot('+999999999999999/+1/+2'), [999999999999999, 1, 2]);
+  assert.deepEqual(spot('000000000000128/64/25'), [128, 64, 25]);
+  // One digit more and x or y is no number: the link is the region alone.
+  const none = [undefined, undefined, undefined];
+  assert.deepEqual(spot('1000000000000000/1/2'), none);
+  assert.deepEqual(spot('1/1000000000000000/2'), none);
+  assert.deepEqual(spot('0000000000000128/64/25'), none);
+  assert.deepEqual(spot('-1234567890123456/1/2'), none);
+  assert.deepEqual(spot('9007199254740993/1/2'), none);
+  assert.deepEqual(spot('12345678901234567890123/5/6'), none);
+  // A height that is none is the height a link without one is taken to.
+  assert.deepEqual(spot('1/2/1234567890123456789'), [1, 2, 25]);
+  // As far as it is a number, as before.
+  assert.deepEqual(spot('128.9/12abc/25?title=Home'), [128, 12, 25]);
+  assert.deepEqual(spot('0x10/-0/+5'), [0, 0, 5]);
+  assert.ok(Object.is(spot('-0/-0/-0')[0], 0), 'no negative zero');
+  assert.deepEqual(spot('--5/1/2'), none);
+  assert.deepEqual(spot('.5/1/2'), none);
+  // A blank before a number in an address typed by hand is passed over.
+  assert.deepEqual(spot(' 128/ 64/ 25'), [128, 64, 25]);
+});
+
 test('scanLinks: bare http is untrusted', () => {
   const segs = BeeSlurl.scanLinks('see http://www.example.org/page here');
   const link = segs.find((s) => s.type === 'link');
@@ -239,6 +341,49 @@ test('scanLinks: trailing punctuation trimmed, balanced paren kept', () => {
   assert.equal(b.url, 'http://en.wikipedia.org/wiki/Foo_(bar)');
 });
 
+// A closing parenthesis belongs to the address only when an opening one in
+// the address waits for it. They are counted: one opening parenthesis
+// anywhere used to keep every closing one at the end, the sentence's too.
+test('scanLinks: a closing parenthesis stays only with an opening one of its own', () => {
+  const address = (text) => BeeSlurl.scanLinks(text).find((s) => s.type === 'link').url;
+  for (const [text, url] of [
+    ['wiki (http://en.wikipedia.org/wiki/Foo_(bar)) done', 'http://en.wikipedia.org/wiki/Foo_(bar)'],
+    ['(http://example.com/a(b)c)', 'http://example.com/a(b)c'],
+    ['http://example.com/((a))', 'http://example.com/((a))'],
+    ['http://example.com/((a)))', 'http://example.com/((a))'],
+    // One that closes nothing further in is no reason to drop the last.
+    ['http://example.com/a)b(c)', 'http://example.com/a)b(c)'],
+    ['http://example.com/x_(y))).', 'http://example.com/x_(y)'],
+    ['http://example.com/a(b).)', 'http://example.com/a(b)'],
+    ['http://example.com/a))', 'http://example.com/a'],
+    // An opening one left open stays where it is.
+    ['http://example.com/a(b', 'http://example.com/a(b'],
+    ['http://example.com/a(', 'http://example.com/a('],
+    ['(secondlife://Burning%20Life%20(Hyper)/27/210/30)', 'secondlife://Burning%20Life%20(Hyper)/27/210/30'],
+    // In brackets too, where the label hides the address.
+    ['[http://example.com/Foo_(bar)) Label]', 'http://example.com/Foo_(bar)'],
+    // Letters outside the plain ones are no tail.
+    ['http://example.com/caf\u00e9).,', 'http://example.com/caf\u00e9'],
+    ['http://example.com/(\ud83d\ude00)', 'http://example.com/(\ud83d\ude00)']
+  ]) {
+    assert.equal(address(text), url, text);
+  }
+  // What is cut off stays in the line, as text.
+  assert.deepEqual(BeeSlurl.scanLinks('(http://example.com/a(b)).').map((s) => s.text || s.url),
+    ['(', 'http://example.com/a(b)', ').']);
+});
+
+test('scanLinks: a long tail behind an address costs no time', () => {
+  // With no opening one anywhere, each closing one is looked at once.
+  const line = 'http://example.com/a' + ')'.repeat(200000);
+  const began = process.hrtime.bigint();
+  const segs = BeeSlurl.scanLinks(line);
+  const ms = Number(process.hrtime.bigint() - began) / 1e6;
+  assert.ok(ms < 500, `${ms.toFixed(0)} ms for a line of ${line.length} characters`);
+  assert.equal(segs[0].url, 'http://example.com/a');
+  assert.equal(segs[1].text.length, 200000);
+});
+
 test('scanLinks: email becomes mailto', () => {
   const link = BeeSlurl.scanLinks('mail bob@example.com please').find((s) => s.type === 'link');
   assert.equal(link.kind, 'email');
@@ -276,7 +421,8 @@ test('scanLinks: the shared list leaves a label out only where the page words th
         assert.deepEqual(Object.keys(seg), ['text'], JSON.stringify(sample.line));
         continue;
       }
-      const own = !seg.bracketed && /^secondlife:\/\/\/?app\//i.test(seg.url);
+      // Only a profile link is worded from what the page knows.
+      const own = !seg.bracketed && /^secondlife:\/\/\/?app\/(?:agent|group)\/[0-9a-f-]{32,36}/i.test(seg.url);
       assert.deepEqual(Object.keys(seg), own
         ? ['url', 'kind', 'trusted', 'bracketed']
         : ['url', 'kind', 'trusted', 'bracketed', 'label'], JSON.stringify(sample.line));
