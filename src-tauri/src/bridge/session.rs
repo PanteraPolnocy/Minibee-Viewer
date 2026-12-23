@@ -1490,6 +1490,14 @@ fn same_uuid(a: &str, b: &str) -> bool {
     a.trim().trim_matches(|c| c == '{' || c == '}').eq_ignore_ascii_case(b.trim().trim_matches(|c| c == '{' || c == '}'))
 }
 
+/// Whether an id the grid sent names somebody other than `own`. An id that is
+/// left out, not text or all zeroes names nobody, and with no id of our own
+/// there is nothing to hold it against.
+fn names_another(sent: Option<&Value>, own: &str) -> bool {
+    let sent = sent.and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+    !is_zero_uuid(sent) && !is_zero_uuid(own.trim()) && !same_uuid(sent, own)
+}
+
 /// The region descriptor we emit with region/position events. Grid coords and
 /// access go in only once they're known (nonzero), so an early handshake doesn't
 /// clobber the coords the login already gave us.
@@ -5036,6 +5044,10 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
                 Some(i) => i,
                 None => return actions,
             };
+            // An arrival that names another agent is not ours to follow.
+            if names_another(info.get("AgentID"), &state.agent_id) {
+                return actions;
+            }
             let sim_ip = llsd_ip(info.get("SimIP"));
             let sim_port = info.get("SimPort").and_then(|v| v.as_u64()).unwrap_or(0) as u16;
             let seed = info.get("SeedCapability").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -5081,6 +5093,13 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
 
         // Walking across a region border also comes in via the EventQueue.
         "CrossedRegion" => {
+            // Nor is a crossing that names another agent, or another session.
+            let who = body.get("AgentData").and_then(|v| v.as_array()).and_then(|a| a.first());
+            if names_another(who.and_then(|w| w.get("AgentID")), &state.agent_id)
+                || names_another(who.and_then(|w| w.get("SessionID")), &state.session_uuid)
+            {
+                return actions;
+            }
             state.tp_target = None; // whatever was recorded, we're somewhere new now
             let rd = body.get("RegionData").and_then(|v| v.as_array()).and_then(|a| a.first());
             let sim_ip = rd.map(|r| llsd_ip(r.get("SimIP"))).unwrap_or_default();
@@ -9705,6 +9724,61 @@ mod tests {
         let a = route_eq(&mut st, "TeleportFinish", &body);
         assert!(!a.iter().any(|x| matches!(x, Action::Retarget { .. } | Action::RefreshCaps { .. })));
         assert!(emit_of(&a, "teleport-finish").is_some());
+    }
+
+    // A move to another simulator is followed only when it is ours: one that
+    // names another agent, or a crossing under another session, changes
+    // nothing at all.
+    #[test]
+    fn a_move_to_another_simulator_that_names_somebody_else_is_not_followed() {
+        const ME: &str = "0a1b2c3d-1111-2222-3333-444455556666";
+        const OTHER: &str = "0a1b2c3d-1111-2222-3333-444455556667";
+        const SESSION: &str = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+        const OTHER_SESSION: &str = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+        const NOBODY: &str = "00000000-0000-0000-0000-000000000000";
+        let fresh = || SessionState {
+            agent_id: ME.into(), session_uuid: SESSION.into(), circuit_code: 99,
+            sim_ip: "1.1.1.1".into(), sim_port: 13000,
+            tp_target: Some(json!({ "regionName": "Aurora" })),
+            ..Default::default()
+        };
+        let finish = |agent: &str| {
+            json!({ "Info": [{
+                "AgentID": agent, "SimIP": [2, 2, 2, 2], "SimPort": 13001, "SeedCapability": "https://seed/cap",
+            }] })
+        };
+        let crossing = |agent: &str, session: &str| {
+            json!({
+                "AgentData": [{ "AgentID": agent, "SessionID": session }],
+                "RegionData": [{ "SimIP": [2, 2, 2, 2], "SimPort": 13001, "SeedCapability": "https://new/seed" }],
+                "Info": [{ "Position": [10.0, 20.0, 30.0], "LookAt": [1.0, 0.0, 0.0] }],
+            })
+        };
+        let moved = |a: &[Action]| a.iter().any(|x| matches!(x, Action::Retarget { sim_port: 13001, .. }));
+
+        let mut st = fresh();
+        assert!(route_eq(&mut st, "TeleportFinish", &finish(OTHER)).is_empty());
+        assert!(route_eq(&mut st, "CrossedRegion", &crossing(OTHER, SESSION)).is_empty());
+        assert!(route_eq(&mut st, "CrossedRegion", &crossing(ME, OTHER_SESSION)).is_empty());
+        assert_eq!((st.sim_ip.as_str(), st.sim_port), ("1.1.1.1", 13000));
+        assert!(st.tp_target.is_some(), "the destination asked for is still waited for");
+
+        // Our own is followed, in whatever letter case its ids come.
+        assert!(moved(&route_eq(&mut fresh(), "TeleportFinish", &finish(&ME.to_uppercase()))));
+        assert!(moved(&route_eq(&mut fresh(), "CrossedRegion", &crossing(&ME.to_uppercase(), &SESSION.to_uppercase()))));
+        // So is one that names nobody: an id of all zeroes or one left out is
+        // no other agent.
+        assert!(moved(&route_eq(&mut fresh(), "TeleportFinish", &finish(NOBODY))));
+        assert!(moved(&route_eq(&mut fresh(), "CrossedRegion", &crossing(NOBODY, NOBODY))));
+        assert!(moved(&route_eq(&mut fresh(), "CrossedRegion", &json!({
+            "RegionData": [{ "SimIP": [2, 2, 2, 2], "SimPort": 13001, "SeedCapability": "https://new/seed" }],
+            "Info": [{ "Position": [10.0, 20.0, 30.0], "LookAt": [1.0, 0.0, 0.0] }],
+        }))));
+        // And with no id of our own there is nothing to hold one against.
+        let mut nameless = SessionState { sim_ip: "1.1.1.1".into(), sim_port: 13000, ..Default::default() };
+        assert!(moved(&route_eq(&mut nameless, "TeleportFinish", &finish(OTHER))));
+        let mut nameless = SessionState { sim_ip: "1.1.1.1".into(), sim_port: 13000, ..Default::default() };
+        assert!(moved(&route_eq(&mut nameless, "CrossedRegion", &crossing(OTHER, OTHER_SESSION))));
     }
 
     #[test]
