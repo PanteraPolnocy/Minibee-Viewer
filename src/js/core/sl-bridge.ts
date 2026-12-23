@@ -725,9 +725,10 @@ const BeeSLBridge = (function () {
 
   // --- chat logs ---
 
-  function chatLogAppend(kind, name, line) {
-    // Logs are split per account; the backend refuses appends without one.
-    return invoke('chat_log_append', { agent: agentId, kind: kind, name: name, line: line });
+  // Logs are split per account; the backend refuses appends without one. A
+  // line names its own account: it may be written after that one logged out.
+  function chatLogAppend(kind, name, line, account) {
+    return invoke('chat_log_append', { agent: account, kind: kind, name: name, line: line });
   }
   function chatLogTail(kind, name, lines) {
     return invoke('chat_log_tail', { agent: agentId, kind: kind, name: name, lines: lines });

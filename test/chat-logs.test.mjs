@@ -1,8 +1,9 @@
 // Unit tests for src/js/chat-logs.ts (BeeChatLogs) over the real BeeState:
 // what is asked of a log file is asked in order (the history before the
-// lines, the lines one at a time), and the history block of a conversation
-// is built from the log's tail and the earlier messages the grid keeps
-// without showing a message twice.
+// lines, the lines one at a time), a line is written for the account it was
+// said to, and the history block of a conversation is built from the log's
+// tail and the earlier messages the grid keeps without showing a message
+// twice.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +11,7 @@ import { loadBeeModule } from './load-module.mjs';
 
 const ME = '11111111-1111-1111-1111-111111111111';
 const ALICE = '22222222-2222-2222-2222-222222222222';
+const OTHER = '33333333-3333-3333-3333-333333333333';
 const SHOP = 'aaaaaaaa-0000-0000-0000-00000000000a';
 
 function xorSessionId(a, b) {
@@ -40,7 +42,7 @@ function makeTransport() {
       (handlers.get(event) || []).forEach((fn) => fn(payload));
     },
     of: (kind) => calls.filter((c) => c.kind === kind),
-    chatLogAppend: (kind, name, line) => ask('append', { kind, name, line }),
+    chatLogAppend: (kind, name, line, account) => ask('append', { kind, name, line, account }),
     chatLogTail: (kind, name, lines) => ask('tail', { kind, name, lines }),
     imHistory: (peer) => ask('history', { peer }),
     getCachedNameInfo: (id) => names.get(String(id).toLowerCase()) || null,
@@ -146,8 +148,132 @@ test('a name that arrives late: the history is read first, then the waiting line
   transport.calls[0].resolve({ ok: true, lines: [] });
   await settle();
   assert.deepEqual(transport.calls.map((c) => c.kind), ['tail', 'append']);
-  assert.deepEqual(transport.calls[1].args, { kind: 'avatars', name: 'alice.wonder', line: '[2026-11-24 10:05] Alice: hello' });
+  assert.deepEqual(transport.calls[1].args, {
+    kind: 'avatars', name: 'alice.wonder', line: '[2026-11-24 10:05] Alice: hello', account: ME
+  });
   assert.deepEqual(textsOf(BeeState, sid), ['hello'], 'an empty file adds nothing');
+});
+
+test('a line that waited for a name is written as the session ends, for the account it was said to', async () => {
+  const { BeeState, transport } = boot();
+  // A first contact whose username nobody knows yet: the line waits for it.
+  const stranger = { id: ALICE, name: 'Alice' };
+  const sid = BeeState.ensureImSession(stranger);
+  BeeState.addImMessage(sid, line('hello'), stranger, null);
+  await settle();
+  assert.equal(transport.calls.length, 0);
+
+  // Logged out: nobody is logged in by the time the line is written.
+  BeeState.reset();
+  transport.emit('disconnected');
+  await settle();
+  assert.deepEqual(transport.calls.map((c) => c.kind), ['append'], 'written once, and no history is read for a session that is over');
+  assert.deepEqual(transport.calls[0].args, {
+    kind: 'avatars', name: ALICE, line: '[2026-11-24 10:05] Alice: hello', account: ME
+  });
+});
+
+test('lines still waiting their turn when someone else logs in go to the logs of the account they were said to', async () => {
+  const { BeeState, transport } = boot();
+  const sid = BeeState.ensureImSession(ALICE_KNOWN);
+  BeeState.addImMessage(sid, line('one'), ALICE_KNOWN, null);
+  BeeState.addImMessage(sid, line('two'), ALICE_KNOWN, null);
+  BeeState.addImMessage(SHOP, line('in the shop'), ALICE_KNOWN, { id: SHOP, type: 'group', title: 'The Shop' });
+  BeeState.addChatMessage({ id: 'c1', fromName: 'Bob', text: 'nearby', timestamp: at(10, 6) });
+  await settle();
+  // Both conversations are still reading their tails; only the nearby line is out.
+  assert.deepEqual(transport.calls.map((c) => c.kind + ':' + c.args.kind), ['tail:avatars', 'tail:groups', 'append:local']);
+
+  // This account logs out and another one logs in on the same device.
+  BeeState.reset();
+  transport.emit('disconnected');
+  BeeState.patch({ connected: true, agent: { id: OTHER, name: 'Other Resident', displayName: 'Other' }, activeTab: 'chat' });
+
+  transport.of('tail').forEach((c) => c.resolve({ ok: true, lines: [] }));
+  await settle();
+  transport.of('append').forEach((c) => c.resolve({ ok: true }));
+  await settle();
+  // (Which file's turn comes first is not the point here: the lines are sorted.)
+  assert.deepEqual(
+    transport.of('append').map((c) => c.args.kind + ' ' + c.args.line + ' -> ' + c.args.account).sort(),
+    [
+      'avatars [2026-11-24 10:05] Alice: one -> ' + ME,
+      'avatars [2026-11-24 10:05] Alice: two -> ' + ME,
+      'groups [2026-11-24 10:05] Alice: in the shop -> ' + ME,
+      'local [2026-11-24 10:06] Bob: nearby -> ' + ME
+    ]
+  );
+
+  // What the new account hears is the new account's.
+  BeeState.addChatMessage({ id: 'c2', fromName: 'Bob', text: 'hello again', timestamp: at(10, 7) });
+  await settle();
+  const last = transport.of('append').find((c) => c.args.line === '[2026-11-24 10:07] Bob: hello again');
+  assert.equal(last.args.account, OTHER);
+});
+
+// The whole road to the core: the real state, log keeper, transport and
+// adapter, and a core that writes down what it is asked.
+async function bootWholeRoad() {
+  const invoked = [];
+  const listeners = {};
+  const BeeState = loadBeeModule('js/state.ts', 'BeeState', {
+    BeeUtils: { storageGet: (_key, fallback) => fallback, storageSet: () => {}, xorSessionId },
+    console: { error: () => {} }
+  });
+  const transport = loadBeeModule('js/core/transport.ts', 'BeeTransport', { console: { error() {} } });
+  const idle = { setTimeout: () => 0, clearTimeout: () => {} };
+  const bridge = loadBeeModule('js/core/sl-bridge.ts', 'BeeSLBridge', Object.assign({
+    BeeBridge: {
+      invoke(cmd, args) { invoked.push([cmd, args]); return Promise.resolve({ ok: true }); },
+      listen(name, fn) { listeners[name] = fn; return Promise.resolve(); }
+    },
+    BeeSlurl: loadBeeModule('js/core/sl-slurl.ts', 'BeeSlurl', { window: {}, document: {} }),
+    BeeTransport: transport,
+    BeeState
+  }, idle));
+  transport.use(bridge);
+  const settings = { chatLogsAvatars: true, chatLogsGroups: true, chatLogsLocal: true, chatLogsAsked: true };
+  const BeeChatLogs = loadBeeModule('js/chat-logs.ts', 'BeeChatLogs', Object.assign({
+    BeeState,
+    BeeTransport: transport,
+    BeeSettings: { get: (key) => settings[key], set: () => {} },
+    BeeUtils: { confirm: async () => false },
+    window: {}
+  }, idle));
+  BeeChatLogs.init();
+  // The adapter binds its listeners on the way into a session; this one goes no further.
+  await bridge.reconnect().catch(() => {});
+  invoked.length = 0;
+  return {
+    BeeState,
+    core(event, payload) { listeners['minibee-viewer://' + event](payload); },
+    written: () => invoked.filter((call) => call[0] === 'chat_log_append').map((call) => call[1])
+  };
+}
+
+test('the core is told a line\'s account by the line, not by who is logged in when it is written', async () => {
+  const page = await bootWholeRoad();
+  const agent = { id: ME, name: 'Me Resident', displayName: 'Me' };
+  page.core('connected', { agent, buddies: [] });
+  page.BeeState.patch({ connected: true, agent, activeTab: 'chat' });
+
+  const stranger = { id: ALICE, name: 'Alice' };
+  const sid = page.BeeState.ensureImSession(stranger);
+  page.BeeState.addImMessage(sid, line('hello'), stranger, null);
+  page.BeeState.addChatMessage({ id: 'c1', fromName: 'Bob', text: 'nearby', timestamp: at(10, 6) });
+  await settle();
+  assert.deepEqual(page.written(), [
+    { agent: ME, kind: 'local', name: 'Nearby Chat', line: '[2026-11-24 10:06] Bob: nearby' }
+  ], 'the line of a name nobody knows yet waits');
+
+  // The core says the session is over. The adapter has forgotten the account
+  // by the time the page hears of it, and the line that waited is written then.
+  page.core('disconnected');
+  await settle();
+  assert.deepEqual(page.written()[1], {
+    agent: ME, kind: 'avatars', name: ALICE, line: '[2026-11-24 10:05] Alice: hello'
+  });
+  assert.equal(page.written().length, 2);
 });
 
 test('group lines and nearby chat take turns in their own files', async () => {

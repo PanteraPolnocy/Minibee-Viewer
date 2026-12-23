@@ -417,9 +417,9 @@ const BeeTransport = (function () {
     return adapter.createNotecard(name);
   }
 
-  function chatLogAppend(kind, name, line) {
+  function chatLogAppend(kind, name, line, account) {
     if (!adapter || !adapter.chatLogAppend) return Promise.resolve(false);
-    return adapter.chatLogAppend(kind, name, line);
+    return adapter.chatLogAppend(kind, name, line, account);
   }
 
   function chatLogTail(kind, name, lines) {

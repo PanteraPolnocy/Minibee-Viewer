@@ -76,9 +76,18 @@ const BeeChatLogs = (function () {
     return mine;
   }
 
-  function appendLine(kind, name, line) {
+  // Logs are split per account, and a line belongs to the account it was
+  // said to. That account goes with the line from the moment it is said: by
+  // the time the line is written - behind the lines before it, once a name is
+  // known, or as the session ends - nobody may be logged in any more.
+  function accountNow() {
+    const agent = BeeState.get().agent;
+    return String((agent && agent.id) || '');
+  }
+
+  function appendLine(kind, name, line, account) {
     inTurn(kind, name, function () {
-      return BeeTransport.chatLogAppend(kind, name, line);
+      return BeeTransport.chatLogAppend(kind, name, line, account);
     }).catch(nothing);
   }
 
@@ -86,11 +95,11 @@ const BeeChatLogs = (function () {
   // name lookup is still in flight) wait for it rather than land in a file
   // named after something else. Past a generous wait the UUID names the file;
   // the log reader shows the person behind it once the name is known.
-  const waiting = new Map(); // agent id -> { participant, lines, timer }
+  const waiting = new Map(); // agent id -> { participant, lines, account, timer }
   const WAIT_FOR_NAME_MS = 30000;
 
-  function appendLines(name, lines) {
-    lines.forEach(function (line) { appendLine('avatars', name, line); });
+  function appendLines(name, lines, account) {
+    lines.forEach(function (line) { appendLine('avatars', name, line, account); });
   }
 
   function flushWaiting(id, giveUp) {
@@ -100,14 +109,14 @@ const BeeChatLogs = (function () {
     if (!name) return;
     clearTimeout(entry.timer);
     waiting.delete(id);
-    appendLines(name, entry.lines);
+    appendLines(name, entry.lines, entry.account);
   }
 
-  function logAvatarLine(participant, line) {
+  function logAvatarLine(participant, line, account) {
     if (!participant) return;
     const name = knownUserName(participant);
     if (name) {
-      appendLines(name, [line]);
+      appendLines(name, [line], account);
       return;
     }
     const id = String(participant.id || '').toLowerCase();
@@ -117,6 +126,7 @@ const BeeChatLogs = (function () {
       entry = {
         participant: participant,
         lines: [],
+        account: account,
         timer: setTimeout(function () { flushWaiting(id, true); }, WAIT_FOR_NAME_MS)
       };
       waiting.set(id, entry);
@@ -150,9 +160,9 @@ const BeeChatLogs = (function () {
     const who = String(msg.fromName || (msg.outgoing ? t('logs.me') : t('common.unknown')));
     const line = '[' + stamp(msg.timestamp) + '] ' + who + ': ' + text;
     if (grouplike) {
-      appendLine('groups', groupLogName(session), line);
+      appendLine('groups', groupLogName(session), line, accountNow());
     } else {
-      logAvatarLine(session.participant, line);
+      logAvatarLine(session.participant, line, accountNow());
     }
   }
 
@@ -363,7 +373,7 @@ const BeeChatLogs = (function () {
     if (!text.trim()) return;
     const who = String(msg.fromName || (msg.outgoing ? t('logs.me') : t('common.unknown')));
     const line = '[' + stamp(msg.timestamp) + '] ' + who + ': ' + text;
-    appendLine('local', LOCAL_LOG_NAME, line);
+    appendLine('local', LOCAL_LOG_NAME, line, accountNow());
   }
 
   function init() {
