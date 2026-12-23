@@ -276,6 +276,26 @@ pub fn truthy(v: Option<&Value>) -> bool {
     }
 }
 
+/// Every source file of the core with its text, for the tests that read the
+/// sources themselves.
+#[cfg(test)]
+pub(crate) fn core_sources() -> Vec<(std::path::PathBuf, String)> {
+    fn walk(dir: &std::path::Path, out: &mut Vec<(std::path::PathBuf, String)>) {
+        for entry in std::fs::read_dir(dir).expect("the sources") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let text = std::fs::read_to_string(&path).expect("a source file");
+                out.push((path, text));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut out);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -701,22 +701,9 @@ mod tests {
     /// beside them had stopped at a part of them.
     #[test]
     fn every_message_sent_anywhere_in_the_core_is_in_the_template() {
-        fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-            for entry in std::fs::read_dir(dir).expect("the sources") {
-                let path = entry.expect("an entry").path();
-                if path.is_dir() {
-                    sources(&path, out);
-                } else if path.extension().is_some_and(|e| e == "rs") {
-                    out.push(path);
-                }
-            }
-        }
-        let mut files = Vec::new();
-        sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
         let sent = regex::Regex::new(r#"(?:send_encoded|Action::send|\bsend|\bencode)\(\s*(?:&[\w.]+,\s*)?"(\w+)"\s*,"#).unwrap();
         let mut names = std::collections::BTreeSet::new();
-        for file in &files {
-            let text = std::fs::read_to_string(file).expect("a source file");
+        for (_, text) in crate::bridge::util::core_sources() {
             names.extend(sent.captures_iter(&text).map(|found| found[1].to_string()));
         }
         let reg = template::build_registry();
