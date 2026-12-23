@@ -27,26 +27,28 @@ fn feed_url(kind: &str) -> Option<&'static str> {
 static IMG_SRC: Lazy<Regex> =
     Lazy::new(|| Regex::new(r#"(?i)<img[^>]+src\s*=\s*["']([^"']+)["']"#).unwrap());
 
+/// Character references read as what they stand for - in one pass, so that
+/// what one of them stands for is not read as a reference again: "&amp;lt;"
+/// is the text "&lt;", and was shown as "<".
 fn decode_entities(s: &str) -> String {
-    static NUMERIC: Lazy<Regex> = Lazy::new(|| Regex::new(r"&#(x?)([0-9A-Fa-f]+);").unwrap());
-    let out = NUMERIC.replace_all(s, |c: &regex::Captures| {
-        let raw = &c[2];
-        let n = if c[1].is_empty() {
-            raw.parse::<u32>().ok()
-        } else {
-            u32::from_str_radix(raw, 16).ok()
+    static REFERENCE: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"&(?:#([0-9]+)|#[xX]([0-9A-Fa-f]+)|(nbsp|amp|lt|gt|quot|apos));").unwrap());
+    let out = REFERENCE.replace_all(s, |c: &regex::Captures| {
+        let code = match (c.get(1), c.get(2), c.get(3).map(|name| name.as_str())) {
+            (Some(decimal), _, _) => decimal.as_str().parse::<u32>().ok(),
+            (_, Some(hex), _) => u32::from_str_radix(hex.as_str(), 16).ok(),
+            (_, _, Some("nbsp")) => Some(' ' as u32),
+            (_, _, Some("amp")) => Some('&' as u32),
+            (_, _, Some("lt")) => Some('<' as u32),
+            (_, _, Some("gt")) => Some('>' as u32),
+            (_, _, Some("quot")) => Some('"' as u32),
+            _ => Some('\'' as u32),
         };
-        n.and_then(char::from_u32).map(String::from).unwrap_or_default()
+        // A number that names no character leaves nothing behind, and so
+        // does the one for NUL.
+        code.and_then(char::from_u32).filter(|c| *c != '\0').map(String::from).unwrap_or_default()
     });
-    ascii_punct(
-        out.replace("&nbsp;", " ")
-            .replace("&amp;", "&")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&apos;", "'")
-            .replace("&#39;", "'"),
-    )
+    ascii_punct(out.into_owned())
 }
 
 fn ascii_punct(s: String) -> String {
@@ -293,6 +295,19 @@ mod tests {
         let html = "<p>Hello <b>world</b>&nbsp;&amp; friends</p><p>Second &#8217;graph</p>";
         assert_eq!(html_to_text(html), "Hello world & friends\n\nSecond 'graph");
         assert!(!html_to_text("<script>alert(1)</script>ok").contains('<'));
+    }
+
+    #[test]
+    fn a_reference_is_read_once_and_stands_for_one_character() {
+        assert_eq!(decode_entities("&lt;b&gt; &quot;a&quot; &amp; &apos;b&apos;&nbsp;c"), "<b> \"a\" & 'b' c");
+        assert_eq!(decode_entities("&#65;&#x42;&#X43;&#39;"), "ABC'");
+        // What a reference stands for is text, whatever it looks like.
+        assert_eq!(decode_entities("a &amp;lt; b &amp;#60; c"), "a &lt; b &#60; c");
+        assert_eq!(decode_entities("&#38;lt; &#x26;amp; &amp;amp;"), "&lt; &amp; &amp;");
+        // A number that names no character leaves nothing, and what is no
+        // reference at all stays as it was written.
+        assert_eq!(decode_entities("a&#0;b&#xD800;c&#99999999999;d"), "abcd");
+        assert_eq!(decode_entities("&#ff; &unknown; & &#; &#x;"), "&#ff; &unknown; & &#; &#x;");
     }
 
     #[test]
