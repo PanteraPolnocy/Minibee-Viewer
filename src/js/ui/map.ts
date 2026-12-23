@@ -140,6 +140,26 @@ const BeeMap = (function () {
     info.textContent = BeeSlurl.formatLocation(selection);
   }
 
+  // What this page itself last wrote into the location field. A region's
+  // name that turns up later is written there only while the field still
+  // holds that - never over what has been typed since.
+  let fieldOwn = '';
+
+  function setLocationField(value) {
+    const input = el<HTMLInputElement>('map-location-input');
+    if (!input) return;
+    input.value = value;
+    fieldOwn = value;
+  }
+
+  // The address of a place, for the location field. A place whose region has
+  // no name yet has none: the field is then emptied, so it cannot go on
+  // naming the place chosen before, and the selection is gone to by its
+  // place on the grid.
+  function addressOf(regionName, pos) {
+    return regionName ? BeeSlurl.buildMapsUrl(regionName, pos) : '';
+  }
+
   function tileKey(gridX, gridY) {
     return gridX + ',' + gridY;
   }
@@ -290,12 +310,15 @@ const BeeMap = (function () {
     });
     if (selection && selection.gridX === gridX && selection.gridY === gridY) {
       const current = String(selection.regionName || '');
+      // A selection with no name yet takes this one. So does one made by
+      // typing a place on the grid ("Region 1000,1000"), which the address
+      // grammar reads in that one spelling whatever the language.
       if (!current || /^Region\s+\d+/i.test(current) || current === name) {
         selection.regionName = name;
         updateInfo();
         const input = el<HTMLInputElement>('map-location-input');
-        if (input) {
-          input.value = BeeSlurl.buildMapsUrl(name, selection);
+        if (input && input.value === fieldOwn) {
+          setLocationField(BeeSlurl.buildMapsUrl(name, selection));
         }
       }
     }
@@ -769,7 +792,9 @@ const BeeMap = (function () {
     const localY = BeeUtils.clamp((1 - ((e.clientY - rect.top) / rect.height)) * 256, 0, 255.9);
     const gridX = parseInt(tile.dataset.gridX, 10);
     const gridY = parseInt(tile.dataset.gridY, 10);
-    const regionName = getRegionName(gridX, gridY) || t('map.regionAt', { x: gridX, y: gridY });
+    // A tile whose region is not named yet is chosen without a name: the
+    // words shown for it are for reading, and no address is made of them.
+    const regionName = getRegionName(gridX, gridY);
     const z = selection && selection.z !== undefined ? selection.z : 25;
     setSelection({
       regionName: regionName,
@@ -779,10 +804,7 @@ const BeeMap = (function () {
       y: localY,
       z: z
     });
-    const input = el<HTMLInputElement>('map-location-input');
-    if (input) {
-      input.value = BeeSlurl.buildMapsUrl(regionName, { x: localX, y: localY, z: z });
-    }
+    setLocationField(addressOf(regionName, { x: localX, y: localY, z: z }));
   }
 
   function regionErrorMessage(err, regionName) {
@@ -825,9 +847,7 @@ const BeeMap = (function () {
       const loc = await BeeTransport.resolveLocation(text);
       centerOn(loc.gridX, loc.gridY);
       setSelection(loc);
-      if (input) {
-        input.value = BeeSlurl.buildMapsUrl(loc.regionName, loc);
-      }
+      setLocationField(addressOf(loc.regionName, loc));
       revealMapOnPhone();
       noteIfOffline(loc);
     } catch (err) {
@@ -892,9 +912,7 @@ const BeeMap = (function () {
         target = await BeeTransport.resolveLocation(text);
         setSelection(target);
         centerOn(target.gridX, target.gridY);
-        if (input) {
-          input.value = BeeSlurl.buildMapsUrl(target.regionName, target);
-        }
+        setLocationField(addressOf(target.regionName, target));
       } catch (err) {
         resetTeleportButton();
         const badName = parsed && parsed.regionName ? parsed.regionName : text;
@@ -960,8 +978,7 @@ const BeeMap = (function () {
     if (hasGrid) {
       centerOn(parsed.gridX, parsed.gridY);
       setSelection(parsed);
-      const field = el<HTMLInputElement>('map-location-input');
-      if (field && regionName) field.value = BeeSlurl.buildMapsUrl(regionName, parsed);
+      setLocationField(addressOf(regionName, parsed));
       if (BeeState.gridOnline() && typeof BeeTransport.requestMapArea === 'function') {
         BeeTransport.requestMapArea(parsed.gridX, parsed.gridY, parsed.gridX, parsed.gridY)
           .catch(function () { /* tile refresh is optional - ignore errors */ });
@@ -978,8 +995,7 @@ const BeeMap = (function () {
     BeeTransport.resolveLocation(parsed).then(function (loc) {
       centerOn(loc.gridX, loc.gridY);
       setSelection(loc);
-      const field = el<HTMLInputElement>('map-location-input');
-      if (field) field.value = BeeSlurl.buildMapsUrl(loc.regionName, loc);
+      setLocationField(addressOf(loc.regionName, loc));
       noteIfOffline(loc);
     }).catch(function (err) {
       const badName = parsed.regionName ||
@@ -1189,10 +1205,14 @@ const BeeMap = (function () {
         // Recenter on the destination region - the grid coords come decoded from
         // the teleport's RegionHandle. Without this the map lingers on the old region.
         centerOn(data.gridX, data.gridY);
+        // The arrival says which region, not where in it: a selection that
+        // is on that region already keeps its place there.
+        const there = selection && selection.gridX === data.gridX && selection.gridY === data.gridY
+          ? selection : {};
         setSelection({
-          regionName: data.regionName || getRegionName(data.gridX, data.gridY) ||
-            t('map.regionAt', { x: data.gridX, y: data.gridY }),
-          gridX: data.gridX, gridY: data.gridY
+          regionName: data.regionName || getRegionName(data.gridX, data.gridY),
+          gridX: data.gridX, gridY: data.gridY,
+          x: there.x, y: there.y, z: there.z
         }, true);
       } else if (data && data.region) {
         const region = normalizeRegion(data.region);
