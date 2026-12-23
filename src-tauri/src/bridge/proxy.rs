@@ -225,9 +225,15 @@ pub(crate) async fn read_body_capped(mut resp: reqwest::Response, cap: u64) -> R
     Ok(out)
 }
 
+/// Bytes as text. Those that are UTF-8 already become the text as they stand,
+/// with no second copy of them; what is not UTF-8 is replaced.
+fn text_of(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+}
+
 /// The body as text, under the same cap. What is not UTF-8 in it is replaced.
 pub(crate) async fn read_text_capped(resp: reqwest::Response, cap: u64) -> Result<String, BodyError> {
-    Ok(String::from_utf8_lossy(&read_body_capped(resp, cap).await?).into_owned())
+    Ok(text_of(read_body_capped(resp, cap).await?))
 }
 
 fn is_simhost(host: &str) -> bool {
@@ -426,10 +432,9 @@ pub async fn exchange(
         if has_body {
             crate::bridge::netmeter::note_out(crate::bridge::netmeter::Lane::Http, payload.len());
         }
-        let body = String::from_utf8_lossy(&bytes).to_string();
         return Ok(ExchangeResult {
             status: status.as_u16(),
-            body,
+            body: text_of(bytes),
             content_type: ctype,
         });
     }
@@ -582,6 +587,22 @@ mod tests {
         const ANSWER: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\na\xffb";
         assert_eq!(read_text_capped(served(ANSWER).await, 3).await.ok().as_deref(), Some("a\u{fffd}b"));
         assert_eq!(refused(read_text_capped(served(ANSWER).await, 2).await).key, "err.responseTooLargeDeclared");
+    }
+
+    // An answer can run to megabytes, and nearly all of them are UTF-8: those
+    // are handed on in the buffer they were read into.
+    #[test]
+    fn text_is_the_bytes_themselves_when_they_are_utf8() {
+        let bytes = "za\u{17c}\u{f3}\u{142}\u{107} g\u{119}\u{15b}l\u{105} ja\u{17a}\u{144}".as_bytes().to_vec();
+        let read_into = bytes.as_ptr();
+        let text = text_of(bytes);
+        assert_eq!(text, "za\u{17c}\u{f3}\u{142}\u{107} g\u{119}\u{15b}l\u{105} ja\u{17a}\u{144}");
+        assert_eq!(text.as_ptr(), read_into, "the same buffer, not a copy of it");
+        // What is not UTF-8 is replaced and the rest kept, wherever it stands.
+        assert_eq!(text_of(b"a\xffb".to_vec()), "a\u{fffd}b");
+        assert_eq!(text_of(b"\xff".to_vec()), "\u{fffd}");
+        assert_eq!(text_of(b"ab\xe2\x82".to_vec()), "ab\u{fffd}", "a character cut short at the end");
+        assert_eq!(text_of(Vec::new()), "");
     }
 
     /// A read of the HTTP library's own takes whatever the other end cares to
