@@ -504,8 +504,8 @@ pub fn confirm_close(window: tauri::Window, state: State<'_, Arc<AppState>>) {
 }
 
 #[tauri::command]
-pub async fn bridge_login(state: State<'_, Arc<AppState>>, payload: Value) -> Cmd {
-    login::login(state.inner().clone(), payload).await
+pub async fn bridge_login(app: AppHandle, state: State<'_, Arc<AppState>>, payload: Value) -> Cmd {
+    login::login(&app, state.inner().clone(), payload).await
 }
 
 /// Auto-reconnect: replay the last successful login from the credentials the
@@ -514,8 +514,8 @@ pub async fn bridge_login(state: State<'_, Arc<AppState>>, payload: Value) -> Cm
 /// if nothing is cached (e.g. the user never logged in, or logged out), or if
 /// the user logged out while the replay was in flight.
 #[tauri::command]
-pub async fn bridge_relogin(state: State<'_, Arc<AppState>>) -> Cmd {
-    login::relogin(state.inner().clone()).await
+pub async fn bridge_relogin(app: AppHandle, state: State<'_, Arc<AppState>>) -> Cmd {
+    login::relogin(&app, state.inner().clone()).await
 }
 
 #[tauri::command]

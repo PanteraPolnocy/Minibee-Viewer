@@ -30,6 +30,17 @@ const BeeLogin = (function () {
     }
   }
 
+  // What the grid says while it hands a login on to another of its servers:
+  // its own words, shown for as long as the login they belong to is on its way.
+  let submitting = false;
+
+  function showStatus(msg) {
+    const el = document.getElementById('login-status');
+    if (!el) return;
+    el.textContent = msg || '';
+    el.hidden = !msg;
+  }
+
   function showScreen(loggedIn) {
     document.getElementById('screen-login').classList.toggle('screen--active', !loggedIn);
     document.getElementById('screen-main').hidden = !loggedIn;
@@ -174,6 +185,9 @@ const BeeLogin = (function () {
         mfaFields.hidden = true;
       }
 
+      // The handover is over: the grid asks something now.
+      showStatus('');
+
       // Render the message with clickable, safely-opened links, so a user can
       // read a Terms of Service or critical-message URL before having to agree.
       // The message itself is the grid's (the ToS text, a critical notice).
@@ -226,6 +240,7 @@ const BeeLogin = (function () {
 
     btn.disabled = true;
     btn.textContent = t('login.connecting');
+    submitting = true;
 
     try {
       BeeState.patch({ connecting: true });
@@ -249,6 +264,8 @@ const BeeLogin = (function () {
       showError(BeeUtils.errText(err) || t('login.failed'));
       BeeState.patch({ connecting: false });
     } finally {
+      submitting = false;
+      showStatus('');
       btn.disabled = false;
       btn.textContent = t('login.submit');
     }
@@ -269,6 +286,12 @@ const BeeLogin = (function () {
       return;
     }
     form.addEventListener('submit', handleSubmit);
+    // A reconnect is handed on as well, with no form on screen to say so.
+    if (typeof BeeTransport !== 'undefined') {
+      BeeTransport.on('login-progress', function (data) {
+        if (submitting) showStatus(String((data && data.message) || ''));
+      });
+    }
     const forgetBtn = document.getElementById('login-forget') as HTMLButtonElement;
     if (forgetBtn) forgetBtn.addEventListener('click', forgetCredentials);
     updateForgetVisibility();

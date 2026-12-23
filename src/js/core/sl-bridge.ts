@@ -35,6 +35,7 @@ const BeeSLBridge = (function () {
   // These events are forwarded to the BeeTransport bus untouched (BeeBridge
   // has already put the core's keyed lines in the UI language).
   const PASSTHROUGH = [
+    'login-progress',
     'connected', 'disconnected', 'session-lost', 'caps-status', 'region', 'position', 'parcel',
     'chat', 'event', 'im', 'im-typing', 'im-roster', 'im-session-force-close', 'im-session-notice',
     'im-session-remap', 'im-session-started',

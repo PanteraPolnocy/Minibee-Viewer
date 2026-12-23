@@ -68,6 +68,34 @@ test('a logout ends a reconnect that is under way, whichever of its steps it is 
   inOrder(logout, ['state.creds.clear();', 'state.logout_gen.fetch_add(1,', 'send_logout(&state).await?'], 'a logout');
 });
 
+test('a login handed on goes out the guarded way, and a reconnect called off goes no further', () => {
+  // The steps of a login followed from server to server have tests of their
+  // own, against stand-in servers. What those cannot see is what the real
+  // login gives them to work with.
+  const source = read('bridge/login.rs');
+  const login = between(source, 'async fn login_with(', '\n}\n');
+  inOrder(login, [
+    'let logged_out = || logged_out_since(logout_gen_at_start, state.logout_gen.load(Ordering::SeqCst));',
+    'proxy::exchange(ua, "POST", &url, &xml, "text/xml", &[], None, Duration::from_secs(90), true).await',
+    'app.emit("minibee-viewer://login-progress", json!({ "message": words }))',
+    'let parsed = follow_login(&url, &body, post, handed_on, &logged_out).await?;',
+    'let login_ok ='
+  ], 'a login');
+  // Every server is asked by the one call that checks where it leads, and
+  // the first of them is the grid's own.
+  assert.equal(login.split('proxy::exchange(').length, 2, 'one way out');
+  assert.match(login, /let post = \|url: String, xml: String\| async move \{\s*proxy::exchange\(/);
+  const body = between(source, 'fn assemble_login_body(', '\n}\n');
+  assert.ok(body.includes('let url = grid_login_url(&cs("grid"));'), 'the first address follows from the grid alone');
+
+  // The steps themselves ask nobody but through what they are given.
+  const follow = between(source, 'async fn follow_login<', '\n}\n');
+  assert.equal(follow.split('post(').length, 2, 'asked in one place');
+  for (const other of ['proxy::exchange', 'reqwest', 'state.']) {
+    assert.ok(!follow.includes(other), 'and by nothing else: ' + other);
+  }
+});
+
 test('the app going away logs a live session out, and waits for the grid no longer than a logout does', () => {
   // However the app ends - its window closed, a second press on the close
   // button, a restart into an update - the core hears of it in one place.

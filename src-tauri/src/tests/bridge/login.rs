@@ -206,7 +206,7 @@ fn build_login_xml_shapes_request() {
         "agree_to_tos": true,
         "options": ["inventory-root", "buddy-list"]
     });
-    let xml = build_login_xml(&p);
+    let xml = build_login_xml(&p, LOGIN_METHOD);
     assert!(xml.contains("<methodName>login_to_simulator</methodName>"));
     assert!(xml.contains("<name>username</name><value><string>resident</string>"));
     assert!(xml.contains("$1$5f4dcc3b5aa765d61d8327deb882cf99"));
@@ -214,6 +214,279 @@ fn build_login_xml_shapes_request() {
     assert!(xml.contains("<value><string>inventory-root</string></value>"));
     // When start isn't set, it should default to "last".
     assert!(xml.contains("<name>start</name><value><string>last</string>"));
+    // Under another method the call is the same but for its name.
+    assert_eq!(
+        build_login_xml(&p, "login.next"),
+        xml.replace("<methodName>login_to_simulator</methodName>", "<methodName>login.next</methodName>")
+    );
+}
+
+/// A login server's reply, every member a text.
+fn reply_xml(members: &[(&str, &str)]) -> String {
+    let members: String = members.iter().map(|(name, value)| member_string(name, value)).collect();
+    format!(
+        "<?xml version=\"1.0\"?><methodResponse><params><param><value><struct>{members}</struct></value></param></params></methodResponse>"
+    )
+}
+
+/// A reply that hands the login on: where to, by which method, and in which words.
+fn handed_on_to(url: &str, method: &str, words: &str) -> Result<(u16, String), String> {
+    Ok((200, reply_xml(&[("login", "indeterminate"), ("next_url", url), ("next_method", method), ("message", words)])))
+}
+
+fn answered(login: &str) -> Result<(u16, String), String> {
+    Ok((200, reply_xml(&[("login", login), ("first_name", "Ann")])))
+}
+
+const FIRST_SERVER: &str = "https://login.example/cgi-bin/login.cgi";
+
+/// A login run against stand-in servers: what each of them was asked, what
+/// the page was told meanwhile, and how the login ended.
+struct LoginRun {
+    asked: Vec<(String, String)>,
+    told: Vec<String>,
+    end: Result<Map<String, Value>, String>,
+}
+
+/// Runs a login against servers that give `replies` in turn. The login counts
+/// as called off once `ended_after` servers were asked.
+async fn run_login(replies: Vec<Result<(u16, String), String>>, ended_after: Option<usize>) -> LoginRun {
+    use std::cell::RefCell;
+    let replies = RefCell::new(std::collections::VecDeque::from(replies));
+    let asked = RefCell::new(Vec::new());
+    let told = RefCell::new(Vec::new());
+    let end = follow_login(
+        FIRST_SERVER,
+        &json!({ "first": "Ann", "last": "Lee", "passwd": "secret", "options": ["buddy-list"] }),
+        |url: String, xml: String| {
+            asked.borrow_mut().push((url, xml));
+            let reply = replies.borrow_mut().pop_front().expect("a server left to ask");
+            std::future::ready(reply.map(|(status, body)| proxy::ExchangeResult {
+                status,
+                body,
+                content_type: String::new(),
+            }))
+        },
+        |words: &str| told.borrow_mut().push(words.to_string()),
+        || ended_after.is_some_and(|servers| asked.borrow().len() >= servers),
+    )
+    .await;
+    LoginRun { asked: asked.into_inner(), told: told.into_inner(), end }
+}
+
+fn key_of(err: &str) -> String {
+    UiText::decode(err).expect("a keyed error").key
+}
+
+#[test]
+fn a_reply_hands_a_login_on_only_under_tls_and_a_method_xmlrpc_can_spell() {
+    let reply = |pairs: &[(&str, Value)]| -> Map<String, Value> {
+        pairs.iter().map(|(key, value)| (key.to_string(), value.clone())).collect()
+    };
+    let next = |login: Value, url: &str, method: &str| {
+        login_handover(&reply(&[("login", login), ("next_url", json!(url)), ("next_method", json!(method))]))
+    };
+    let to = "https://login2.example/cgi-bin/login.cgi";
+    assert_eq!(
+        next(json!("indeterminate"), to, "login_to_simulator"),
+        Some((to.to_string(), "login_to_simulator".to_string()))
+    );
+    // Any other answer is the login's own, whatever else it names.
+    for login in [json!(true), json!("true"), json!(false), json!("false"), json!(""), json!("Indeterminate"), Value::Null] {
+        assert_eq!(next(login.clone(), to, "login_to_simulator"), None, "{login:?}");
+    }
+    assert_eq!(login_handover(&reply(&[("next_url", json!(to)), ("next_method", json!("login_to_simulator"))])), None);
+    // The password is not repeated in the clear, nor sent to no address at all.
+    for url in ["http://login2.example/cgi-bin/login.cgi", "", "login2.example/cgi-bin/login.cgi", "ftp://login2.example/", "https://", "//login2.example/"] {
+        assert_eq!(next(json!("indeterminate"), url, "login_to_simulator"), None, "{url:?}");
+    }
+    assert_eq!(
+        login_handover(&reply(&[("login", json!("indeterminate")), ("next_method", json!("login_to_simulator"))])),
+        None
+    );
+    assert_eq!(
+        login_handover(&reply(&[("login", json!("indeterminate")), ("next_url", json!(7)), ("next_method", json!("login_to_simulator"))])),
+        None
+    );
+    // The address goes on as it was read, not as it was written.
+    assert_eq!(
+        next(json!("indeterminate"), " HTTPS://Login2.Example/cgi-bin/login.cgi\n", "m"),
+        Some((to.to_string(), "m".to_string()))
+    );
+    // A method is a name of letters, digits and _ . : / - and there has to be one.
+    for method in ["login_to_simulator", "auth.login", "a:b/c_9", "L"] {
+        assert!(next(json!("indeterminate"), to, method).is_some(), "{method:?}");
+    }
+    let long = "m".repeat(65);
+    for method in ["", " ", "login to", "login<x>", "a&b", "login\n", "\u{142}ogin", long.as_str()] {
+        assert_eq!(next(json!("indeterminate"), to, method), None, "{method:?}");
+    }
+    assert!(next(json!("indeterminate"), to, &"m".repeat(64)).is_some());
+    assert_eq!(
+        login_handover(&reply(&[("login", json!("indeterminate")), ("next_url", json!(to))])),
+        None,
+        "no method named"
+    );
+}
+
+#[test]
+fn the_words_of_a_handover_are_the_servers_cut_to_a_few_lines() {
+    let said = |message: Value| {
+        let mut reply = Map::new();
+        reply.insert("message".into(), message);
+        handover_words(&reply)
+    };
+    assert_eq!(said(json!("  Logging you in elsewhere...\n")).as_deref(), Some("Logging you in elsewhere..."));
+    assert_eq!(said(json!("")), None);
+    assert_eq!(said(json!(" \n ")), None);
+    assert_eq!(said(json!(7)), None);
+    assert_eq!(handover_words(&Map::new()), None);
+    // Cut by letters, never inside one.
+    assert_eq!(MAX_HANDOVER_WORDS, 200);
+    let long = "\u{17c}".repeat(MAX_HANDOVER_WORDS + 50);
+    assert_eq!(said(json!(long)), Some("\u{17c}".repeat(MAX_HANDOVER_WORDS)));
+}
+
+#[tokio::test]
+async fn a_login_answered_at_once_is_asked_once() {
+    for login in ["true", "false"] {
+        let run = run_login(vec![answered(login)], None).await;
+        assert_eq!(run.asked.len(), 1);
+        assert_eq!(run.asked[0].0, FIRST_SERVER);
+        assert!(run.asked[0].1.contains("<methodName>login_to_simulator</methodName>"));
+        assert!(run.told.is_empty());
+        assert_eq!(run.end.unwrap().get("login"), Some(&json!(login)));
+    }
+}
+
+#[tokio::test]
+async fn a_login_handed_on_is_asked_where_and_how_the_grid_says() {
+    let run = run_login(
+        vec![
+            handed_on_to("https://login2.example/cgi-bin/login.cgi", "login.second", "Trying the next server..."),
+            handed_on_to("https://login3.example/go", "login_third", ""),
+            answered("true"),
+        ],
+        None,
+    )
+    .await;
+    let asked: Vec<&str> = run.asked.iter().map(|(url, _)| url.as_str()).collect();
+    assert_eq!(asked, [FIRST_SERVER, "https://login2.example/cgi-bin/login.cgi", "https://login3.example/go"]);
+    // The same login travels on: only the method it is called by changes.
+    let first = &run.asked[0].1;
+    assert!(first.contains("<methodName>login_to_simulator</methodName>") && first.contains("<name>passwd</name>"));
+    assert_eq!(run.asked[1].1, first.replace("<methodName>login_to_simulator</methodName>", "<methodName>login.second</methodName>"));
+    assert_eq!(run.asked[2].1, first.replace("<methodName>login_to_simulator</methodName>", "<methodName>login_third</methodName>"));
+    // The page hears what a server said of it, and nothing from one that said nothing.
+    assert_eq!(run.told, ["Trying the next server..."]);
+    let reply = run.end.unwrap();
+    assert_eq!(reply.get("login"), Some(&json!("true")));
+    assert_eq!(reply.get("first_name"), Some(&json!("Ann")));
+}
+
+#[tokio::test]
+async fn a_handover_that_cannot_be_followed_is_the_logins_answer() {
+    for (url, method) in [
+        ("http://login2.example/cgi-bin/login.cgi", "login_to_simulator"),
+        ("", "login_to_simulator"),
+        ("https://login2.example/cgi-bin/login.cgi", ""),
+        ("https://login2.example/cgi-bin/login.cgi", "login<to>"),
+    ] {
+        let run = run_login(vec![handed_on_to(url, method, "Trying the next server..."), answered("true")], None).await;
+        assert_eq!(run.asked.len(), 1, "{url:?} {method:?}: nobody else is asked");
+        assert!(run.told.is_empty(), "{url:?} {method:?}: and nothing is said of a handover");
+        let reply = run.end.unwrap();
+        assert_eq!(reply.get("login"), Some(&json!("indeterminate")));
+        // It reads as a login refused, in the server's own words.
+        let sorted = classify_login(&reply);
+        assert_eq!(sorted["ok"], false);
+        assert_eq!(sorted["type"], "error");
+        assert_eq!(sorted["message"], "Trying the next server...");
+    }
+}
+
+#[tokio::test]
+async fn a_login_is_handed_on_no_more_often_than_an_exchange_is_redirected() {
+    let round = (0..20)
+        .map(|n| handed_on_to(&format!("https://login{n}.example/"), "login_to_simulator", "Once more..."))
+        .collect();
+    let run = run_login(round, None).await;
+    assert_eq!(MAX_LOGIN_HANDOVERS, 6);
+    assert_eq!(run.asked.len(), 1 + MAX_LOGIN_HANDOVERS);
+    assert_eq!(run.asked.last().unwrap().0, "https://login5.example/");
+    assert_eq!(run.told.len(), MAX_LOGIN_HANDOVERS, "the last handover is not taken, so not announced");
+    assert_eq!(run.end.unwrap().get("login"), Some(&json!("indeterminate")));
+
+    // As many handovers as that are all taken.
+    let mut within: Vec<_> = (0..MAX_LOGIN_HANDOVERS)
+        .map(|n| handed_on_to(&format!("https://login{n}.example/"), "login_to_simulator", ""))
+        .collect();
+    within.push(answered("true"));
+    let run = run_login(within, None).await;
+    assert_eq!(run.asked.len(), 1 + MAX_LOGIN_HANDOVERS);
+    assert_eq!(run.end.unwrap().get("login"), Some(&json!("true")));
+}
+
+#[tokio::test]
+async fn a_login_called_off_is_handed_on_no_further() {
+    let servers = || {
+        vec![
+            handed_on_to("https://login2.example/", "login_to_simulator", "Trying the next server..."),
+            handed_on_to("https://login3.example/", "login_to_simulator", "And the next..."),
+            answered("true"),
+        ]
+    };
+    // Called off while the first server was asked: the second never is.
+    let run = run_login(servers(), Some(1)).await;
+    assert_eq!(run.asked.len(), 1);
+    assert!(run.told.is_empty(), "and the page hears of no handover");
+    assert_eq!(key_of(&run.end.unwrap_err()), "err.loggedOutDuringReconnect");
+    // Called off while the second was asked: the third never is.
+    let run = run_login(servers(), Some(2)).await;
+    assert_eq!(run.asked.len(), 2);
+    assert_eq!(run.told, ["Trying the next server..."]);
+    assert_eq!(key_of(&run.end.unwrap_err()), "err.loggedOutDuringReconnect");
+    // A reply that hands nothing on is its caller's to judge.
+    let run = run_login(vec![answered("true")], Some(1)).await;
+    assert_eq!(run.end.unwrap().get("login"), Some(&json!("true")));
+}
+
+#[tokio::test]
+async fn a_server_that_fails_ends_the_login_wherever_it_stands() {
+    let on = || handed_on_to("https://login2.example/", "login_to_simulator", "Trying the next server...");
+    for at_once in [true, false] {
+        let before = || if at_once { Vec::new() } else { vec![on()] };
+        let asked = if at_once { 1 } else { 2 };
+
+        let mut servers = before();
+        servers.push(Ok((503, String::new())));
+        let run = run_login(servers, None).await;
+        let err = run.end.unwrap_err();
+        assert_eq!(key_of(&err), "err.loginHttpStatus");
+        assert_eq!(crate::uitext::plain(&err), "Login HTTP status 503");
+        assert_eq!(run.asked.len(), asked);
+
+        for status in [199, 300] {
+            let mut servers = before();
+            servers.push(Ok((status, reply_xml(&[("login", "true")]))));
+            assert_eq!(key_of(&run_login(servers, None).await.end.unwrap_err()), "err.loginHttpStatus", "{status}");
+        }
+        for status in [200, 299] {
+            let mut servers = before();
+            servers.push(Ok((status, reply_xml(&[("login", "true")]))));
+            assert!(run_login(servers, None).await.end.is_ok(), "{status}");
+        }
+
+        let mut servers = before();
+        servers.push(Err("no route".to_string()));
+        let err = run_login(servers, None).await.end.unwrap_err();
+        assert_eq!(key_of(&err), "err.loginHttpError");
+        assert_eq!(crate::uitext::plain(&err), "Login HTTP error: no route");
+
+        let mut servers = before();
+        servers.push(Ok((200, "<not-xmlrpc".to_string())));
+        assert_eq!(key_of(&run_login(servers, None).await.end.unwrap_err()), "err.invalidXmlrpcResponse");
+    }
 }
 
 #[test]

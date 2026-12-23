@@ -361,6 +361,15 @@ html.remote-nav [data-remote-adjust]:focus {
   font-size: 0.875rem;
 }
 
+/* What the grid says while it passes a login on to another of its servers. */
+.login-status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 .login-footnote {
   padding: 0 24px 24px;
   margin: 0 auto;

@@ -5,13 +5,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use md5::{Digest, Md5};
+use reqwest::Url;
 use serde_json::{json, Map, Value};
+use tauri::{AppHandle, Emitter};
 
 use crate::bridge::proxy;
 use crate::bridge::state::AppState;
 use crate::bridge::util::{
-    llsd_cap_keys, llsd_cap_map, normalize_seed_url, normalize_sim_ip, seed_has_region_caps,
-    trim_quotes, xml_escape,
+    llsd_cap_keys, llsd_cap_map, log_host, normalize_seed_url, normalize_sim_ip,
+    seed_has_region_caps, trim_quotes, xml_escape,
 };
 use crate::uitext::{ui_err, UiText};
 
@@ -70,7 +72,19 @@ pub(crate) fn member_int(name: &str, value: i64) -> String {
     )
 }
 
-pub fn build_login_xml(p: &Value) -> String {
+/// The method a login is first called by. The server a login is handed on to
+/// may want another (see `login_handover`).
+const LOGIN_METHOD: &str = "login_to_simulator";
+
+/// How often one login may be handed on - as often as an exchange follows
+/// redirects - so that two servers which send it to each other end here.
+const MAX_LOGIN_HANDOVERS: usize = 6;
+
+/// The most of a login server's progress line that goes to the page, in
+/// letters: a few lines on a phone.
+const MAX_HANDOVER_WORDS: usize = 200;
+
+pub fn build_login_xml(p: &Value, method: &str) -> String {
     let mut options = String::new();
     if let Some(arr) = p.get("options").and_then(|o| o.as_array()) {
         for opt in arr {
@@ -140,7 +154,7 @@ pub fn build_login_xml(p: &Value) -> String {
         options
     ));
 
-    xmlrpc_call("login_to_simulator", &members.join(""))
+    xmlrpc_call(method, &members.join(""))
 }
 
 /// One XML-RPC call carrying a single struct parameter.
@@ -796,24 +810,98 @@ fn logged_out_since(started_at: Option<u64>, now: u64) -> bool {
     matches!(started_at, Some(g) if g != now)
 }
 
-pub async fn login(state: Arc<AppState>, credentials: Value) -> Result<Value, String> {
-    login_with(state, credentials, None).await
+/// Where a login server sends a login it does not answer itself: its reply
+/// says "indeterminate" and names the address to ask next and the method to
+/// call there. None for every other reply - and for a handover that cannot be
+/// followed: the login carries the account's password, so it goes on only
+/// under TLS, and only by a name XML-RPC can spell.
+fn login_handover(reply: &Map<String, Value>) -> Option<(String, String)> {
+    let said = |key: &str| reply.get(key).and_then(Value::as_str).unwrap_or("");
+    if said("login") != "indeterminate" {
+        return None;
+    }
+    let url = Url::parse(said("next_url")).ok().filter(|url| url.scheme() == "https")?;
+    let method = said("next_method");
+    is_xmlrpc_method(method).then(|| (url.into(), method.to_string()))
+}
+
+/// A method name as XML-RPC spells one: letters, digits, and `_ . : /`.
+fn is_xmlrpc_method(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'/'))
+}
+
+/// What a login server says of a handover, for the page to show while it
+/// waits: the reply's message, cut to a few lines. None when it says nothing.
+fn handover_words(reply: &Map<String, Value>) -> Option<String> {
+    let words = reply.get("message").and_then(Value::as_str)?.trim();
+    (!words.is_empty()).then(|| words.chars().take(MAX_HANDOVER_WORDS).collect())
+}
+
+/// One login, asked wherever the grid's login servers hand it on to, and the
+/// reply that ends it. `post` sends a call to an address, `handed_on` hears
+/// what a server says of a handover, and `ended` says whether the login has
+/// been called off meanwhile (see `logged_out_since`). A handover that cannot
+/// be followed, or one too many, is the login's reply as it stands: no login,
+/// in the server's own words.
+async fn follow_login<Posted>(
+    url: &str,
+    body: &Value,
+    post: impl Fn(String, String) -> Posted,
+    handed_on: impl Fn(&str),
+    ended: impl Fn() -> bool,
+) -> Result<Map<String, Value>, String>
+where
+    Posted: Future<Output = Result<proxy::ExchangeResult, String>>,
+{
+    let mut url = url.to_string();
+    let mut method = LOGIN_METHOD.to_string();
+    let mut handovers = 0;
+    loop {
+        let ex = post(url.clone(), build_login_xml(body, &method))
+            .await
+            .map_err(|e| ui_err("err.loginHttpError", json!({ "error": crate::uitext::plain(&e) })))?;
+        if !(200..300).contains(&ex.status) {
+            return Err(ui_err("err.loginHttpStatus", json!({ "status": ex.status })));
+        }
+        let reply = parse_login_response(&ex.body)?;
+        let next = if handovers < MAX_LOGIN_HANDOVERS { login_handover(&reply) } else { None };
+        let Some((next_url, next_method)) = next else {
+            return Ok(reply);
+        };
+        // The password goes no further for a login its user has ended.
+        if ended() {
+            return Err(ui_err("err.loggedOutDuringReconnect", json!({})));
+        }
+        if let Some(words) = handover_words(&reply) {
+            handed_on(&words);
+        }
+        crate::dlog!("login: handed on to {} as {}", log_host(&next_url), next_method);
+        handovers += 1;
+        url = next_url;
+        method = next_method;
+    }
+}
+
+pub async fn login(app: &AppHandle, state: Arc<AppState>, credentials: Value) -> Result<Value, String> {
+    login_with(app, state, credentials, None).await
 }
 
 /// Auto-reconnect: replay the login the core stashed at login time. If the user
 /// logs out while this HTTP login is still in flight, the reply is dropped -
 /// nothing is stashed and an error comes back - so the UI never starts a
 /// session the user has just ended. Errors when nothing is stashed.
-pub async fn relogin(state: Arc<AppState>) -> Result<Value, String> {
+pub async fn relogin(app: &AppHandle, state: Arc<AppState>) -> Result<Value, String> {
     let generation = state.logout_gen.load(Ordering::SeqCst);
     let creds = state
         .creds
         .reveal()
         .ok_or_else(|| ui_err("err.noStoredSession", json!({})))?;
-    login_with(state, relogin_credentials(creds), Some(generation)).await
+    login_with(app, state, relogin_credentials(creds), Some(generation)).await
 }
 
 async fn login_with(
+    app: &AppHandle,
     state: Arc<AppState>,
     mut credentials: Value,
     logout_gen_at_start: Option<u64>,
@@ -825,38 +913,31 @@ async fn login_with(
         .and_then(|u| u.as_str())
         .ok_or_else(|| ui_err("err.urlRequired", json!({})))?
         .to_string();
-    let xml = build_login_xml(&body);
-
-    // The login server goes through the same guarded path as seed caps:
-    // proxy::exchange checks the address the name resolves to, connects to
-    // exactly that address, and re-guards every redirect hop - which closes the
-    // redirect-to-internal and DNS-rebinding SSRF windows that a plain
-    // redirect-following client would leave open.
-    let ex = proxy::exchange(
-        &state.ua,
-        "POST",
-        &url,
-        &xml,
-        "text/xml",
-        &[],
-        None,
-        Duration::from_secs(90),
-        true,
-    )
-    .await
-    .map_err(|e| ui_err("err.loginHttpError", json!({ "error": crate::uitext::plain(&e) })))?;
-    if !(200..300).contains(&ex.status) {
-        return Err(ui_err("err.loginHttpStatus", json!({ "status": ex.status })));
-    }
-    let parsed = parse_login_response(&ex.body)?;
-
-    let login_ok = matches!(parsed.get("login"), Some(Value::Bool(true)))
-        || matches!(parsed.get("login"), Some(Value::String(s)) if s == "true");
 
     // A logout that landed while this reconnect was on the wire wins: the user
     // ended the session, so this reply must not restore the credential stash
     // or reach the UI as a session to start.
     let logged_out = || logged_out_since(logout_gen_at_start, state.logout_gen.load(Ordering::SeqCst));
+
+    // The login server goes through the same guarded path as seed caps:
+    // proxy::exchange checks the address the name resolves to, connects to
+    // exactly that address, and re-guards every redirect hop - which closes the
+    // redirect-to-internal and DNS-rebinding SSRF windows that a plain
+    // redirect-following client would leave open. An address the login is
+    // handed on to is asked the same way.
+    let ua = state.ua.as_str();
+    let post = |url: String, xml: String| async move {
+        proxy::exchange(ua, "POST", &url, &xml, "text/xml", &[], None, Duration::from_secs(90), true).await
+    };
+    // What a server says of a handover is the page's to show while it waits.
+    let handed_on = |words: &str| {
+        let _ = app.emit("minibee-viewer://login-progress", json!({ "message": words }));
+    };
+    let parsed = follow_login(&url, &body, post, handed_on, &logged_out).await?;
+
+    let login_ok = matches!(parsed.get("login"), Some(Value::Bool(true)))
+        || matches!(parsed.get("login"), Some(Value::String(s)) if s == "true");
+
     if login_ok && logged_out() {
         crate::dlog!("relogin: logged out while the login was in flight - dropping the reply");
         return Err(ui_err("err.loggedOutDuringReconnect", json!({})));
