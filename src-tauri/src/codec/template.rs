@@ -169,7 +169,8 @@ fn field_type(name: &str, count: Option<u32>) -> Option<FieldType> {
         "IPADDR" => FieldType::IpAddr,
         "IPPORT" => FieldType::IpPort,
         "Fixed" => FieldType::Fixed(count? as u16),
-        "Variable" => FieldType::VarLen(count.unwrap_or(1) as u8),
+        // A length of one byte or of two, and said: the codec knows no other.
+        "Variable" => FieldType::VarLen(count.filter(|n| matches!(n, 1 | 2))? as u8),
         _ => return None,
     })
 }
@@ -442,6 +443,18 @@ mod tests {
         let reg = build_registry();
         assert_eq!(messages, reg.by_name.len(), "every message is in the registry under its own name");
         assert_eq!(messages, reg.by_id.len(), "and under its own number");
+    }
+
+    /// A field of variable length says how many bytes its length takes, one or
+    /// two. Anything else is no type at all - which the test above then finds
+    /// in the template - where a number left out used to be taken for one.
+    #[test]
+    fn a_variable_field_has_a_length_of_one_byte_or_two() {
+        assert_eq!(field_type("Variable", Some(1)), Some(FieldType::VarLen(1)));
+        assert_eq!(field_type("Variable", Some(2)), Some(FieldType::VarLen(2)));
+        for other in [None, Some(0), Some(3), Some(4), Some(258)] {
+            assert_eq!(field_type("Variable", other), None, "{other:?}");
+        }
     }
 
     /// The messages the template reserves for the event queue are marked, and

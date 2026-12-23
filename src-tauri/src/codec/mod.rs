@@ -137,10 +137,7 @@ impl<'a> Reader<'a> {
         Reader { buf, pos }
     }
     fn take(&mut self, n: usize) -> Option<&'a [u8]> {
-        if self.pos + n > self.buf.len() {
-            return None;
-        }
-        let s = &self.buf[self.pos..self.pos + n];
+        let s = self.buf.get(self.pos..)?.get(..n)?;
         self.pos += n;
         Some(s)
     }
@@ -259,11 +256,7 @@ fn decode_field(ty: FieldType, r: &mut Reader) -> Option<Value> {
         FieldType::IpPort => json!(r.u16be()?),
         FieldType::Fixed(n) => json!(B64.encode(r.take(n as usize)?)),
         FieldType::VarLen(k) => {
-            let len = match k {
-                2 => r.u16le()? as usize,
-                4 => r.u32le()? as usize,
-                _ => r.u8()? as usize,
-            };
+            let len = if k == 2 { r.u16le()? as usize } else { r.u8()? as usize };
             json!(B64.encode(r.take(len)?))
         }
     })
@@ -474,10 +467,9 @@ fn encode_field(ty: FieldType, v: Option<&Value>, out: &mut Vec<u8>) {
             }
         }
         FieldType::IpAddr => {
-            let s = v.and_then(|x| x.as_str()).unwrap_or("0.0.0.0");
-            for part in s.split('.').take(4) {
-                out.push(part.parse::<u8>().unwrap_or(0));
-            }
+            // Four bytes whatever is handed in: fewer would shift every field after them.
+            let ip = v.and_then(|x| x.as_str()).and_then(|s| s.parse::<std::net::Ipv4Addr>().ok());
+            out.extend_from_slice(&ip.map_or([0; 4], |ip| ip.octets()));
         }
         FieldType::IpPort => out.extend_from_slice(&(v_u64(v) as u16).to_be_bytes()),
         FieldType::Fixed(n) => {
@@ -486,14 +478,14 @@ fn encode_field(ty: FieldType, v: Option<&Value>, out: &mut Vec<u8>) {
             out.extend_from_slice(&b);
         }
         FieldType::VarLen(k) => {
+            // The length written is the length sent: what is too long is cut, never wrapped.
             let mut b = v_bytes(v);
-            match k {
-                2 => out.extend_from_slice(&(b.len() as u16).to_le_bytes()),
-                4 => out.extend_from_slice(&(b.len() as u32).to_le_bytes()),
-                _ => {
-                    b.truncate(255);
-                    out.push(b.len() as u8);
-                }
+            if k == 2 {
+                b.truncate(u16::MAX as usize);
+                out.extend_from_slice(&(b.len() as u16).to_le_bytes());
+            } else {
+                b.truncate(u8::MAX as usize);
+                out.push(b.len() as u8);
             }
             out.extend_from_slice(&b);
         }
@@ -657,30 +649,80 @@ mod tests {
     }
 
     #[test]
-    fn all_outbound_messages_exist() {
-        // Every message name the outbound commands and handshake encode has to be in
-        // the registry, or the send silently no-ops.
+    fn a_two_byte_length_is_cut_and_never_wraps() {
+        // 70000 bytes went out whole behind a length of 4464: every field
+        // after them was read from the middle of the text.
+        let mut out = Vec::new();
+        encode_field(FieldType::VarLen(2), Some(&json!(vec![7u8; 70_000])), &mut out);
+        assert_eq!(&out[..2], &[0xFF, 0xFF]);
+        assert_eq!(out.len(), 2 + 65_535);
+        // What is written reads back whole, and a short text is not touched.
+        let mut r = Reader::new(&out, 0);
+        let back = decode_field(FieldType::VarLen(2), &mut r).unwrap();
+        assert_eq!(B64.decode(back.as_str().unwrap()).unwrap().len(), 65_535);
+        let mut short = Vec::new();
+        encode_field(FieldType::VarLen(2), Some(&json!(vec![7u8; 300])), &mut short);
+        assert_eq!((&short[..2], short.len()), (&[0x2C, 0x01][..], 302));
+    }
+
+    #[test]
+    fn an_address_is_four_bytes_whatever_is_handed_in() {
+        let wire = |v: Option<Value>| {
+            let mut out = Vec::new();
+            encode_field(FieldType::IpAddr, v.as_ref(), &mut out);
+            out
+        };
+        assert_eq!(wire(Some(json!("10.1.2.3"))), [10, 1, 2, 3]);
+        // "1.2.3" went out as three bytes and "" as one.
+        for none in ["1.2.3", "", "a.b.c.d", "1.2.3.4.5", "1.2.3.256"] {
+            assert_eq!(wire(Some(json!(none))), [0; 4], "{none:?}");
+        }
+        assert_eq!(wire(None), [0; 4]);
+        assert_eq!(wire(Some(json!(7))), [0; 4]);
+        let mut r = Reader::new(&[10, 1, 2, 3], 0);
+        assert_eq!(decode_field(FieldType::IpAddr, &mut r).unwrap(), json!("10.1.2.3"));
+    }
+
+    #[test]
+    fn a_read_past_the_end_is_none_and_moves_nothing() {
+        let bytes = [1u8, 2, 3];
+        let mut r = Reader::new(&bytes, 1);
+        assert_eq!(r.take(usize::MAX), None, "a length that cannot be added to a place");
+        assert_eq!(r.take(3), None);
+        assert_eq!(r.take(2), Some(&bytes[1..]));
+        assert_eq!(r.take(1), None);
+        assert_eq!(r.take(0), Some(&bytes[..0]));
+        assert_eq!(Reader::new(&bytes, 4).take(0), None, "a reader set past the end");
+    }
+
+    /// Every message the core sends is named where it is sent, and a name the
+    /// template does not hold is a message that never leaves, without a word.
+    /// The sends are read from the sources themselves: a list kept by hand
+    /// beside them had stopped at a part of them.
+    #[test]
+    fn every_message_sent_anywhere_in_the_core_is_in_the_template() {
+        fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).expect("the sources") {
+                let path = entry.expect("an entry").path();
+                if path.is_dir() {
+                    sources(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let sent = regex::Regex::new(r#"(?:send_encoded|Action::send|\bsend|\bencode)\(\s*(?:&[\w.]+,\s*)?"(\w+)"\s*,"#).unwrap();
+        let mut names = std::collections::BTreeSet::new();
+        for file in &files {
+            let text = std::fs::read_to_string(file).expect("a source file");
+            names.extend(sent.captures_iter(&text).map(|found| found[1].to_string()));
+        }
         let reg = template::build_registry();
-        const NAMES: &[&str] = &[
-            "ChatFromViewer", "ImprovedInstantMessage", "JoinGroupRequest", "LeaveGroupRequest",
-            "ActivateGroup", "GroupTitleUpdate", "GroupTitlesRequest", "MoneyTransferRequest",
-            "TeleportLocationRequest", "TeleportLandmarkRequest", "TeleportLureRequest", "StartLure",
-            "TerminateFriendship", "AcceptCallingCard", "DeclineCallingCard", "MapBlockRequest",
-            "MapNameRequest", "MapItemRequest", "ScriptAnswerYes", "ScriptDialogReply",
-            "AvatarNotesUpdate", "DirFindQuery", "ParcelPropertiesRequest", "ParcelPropertiesUpdate",
-            "UUIDNameRequest", "LogoutRequest", "UseCircuitCode", "CompleteAgentMovement",
-            "RegionHandshakeReply", "PacketAck", "CompletePingCheck",
-            "InviteGroupRequest", "RezMultipleAttachmentsFromInv", "AgentAnimation",
-            "AgentRequestSit", "AgentSit", "AgentUpdate", "AgentThrottle", "RequestXfer", "ConfirmXferPacket",
-            "MuteListRequest", "UpdateMuteListEntry", "RemoveMuteListEntry", "DirPlacesQuery",
-            "EstateCovenantRequest", "ParcelAccessListRequest", "ParcelAccessListUpdate",
-            "ParcelObjectOwnersRequest", "ParcelReturnObjects", "ParcelSetOtherCleanTime",
-            "ParcelBuy", "ParcelRelease", "ParcelBuyPass", "TransferRequest",
-            "GroupNoticesListRequest", "GroupNoticeRequest", "RetrieveInstantMessages",
-            "ParcelDwellRequest",
-        ];
-        let missing: Vec<&str> = NAMES.iter().copied().filter(|n| reg.by_name(n).is_none()).collect();
-        assert!(missing.is_empty(), "missing outbound messages: {missing:?}");
+        let missing: Vec<&String> = names.iter().filter(|name| reg.by_name(name).is_none()).collect();
+        assert!(missing.is_empty(), "sent, and not in the template: {missing:?}");
+        assert!(names.len() >= 70, "the walk found {} messages", names.len());
     }
 
     #[test]
