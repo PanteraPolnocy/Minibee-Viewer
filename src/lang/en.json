@@ -73,6 +73,7 @@
   "app.welcome": "Welcome, {name}",
   "buddies.blockListRefused": "The region refused to send the block list.",
   "caps.dismiss": "Dismiss",
+  "caps.eventQueueDownDetail": "The region's event channel isn't answering. Teleports, incoming IMs and land updates may not arrive until it does. Minibee keeps trying; relog if this doesn't clear.",
   "caps.failedDetail": "Couldn't fetch this region's capabilities. Teleports, resident names, land info and live updates won't work here. Try logging in again.",
   "caps.failedTitle": "Region features failed to load",
   "caps.minorLand": "These may not work in this region: land / parcel info.",

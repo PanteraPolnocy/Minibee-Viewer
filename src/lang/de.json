@@ -73,6 +73,7 @@
   "app.welcome": "Willkommen, {name}",
   "buddies.blockListRefused": "Die Region hat die Blockliste nicht gesendet.",
   "caps.dismiss": "Schließen",
+  "caps.eventQueueDownDetail": "Der Ereigniskanal der Region antwortet nicht. Teleports, eingehende IMs und Land-Updates kommen möglicherweise erst an, wenn er wieder antwortet. Minibee versucht es weiter; melden Sie sich erneut an, falls das nicht vergeht.",
   "caps.failedDetail": "Die Capabilities dieser Region konnten nicht geladen werden. Teleports, Einwohnernamen, Landinfos und Live-Updates funktionieren hier nicht. Versuchen Sie, sich erneut anzumelden.",
   "caps.failedTitle": "Regionsfunktionen nicht geladen",
   "caps.minorLand": "In dieser Region funktionieren möglicherweise nicht: Land- und Parzelleninfos.",

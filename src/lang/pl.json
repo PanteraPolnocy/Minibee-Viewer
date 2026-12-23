@@ -73,6 +73,7 @@
   "app.welcome": "Witaj, {name}",
   "buddies.blockListRefused": "Region odmówił przesłania listy zablokowanych.",
   "caps.dismiss": "Zamknij",
+  "caps.eventQueueDownDetail": "Kanał zdarzeń regionu nie odpowiada. Teleporty, przychodzące wiadomości i aktualizacje terenu mogą nie docierać, dopóki nie odpowie. Minibee ponawia próby; jeśli to nie minie, zaloguj się ponownie.",
   "caps.failedDetail": "Nie udało się pobrać usług tego regionu. Teleporty, nazwy rezydentów, informacje o terenie i aktualizacje na żywo nie będą tu działać. Spróbuj zalogować się ponownie.",
   "caps.failedTitle": "Nie udało się wczytać funkcji regionu",
   "caps.minorLand": "W tym regionie mogą nie działać: informacje o terenie / działce.",

@@ -73,6 +73,7 @@
   "app.welcome": "Benvenuto, {name}",
   "buddies.blockListRefused": "La regione ha rifiutato di inviare l'elenco dei bloccati.",
   "caps.dismiss": "Chiudi",
+  "caps.eventQueueDownDetail": "Il canale eventi della regione non risponde. Teletrasporti, IM in arrivo e aggiornamenti del terreno potrebbero non arrivare finché non risponde. Minibee continua a provare; accedi di nuovo se la cosa non si risolve.",
   "caps.failedDetail": "Impossibile ottenere le capability di questa regione. Teletrasporti, nomi dei residenti, informazioni sul terreno e aggiornamenti in tempo reale non funzioneranno qui. Prova ad accedere di nuovo.",
   "caps.failedTitle": "Funzioni della regione non caricate",
   "caps.minorLand": "In questa regione potrebbero non funzionare: informazioni su terreno / lotto.",

@@ -73,6 +73,7 @@
   "app.welcome": "Welkom, {name}",
   "buddies.blockListRefused": "De regio weigerde de blokkeerlijst te sturen.",
   "caps.dismiss": "Sluiten",
+  "caps.eventQueueDownDetail": "Het gebeurteniskanaal van de regio antwoordt niet. Teleporteren, binnenkomende IM's en landupdates kunnen uitblijven tot het weer antwoordt. Minibee blijft het proberen; log opnieuw in als dit niet overgaat.",
   "caps.failedDetail": "De capabilities van deze regio konden niet worden opgehaald. Teleporteren, residentnamen, landinfo en live updates werken hier niet. Probeer opnieuw in te loggen.",
   "caps.failedTitle": "Regiofuncties konden niet laden",
   "caps.minorLand": "Dit werkt mogelijk niet in deze regio: land- / perceelinfo.",

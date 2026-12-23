@@ -1055,7 +1055,16 @@ fn assess_caps(caps: Option<&std::collections::HashMap<String, String>>) -> (boo
 /// `detail` carry their keys beside them (titleKey, detailArgs, ...); a healthy
 /// status has both empty.
 pub fn emit_caps_status(app: &AppHandle, caps: Option<&std::collections::HashMap<String, String>>, source: &str) {
-    let (ok, title, detail) = assess_caps(caps);
+    emit_assessment(app, caps, assess_caps(caps), source);
+}
+
+/// Hand one finished assessment of `caps` to the page.
+fn emit_assessment(
+    app: &AppHandle,
+    caps: Option<&std::collections::HashMap<String, String>>,
+    (ok, title, detail): (bool, Option<UiText>, Option<UiText>),
+    source: &str,
+) {
     let mut status = json!({
         "ok": ok,
         "capCount": caps.map_or(0, |m| m.len()),
@@ -1081,10 +1090,26 @@ fn caps_with_the_queue_down(caps: &std::collections::HashMap<String, String>) ->
     left
 }
 
-/// Tell the page that the region's event queue is down, as it is told of a
-/// region that never offered one.
-pub fn emit_event_queue_down(app: &AppHandle, caps: &std::collections::HashMap<String, String>) {
-    emit_caps_status(app, Some(&caps_with_the_queue_down(caps)), "eventqueue");
+/// What the banner says of an event queue that does not answer, given the
+/// capabilities left without it. A queue that is gone for good reads as a
+/// region that never offered one; one that is still asked is said to be, so
+/// nobody is sent to log in again over what may mend by itself.
+fn assess_queue_down(
+    left: &std::collections::HashMap<String, String>,
+    asked_on: bool,
+) -> (bool, Option<UiText>, Option<UiText>) {
+    let (ok, title, detail) = assess_caps(Some(left));
+    if !asked_on || left.is_empty() {
+        return (ok, title, detail);
+    }
+    (ok, title, Some(UiText::new("caps.eventQueueDownDetail", json!({}))))
+}
+
+/// Tell the page that the region's event queue is down, and whether it is
+/// still being asked.
+pub fn emit_event_queue_down(app: &AppHandle, caps: &std::collections::HashMap<String, String>, asked_on: bool) {
+    let left = caps_with_the_queue_down(caps);
+    emit_assessment(app, Some(&left), assess_queue_down(&left, asked_on), "eventqueue");
 }
 
 #[cfg(test)]
@@ -1495,6 +1520,42 @@ mod tests {
         // Live updates are what is named, whatever else the region lacks.
         let poor = caps_from(&[("EventQueueGet", "http://x/eq"), ("GetDisplayNames", "http://x/n")]);
         assert_eq!(key(&assess_caps(Some(&caps_with_the_queue_down(&poor))).1), "caps.noEventQueueTitle");
+        // A queue that is gone for good is that very assessment.
+        let (ok, title, detail) = assess_queue_down(&down, false);
+        assert!(!ok);
+        assert_eq!(key(&title), "caps.noEventQueueTitle");
+        assert_eq!(key(&detail), "caps.noEventQueueDetail");
+    }
+
+    #[test]
+    fn a_queue_still_asked_is_not_said_to_need_a_new_login() {
+        let healthy = caps_from(&[
+            ("EventQueueGet", "http://x/eq"),
+            ("GetDisplayNames", "http://x/n"),
+            ("RemoteParcelRequest", "http://x/p"),
+        ]);
+        let left = caps_with_the_queue_down(&healthy);
+        let (ok, title, detail) = assess_queue_down(&left, true);
+        assert!(!ok);
+        assert_eq!(key(&title), "caps.noEventQueueTitle");
+        assert_eq!(key(&detail), "caps.eventQueueDownDetail");
+        // The line says that it is asked on, and does not make a new login the
+        // only way out, as the line for a queue that is gone does.
+        assert!(text(&detail).contains("keeps trying"));
+        assert!(!text(&detail).contains("until you relog"));
+        assert!(text(&assess_queue_down(&left, false).2).contains("until you relog"));
+        // Whatever else the region lacks, the queue is what is named.
+        let poor = caps_with_the_queue_down(&caps_from(&[("EventQueueGet", "http://x/eq"), ("GetDisplayNames", "http://x/n")]));
+        let (_, title, detail) = assess_queue_down(&poor, true);
+        assert_eq!(key(&title), "caps.noEventQueueTitle");
+        assert_eq!(key(&detail), "caps.eventQueueDownDetail");
+        // A region whose only capability was the queue has none left: that is
+        // the total failure, asked on or not.
+        let alone = caps_with_the_queue_down(&caps_from(&[("EventQueueGet", "http://x/eq")]));
+        let (ok, title, detail) = assess_queue_down(&alone, true);
+        assert!(!ok);
+        assert_eq!(key(&title), "caps.failedTitle");
+        assert_eq!(key(&detail), "caps.failedDetail");
     }
 
     #[test]

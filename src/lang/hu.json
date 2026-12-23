@@ -73,6 +73,7 @@
   "app.welcome": "Üdv, {name}",
   "buddies.blockListRefused": "A régió nem küldte el a tiltólistát.",
   "caps.dismiss": "Bezárás",
+  "caps.eventQueueDownDetail": "A régió eseménycsatornája nem válaszol. A teleportok, a bejövő IM-ek és a földfrissítések lehet, hogy nem érkeznek meg, amíg nem válaszol. A Minibee tovább próbálkozik; jelentkezz be újra, ha ez nem múlik el.",
   "caps.failedDetail": "Nem sikerült lekérni ennek a régiónak a szolgáltatásait. A teleport, a rezidensnevek, a földinfó és az élő frissítések itt nem működnek. Próbálj újra bejelentkezni.",
   "caps.failedTitle": "A régió funkciói nem töltődtek be",
   "caps.minorLand": "Ezek nem biztos, hogy működnek ebben a régióban: föld- és parcellainfó.",

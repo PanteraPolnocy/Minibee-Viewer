@@ -285,7 +285,7 @@ fn spawn(
                         crate::dlog!("eventqueue: 404 - the region's capabilities are asked again");
                     } else if session.is_live(&app) {
                         crate::dlog!("eventqueue: 404 and nothing left to try - live updates are out");
-                        crate::bridge::caps::emit_event_queue_down(&app, &session.caps_map());
+                        crate::bridge::caps::emit_event_queue_down(&app, &session.caps_map(), false);
                     }
                     break;
                 }
@@ -301,7 +301,7 @@ fn spawn(
                             if !down {
                                 down = true;
                                 crate::dlog!("eventqueue: down under a live circuit - degraded, not lost; asking on");
-                                crate::bridge::caps::emit_event_queue_down(&app, &session.caps_map());
+                                crate::bridge::caps::emit_event_queue_down(&app, &session.caps_map(), true);
                             }
                         }
                         AfterFailure::End => {

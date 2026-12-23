@@ -73,6 +73,7 @@
   "app.welcome": "Dobro došao, {name}",
   "buddies.blockListRefused": "Regija je odbila poslati popis blokiranih.",
   "caps.dismiss": "Zatvori",
+  "caps.eventQueueDownDetail": "Kanal događaja regije ne odgovara. Teleporti, dolazni IM-ovi i ažuriranja zemljišta možda ne stižu dok ne odgovori. Minibee i dalje pokušava; ponovno se prijavi ako ovo ne prođe.",
   "caps.failedDetail": "Ne mogu dohvatiti mogućnosti ove regije. Teleporti, imena stanovnika, podaci o zemljištu i živa ažuriranja ovdje neće raditi. Pokušaj se prijaviti ponovno.",
   "caps.failedTitle": "Značajke regije nisu se učitale",
   "caps.minorLand": "Ovo možda ne radi u ovoj regiji: podaci o zemljištu / parceli.",

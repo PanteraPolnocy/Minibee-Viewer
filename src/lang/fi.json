@@ -73,6 +73,7 @@
   "app.welcome": "Tervetuloa, {name}",
   "buddies.blockListRefused": "Alue kieltäytyi lähettämästä estolistaa.",
   "caps.dismiss": "Ohita",
+  "caps.eventQueueDownDetail": "Alueen tapahtumakanava ei vastaa. Teleportit, saapuvat IM:t ja maapäivitykset eivät ehkä tule perille, ennen kuin se vastaa. Minibee yrittää edelleen; kirjaudu uudelleen, jos tämä ei mene ohi.",
   "caps.failedDetail": "Tämän alueen kykyjä ei saatu haettua. Teleportit, asukkaiden nimet, maatiedot ja livepäivitykset eivät toimi täällä. Yritä kirjautua uudelleen.",
   "caps.failedTitle": "Alueen ominaisuuksia ei saatu ladattua",
   "caps.minorLand": "Nämä eivät ehkä toimi tällä alueella: maa- ja palstatiedot.",

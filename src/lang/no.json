@@ -73,6 +73,7 @@
   "app.welcome": "Velkommen, {name}",
   "buddies.blockListRefused": "Regionen nektet å sende blokkeringslisten.",
   "caps.dismiss": "Lukk",
+  "caps.eventQueueDownDetail": "Regionens hendelseskanal svarer ikke. Teleporteringer, innkommende IM og landoppdateringer kan utebli til den svarer. Minibee fortsetter å prøve; logg inn igjen hvis dette ikke går over.",
   "caps.failedDetail": "Kunne ikke hente denne regionens kapabiliteter. Teleporteringer, beboernavn, landinfo og liveoppdateringer virker ikke her. Prøv å logge inn igjen.",
   "caps.failedTitle": "Regionens funksjoner kunne ikke lastes",
   "caps.minorLand": "Dette virker kanskje ikke i denne regionen: land- og tomteinfo.",

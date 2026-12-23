@@ -73,6 +73,7 @@
   "app.welcome": "Velkommen, {name}",
   "buddies.blockListRefused": "Regionen nægtede at sende blokeringslisten.",
   "caps.dismiss": "Luk",
+  "caps.eventQueueDownDetail": "Regionens hændelseskanal svarer ikke. Teleporter, indgående IM og landopdateringer kan udeblive, indtil den svarer. Minibee bliver ved med at prøve; log ind igen, hvis det ikke går over.",
   "caps.failedDetail": "Kunne ikke hente denne regions capabilities. Teleporter, beboernavne, landinfo og liveopdateringer virker ikke her. Prøv at logge ind igen.",
   "caps.failedTitle": "Regionens funktioner kunne ikke indlæses",
   "caps.minorLand": "Dette virker måske ikke i denne region: land / parcel-info.",

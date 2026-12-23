@@ -73,6 +73,7 @@
   "app.welcome": "Boas-vindas, {name}",
   "buddies.blockListRefused": "A região se recusou a enviar a lista de bloqueio.",
   "caps.dismiss": "Dispensar",
+  "caps.eventQueueDownDetail": "O canal de eventos da região não está respondendo. Teleportes, IMs recebidas e atualizações de terreno podem não chegar até ele responder. O Minibee continua tentando; entre de novo se isso não passar.",
   "caps.failedDetail": "Não foi possível obter as capacidades desta região. Teleportes, nomes de residentes, informações de terreno e atualizações ao vivo não vão funcionar aqui. Tente entrar de novo.",
   "caps.failedTitle": "Falha ao carregar recursos da região",
   "caps.minorLand": "Isto pode não funcionar nesta região: informações de terreno / parcela.",

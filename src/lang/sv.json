@@ -73,6 +73,7 @@
   "app.welcome": "Välkommen, {name}",
   "buddies.blockListRefused": "Regionen vägrade skicka blockeringslistan.",
   "caps.dismiss": "Stäng",
+  "caps.eventQueueDownDetail": "Regionens händelsekanal svarar inte. Teleporteringar, inkommande IM och markuppdateringar kan utebli tills den svarar. Minibee fortsätter försöka; logga in igen om det inte går över.",
   "caps.failedDetail": "Kunde inte hämta den här regionens kapabiliteter. Teleporteringar, invånarnamn, markinfo och liveuppdateringar fungerar inte här. Försök logga in igen.",
   "caps.failedTitle": "Regionens funktioner kunde inte läsas in",
   "caps.minorLand": "Det här kanske inte fungerar i den här regionen: mark- och tomtinfo.",

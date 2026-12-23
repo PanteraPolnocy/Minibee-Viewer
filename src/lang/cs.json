@@ -73,6 +73,7 @@
   "app.welcome": "Vítej, {name}",
   "buddies.blockListRefused": "Region odmítl poslat seznam blokovaných.",
   "caps.dismiss": "Zavřít",
+  "caps.eventQueueDownDetail": "Kanál událostí regionu neodpovídá. Teleporty, příchozí IM a aktualizace pozemku nemusí chodit, dokud neodpoví. Minibee to zkouší dál; pokud to nepřejde, přihlas se znovu.",
   "caps.failedDetail": "Služby tohohle regionu se nepodařilo stáhnout. Teleporty, jména rezidentů, info o pozemku a živé aktualizace tu nebudou fungovat. Zkus se přihlásit znovu.",
   "caps.failedTitle": "Funkce regionu se nepodařilo načíst",
   "caps.minorLand": "V tomhle regionu nemusí fungovat: info o pozemku / parcele.",

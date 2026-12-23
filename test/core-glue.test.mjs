@@ -268,7 +268,7 @@ test('an event queue that fails is asked on, and one that is gone is asked for a
     'if !session.is_current_eq(&cap_url) {',
     '} else if session.recover_eq(&app) {',
     '} else if session.is_live(&app) {',
-    'crate::bridge::caps::emit_event_queue_down(&app, &session.caps_map());',
+    'crate::bridge::caps::emit_event_queue_down(&app, &session.caps_map(), false);',
     'break;'
   ], 'a queue gone');
   const recover = between(circuit, 'pub fn recover_eq(', '\n    }\n');
@@ -293,7 +293,7 @@ test('an event queue that fails is asked on, and one that is gone is asked for a
     'AfterFailure::Down => {',
     'if !down {',
     'down = true;',
-    'crate::bridge::caps::emit_event_queue_down(&app, &session.caps_map());',
+    'crate::bridge::caps::emit_event_queue_down(&app, &session.caps_map(), true);',
     'AfterFailure::End => {',
     'AfterFailure::Lost => {',
     'session.emit_live(&app, "session-lost", lost);',
@@ -314,10 +314,14 @@ test('an event queue that fails is asked on, and one that is gone is asked for a
   // Up or down, the page hears of it only from the session it shows.
   const up = between(eventqueue, 'fn say_queue_up(', '\n}\n');
   inOrder(up, ['if session.is_live(app) {', 'emit_caps_status(app, Some(&session.caps_map()), "eventqueue");'], 'a queue that answers again');
-  assert.ok(
-    between(read('bridge/caps.rs'), 'pub fn emit_event_queue_down(', '\n}\n').includes('emit_caps_status(app, Some(&caps_with_the_queue_down(caps)), "eventqueue");'),
-    'a queue that is down is told as a region without one'
-  );
+  // A queue that is down is told as a region without one, with the word of
+  // whether it is still asked: the poll that goes on says yes, the one that
+  // ends says no, and the banner's line follows that word.
+  inOrder(between(read('bridge/caps.rs'), 'pub fn emit_event_queue_down(', '\n}\n'), [
+    'asked_on: bool) {',
+    'let left = caps_with_the_queue_down(caps);',
+    'emit_assessment(app, Some(&left), assess_queue_down(&left, asked_on), "eventqueue");'
+  ], 'a queue that is down');
 });
 
 test('a block made here is kept under the name its write to the grid carries', () => {

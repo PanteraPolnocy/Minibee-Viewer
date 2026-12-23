@@ -73,6 +73,7 @@
   "app.welcome": "Bun venit, {name}",
   "buddies.blockListRefused": "Regiunea a refuzat să trimită lista de blocări.",
   "caps.dismiss": "Închide",
+  "caps.eventQueueDownDetail": "Canalul de evenimente al regiunii nu răspunde. Teleportările, IM-urile primite și actualizările de teren pot să nu sosească până când răspunde. Minibee încearcă în continuare; reconectează-te dacă nu trece.",
   "caps.failedDetail": "Nu s-au putut prelua capabilitățile acestei regiuni. Teleportările, numele rezidenților, informațiile despre teren și actualizările în timp real nu vor funcționa aici. Încearcă să te conectezi din nou.",
   "caps.failedTitle": "Funcțiile regiunii nu s-au încărcat",
   "caps.minorLand": "Este posibil să nu funcționeze în această regiune: informații despre teren / parcelă.",

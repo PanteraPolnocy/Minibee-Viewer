@@ -73,6 +73,7 @@
   "app.welcome": "Chào mừng, {name}",
   "buddies.blockListRefused": "Khu vực từ chối gửi danh sách chặn.",
   "caps.dismiss": "Bỏ qua",
+  "caps.eventQueueDownDetail": "Kênh sự kiện của khu vực không phản hồi. Dịch chuyển, IM đến và cập nhật đất có thể không tới cho đến khi kênh phản hồi. Minibee vẫn tiếp tục thử; hãy đăng nhập lại nếu tình trạng này không hết.",
   "caps.failedDetail": "Không lấy được khả năng của khu vực này. Dịch chuyển, tên cư dân, thông tin đất và cập nhật trực tiếp sẽ không hoạt động ở đây. Hãy thử đăng nhập lại.",
   "caps.failedTitle": "Không tải được tính năng khu vực",
   "caps.minorLand": "Những mục này có thể không hoạt động trong khu vực này: thông tin đất / mảnh đất.",

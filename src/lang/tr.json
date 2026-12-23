@@ -73,6 +73,7 @@
   "app.welcome": "Hoş geldiniz, {name}",
   "buddies.blockListRefused": "Bölge, engel listesini göndermeyi reddetti.",
   "caps.dismiss": "Kapat",
+  "caps.eventQueueDownDetail": "Bölgenin olay kanalı yanıt vermiyor. Yanıt verene kadar ışınlanma, gelen IM'ler ve arazi güncellemeleri ulaşmayabilir. Minibee denemeyi sürdürüyor; bu geçmezse yeniden giriş yapın.",
   "caps.failedDetail": "Bu bölgenin yetenekleri alınamadı. Işınlanma, sakin adları, arazi bilgisi ve canlı güncellemeler burada çalışmaz. Yeniden giriş yapmayı deneyin.",
   "caps.failedTitle": "Bölge özellikleri yüklenemedi",
   "caps.minorLand": "Bu bölgede çalışmayabilir: arazi / parsel bilgisi.",

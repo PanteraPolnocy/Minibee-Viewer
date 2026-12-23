@@ -73,6 +73,7 @@
   "app.welcome": "歡迎，{name}",
   "buddies.blockListRefused": "區域拒絕傳送封鎖清單。",
   "caps.dismiss": "關閉",
+  "caps.eventQueueDownDetail": "區域的事件頻道沒有回應。在它回應之前，瞬間傳送、傳來的IM和土地更新可能不會送到。Minibee會繼續嘗試；如果一直沒有恢復，請重新登入。",
   "caps.failedDetail": "無法取得這個區域的功能資訊。瞬間傳送、居民名稱、土地資訊和即時更新在這裡都無法使用。請再登入一次。",
   "caps.failedTitle": "區域功能載入失敗",
   "caps.minorLand": "這個區域可能無法使用: 土地 / 地塊資訊。",

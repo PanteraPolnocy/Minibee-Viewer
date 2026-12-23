@@ -73,6 +73,7 @@
   "app.welcome": "Bienvenue, {name}",
   "buddies.blockListRefused": "La région a refusé d'envoyer la liste de blocage.",
   "caps.dismiss": "Fermer",
+  "caps.eventQueueDownDetail": "Le canal d'événements de la région ne répond pas. Les téléportations, les IM entrants et les mises à jour du terrain peuvent ne pas arriver tant qu'il ne répond pas. Minibee continue d'essayer ; reconnectez-vous si cela ne passe pas.",
   "caps.failedDetail": "Impossible de récupérer les capacités de cette région. Les téléportations, les noms de résidents, les infos de terrain et les mises à jour en direct ne fonctionneront pas ici. Essayez de vous reconnecter.",
   "caps.failedTitle": "Échec du chargement des fonctions de la région",
   "caps.minorLand": "Ceci peut ne pas fonctionner dans cette région : infos terrain / parcelle.",

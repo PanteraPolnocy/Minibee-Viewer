@@ -73,6 +73,7 @@
   "app.welcome": "Selamat datang, {name}",
   "buddies.blockListRefused": "Wilayah menolak mengirim daftar blokir.",
   "caps.dismiss": "Abaikan",
+  "caps.eventQueueDownDetail": "Kanal peristiwa wilayah tidak merespons. Teleportasi, IM masuk, dan pembaruan tanah mungkin tidak akan tiba sampai kanal itu merespons. Minibee terus mencoba; masuk lagi jika ini tidak hilang.",
   "caps.failedDetail": "Tidak dapat mengambil kapabilitas wilayah ini. Teleportasi, nama warga, info tanah, dan pembaruan langsung tidak akan berfungsi di sini. Coba masuk lagi.",
   "caps.failedTitle": "Fitur wilayah gagal dimuat",
   "caps.minorLand": "Ini mungkin tidak berfungsi di wilayah ini: info tanah / persil.",

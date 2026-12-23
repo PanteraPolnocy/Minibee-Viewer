@@ -73,6 +73,7 @@
   "app.welcome": "Et donem la benvinguda, {name}",
   "buddies.blockListRefused": "La regió s'ha negat a enviar la llista de bloquejos.",
   "caps.dismiss": "Descarta",
+  "caps.eventQueueDownDetail": "El canal d'esdeveniments de la regió no respon. Pot ser que els teletransports, els IM entrants i les actualitzacions del terreny no arribin fins que respongui. Minibee ho continua intentant; torna a iniciar la sessió si això no es resol.",
   "caps.failedDetail": "No s'han pogut obtenir les capacitats d'aquesta regió. Els teletransports, els noms de residents, la informació del terreny i les actualitzacions en directe no funcionaran aquí. Prova de tornar a iniciar la sessió.",
   "caps.failedTitle": "No s'han pogut carregar les funcions de la regió",
   "caps.minorLand": "Pot ser que això no funcioni en aquesta regió: informació del terreny / de la parcel·la.",

@@ -73,6 +73,7 @@
   "app.welcome": "Ahoy, {name}! Come aboard.",
   "buddies.blockListRefused": "Th' sea refused t' send th' bar list.",
   "caps.dismiss": "Wave off",
+  "caps.eventQueueDownDetail": "Th' sea's event channel ain't answerin'. Sails, incomin' IMs an' turf refits may nah arrive until it does. Minibee keeps tryin'; relog if this don't clear.",
   "caps.failedDetail": "Couldn't fetch this sea's capabilities. Sails, sailor names, turf info an' live refits won't work 'ere. Try loggin' in again.",
   "caps.failedTitle": "Sea features foundered t' haul",
   "caps.minorLand": "These may nah work in this sea: turf / plot info.",
