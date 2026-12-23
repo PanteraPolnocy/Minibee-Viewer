@@ -2,9 +2,9 @@
  * Profile / group cache (a mirror of UI state).
  *
  * All the parsing happens in Rust; this module just caches the structured
- * profile/group/name data the native engine emits (avatar-profile, group-*,
- * names-updated, ...) and hands it to the UI synchronously. Fetches are thin
- * `invoke` calls, and the cache fills in once the matching event arrives.
+ * profile/group data the native engine emits (avatar-profile, group-*, ...)
+ * and hands it to the UI synchronously. Fetches are thin `invoke` calls, and
+ * the cache fills in once the matching event arrives.
  */
 const BeeProfiles = (function () {
   'use strict';
@@ -318,10 +318,6 @@ const BeeProfiles = (function () {
       active = { id: normId((p && p.id) || ''), name: (p && p.name) || '', title: (p && p.title) || '' };
       if (p && p.id && p.name) rememberGroup(p.id, p.name, '');
       emitChange('active-group', active.id);
-    });
-    BeeBridge.listen('minibee-viewer://names-updated', function (data) {
-      // Group names can show up here too; avatar names live in the transport mirror.
-      (data && data.names || []).forEach(function (n) { /* the transport mirror handles names */ });
     });
   }
 

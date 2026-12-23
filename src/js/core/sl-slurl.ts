@@ -10,7 +10,6 @@ const BeeSlurl = (function () {
   // Grid indices run 0..16384 (one per region along each axis); global origins are larger, in metres.
   const GRID_INDEX_MAX = 16384;
   const DEFAULT_MAP_SERVER = 'https://map.secondlife.com/';
-  const SLURL_PATTERN = /(?:https?:\/\/(?:maps\.secondlife\.com|slurl\.com)\/secondlife\/[^\s<]+|secondlife:\/\/[^\s<]+)/gi;
 
   // The canonical grammar lives in urlmatch.rs (`bridge_linkify`); we keep it in
   // sync here because chat/IM/login render their links through this JS path, not
@@ -215,11 +214,6 @@ const BeeSlurl = (function () {
       parsed.isGlobalCoord = true;
     }
     return parsed;
-  }
-
-  function regionHandleToString(handle) {
-    const h = BigInt(handle || 0);
-    return h.toString();
   }
 
   // A region segment as typed by whoever wrote the link: "%20" and "+" are
@@ -566,16 +560,6 @@ const BeeSlurl = (function () {
     });
   }
 
-  function findSlurls(text) {
-    const out = [];
-    const re = new RegExp(SLURL_PATTERN.source, 'gi');
-    let match;
-    while ((match = re.exec(String(text || ''))) !== null) {
-      out.push(match[0]);
-    }
-    return out;
-  }
-
   // Region-name lookup goes through the native core only (`BeeBridge.regionByName`).
 
   return {
@@ -589,7 +573,6 @@ const BeeSlurl = (function () {
     globalToGrid: globalToGrid,
     capCoordsToGrid: capCoordsToGrid,
     parseGlobalCoordRegionName: parseGlobalCoordRegionName,
-    regionHandleToString: regionHandleToString,
     parse: parse,
     buildMapsUrl: buildMapsUrl,
     tileUrl: tileUrl,
@@ -601,7 +584,6 @@ const BeeSlurl = (function () {
     refreshAppLinks: refreshAppLinks,
     bindLinks: bindLinks,
     openExternalUrl: openExternalUrl,
-    openExternalUrlPrompted: openExternalUrlPrompted,
-    findSlurls: findSlurls
+    openExternalUrlPrompted: openExternalUrlPrompted
   };
 })();

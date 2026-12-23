@@ -517,7 +517,6 @@ const BeeInteract = (function () {
     const menu = document.getElementById('context-menu');
     if (!menu) return;
     menu.innerHTML = '';
-    const forSale = !!obj.forSale;
     const add = function (label, enabled, fn) {
       const b = document.createElement('button');
       b.type = 'button';

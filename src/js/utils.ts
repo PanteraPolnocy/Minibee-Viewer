@@ -133,13 +133,6 @@ const BeeUtils = (function () {
     return resize;
   }
 
-  function distance3d(a, b) {
-    const dx = a.x - b.x;
-    const dy = a.y - b.y;
-    const dz = a.z - b.z;
-    return Math.sqrt(dx * dx + dy * dy + dz * dz);
-  }
-
   function xorSessionId(agentId, otherId) {
     const strip = (id) => id.replace(/-/g, '');
     const a = BigInt('0x' + strip(agentId));
@@ -586,7 +579,6 @@ const BeeUtils = (function () {
     debounce: debounce,
     clamp: clamp,
     bindAutoGrowTextarea: bindAutoGrowTextarea,
-    distance3d: distance3d,
     xorSessionId: xorSessionId,
     showToast: showToast,
     storageGet: storageGet,

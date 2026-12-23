@@ -95,9 +95,8 @@ const BeeSLBridge = (function () {
     }));
 
     // Join/leave replies come back asynchronously as group-action: resolve the
-    // pending joinGroup/leaveGroup promise and forward it to the bus for the UI.
+    // pending joinGroup/leaveGroup promise.
     pending.push(BeeBridge.listen('minibee-viewer://group-action', function (data) {
-      BeeTransport.emit('group-action', data);
       answerCame((data && data.action) + ':' + normId(data && data.groupId), data);
     }));
 
@@ -423,9 +422,6 @@ const BeeSLBridge = (function () {
   function logout() {
     return invoke('sl_logout').catch(function () {});
   }
-
-  function start() { /* Rust already starts the circuit + EventQueue in sl_start_session. */ }
-  function stop() { /* circuit teardown happens on logout / session-lost anyway. */ }
 
   // --- chat / IM ---
 
@@ -929,7 +925,6 @@ const BeeSLBridge = (function () {
     return Promise.resolve();
   }
   function getMapServerUrl() { return BeeSlurl.DEFAULT_MAP_SERVER; }
-  function getMapTileUrl(level, gridX, gridY) { return BeeSlurl.tileUrl(BeeSlurl.DEFAULT_MAP_SERVER, level, gridX, gridY); }
 
   // --- synchronous accessors (backed by the mirror) ---
 
@@ -955,7 +950,7 @@ const BeeSLBridge = (function () {
   }
 
   return {
-    login: login, logout: logout, reconnect: reconnect, start: start, stop: stop,
+    login: login, logout: logout, reconnect: reconnect,
     sendChat: sendChat, sendIm: sendIm, sendTypingState: sendTypingState,
     joinGroup: joinGroup, leaveGroup: leaveGroup, activateGroup: activateGroup, saveGroupTitle: saveGroupTitle,
     offerFriendship: offerFriendship, removeFriendship: removeFriendship,
@@ -992,7 +987,7 @@ const BeeSLBridge = (function () {
     cancelTeleport: cancelTeleport,
     resolveLocation: resolveLocation,
     requestMapArea: requestMapArea, requestMapAgentCounts: requestMapAgentCounts,
-    getMapServerUrl: getMapServerUrl, getMapTileUrl: getMapTileUrl,
+    getMapServerUrl: getMapServerUrl,
     getCachedName: getCachedName, getCachedNameInfo: getCachedNameInfo, getGroupName: getGroupName,
     queueNameResolve: queueNameResolve, queueGroupNameResolve: queueGroupNameResolve,
     isBuddy: isBuddy, isAgentOnline: isAgentOnline

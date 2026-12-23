@@ -534,9 +534,7 @@ const BeeApp = (function () {
     allowUnload = false;
     BeeState.patch({ connecting: true });
     BeeTransport.use(BeeSLBridge);
-    const result = await BeeTransport.login(credentials);
-    BeeTransport.start();
-    return result;
+    return BeeTransport.login(credentials);
   }
 
   async function logout(options?) {

@@ -17,7 +17,7 @@ const BeeAvatarThumb = (function () {
     return t('thumb.groupGlyph');
   }
 
-  function fallbackLabel(agentId, options) {
+  function fallbackLabel(options) {
     const opts = options || {};
     if (opts.label) return BeeUtils.initials(opts.label);
     if (opts.kind === 'group') return groupGlyph();
@@ -43,7 +43,7 @@ const BeeAvatarThumb = (function () {
     el.appendChild(span);
   }
 
-  function setImage(el, url, agentId, options) {
+  function setImage(el, url, options) {
     // Skip redundant work here: resolving one avatar fires several profile events,
     // and any list re-render comes back through this function too. If we're already
     // showing this exact image, leave the <img> alone instead of tearing it down
@@ -65,7 +65,7 @@ const BeeAvatarThumb = (function () {
     img.decoding = 'async';
     img.src = url;
     img.addEventListener('error', function () {
-      setInitials(el, fallbackLabel(agentId, options));
+      setInitials(el, fallbackLabel(options));
     });
     el.appendChild(img);
   }
@@ -86,16 +86,16 @@ const BeeAvatarThumb = (function () {
       const url = insigniaId && !BeeProfiles.isZero(insigniaId)
         ? BeeProfiles.textureImageUrl(insigniaId, 64)
         : '';
-      if (url) setImage(el, url, agentId, { kind: 'group', label: label });
+      if (url) setImage(el, url, { kind: 'group', label: label });
       else setInitials(el, groupGlyph());
       return;
     }
     const imageId = BeeProfiles.getImageId(agentId);
     const url = imageId ? BeeProfiles.textureImageUrl(imageId, 64) : '';
     if (url) {
-      setImage(el, url, agentId, { label: label, online: online });
+      setImage(el, url, { label: label, online: online });
     } else {
-      setInitials(el, fallbackLabel(agentId, { label: label }));
+      setInitials(el, fallbackLabel({ label: label }));
       if (agentId && resolve) BeeProfiles.queueAvatarThumb(agentId);
     }
   }

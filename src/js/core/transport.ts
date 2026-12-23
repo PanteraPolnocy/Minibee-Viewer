@@ -439,11 +439,6 @@ const BeeTransport = (function () {
     return adapter.cancelTeleport();
   }
 
-  function isTeleportInProgress() {
-    if (!adapter || !adapter.isTeleportInProgress) return false;
-    return adapter.isTeleportInProgress();
-  }
-
   function requestMapArea(minX, minY, maxX, maxY) {
     if (!adapter || !adapter.requestMapArea) return Promise.resolve([]);
     return adapter.requestMapArea(minX, minY, maxX, maxY);
@@ -457,18 +452,6 @@ const BeeTransport = (function () {
   function getMapServerUrl() {
     if (!adapter || !adapter.getMapServerUrl) return BeeSlurl.DEFAULT_MAP_SERVER;
     return adapter.getMapServerUrl();
-  }
-
-  function getMapTileUrl(level, gridX, gridY) {
-    if (!adapter || !adapter.getMapTileUrl) {
-      return BeeSlurl.tileUrl(BeeSlurl.DEFAULT_MAP_SERVER, level, gridX, gridY);
-    }
-    return adapter.getMapTileUrl(level, gridX, gridY);
-  }
-
-  function getBridgeUrl() {
-    if (!adapter || !adapter.getBridgeUrl) return '';
-    return adapter.getBridgeUrl();
   }
 
   function getCachedName(id) {
@@ -494,14 +477,6 @@ const BeeTransport = (function () {
   function queueGroupNameResolve(ids) {
     if (!adapter || !adapter.queueGroupNameResolve) return;
     adapter.queueGroupNameResolve(ids);
-  }
-
-  function start() {
-    if (adapter && adapter.start) adapter.start();
-  }
-
-  function stop() {
-    if (adapter && adapter.stop) adapter.stop();
   }
 
   return {
@@ -577,18 +552,13 @@ const BeeTransport = (function () {
     chatLogTail: chatLogTail,
     chatLogUsage: chatLogUsage,
     cancelTeleport: cancelTeleport,
-    isTeleportInProgress: isTeleportInProgress,
     requestMapArea: requestMapArea,
     requestMapAgentCounts: requestMapAgentCounts,
     getMapServerUrl: getMapServerUrl,
-    getMapTileUrl: getMapTileUrl,
-    getBridgeUrl: getBridgeUrl,
     getCachedName: getCachedName,
     getCachedNameInfo: getCachedNameInfo,
     getGroupName: getGroupName,
     queueNameResolve: queueNameResolve,
-    queueGroupNameResolve: queueGroupNameResolve,
-    start: start,
-    stop: stop
+    queueGroupNameResolve: queueGroupNameResolve
   };
 })();

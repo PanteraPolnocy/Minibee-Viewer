@@ -37,10 +37,6 @@ const BeeScripts = (function () {
     return document.getElementById(id) as T | null;
   }
 
-  function isPhone() {
-    return window.matchMedia('(max-width: 640px)').matches;
-  }
-
   // --- list ---
 
   function renderList() {

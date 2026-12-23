@@ -11,7 +11,6 @@ const BeeMap = (function () {
   const TILE_PX_MAX = 256;
   const MAP_LEVEL = 1;
   const VIEW_TILES = 3;
-  const SIM_ACCESS_PG = 13;
   const SIM_ACCESS_MATURE = 21;
   const SIM_ACCESS_ADULT = 42;
   const AGENT_REFRESH_MS = 30000;
@@ -375,10 +374,6 @@ const BeeMap = (function () {
       httpNameBatchRunning = false;
       scheduleRegionNameBatch();
     });
-  }
-
-  function fetchRegionNameHttp(gridX, gridY) {
-    queueRegionNameFetch(gridX, gridY);
   }
 
   function rememberBlocks(blocks) {

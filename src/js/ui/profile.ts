@@ -8,7 +8,6 @@ const BeeProfile = (function () {
   const th = BeeI18n.html;
 
   const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
-  const PROFILE_STALE_MS = 15 * 60 * 1000;
   // The labels are functions: the dictionary is not loaded while this script
   // is evaluated, so they translate when the tab strip renders.
   const AVATAR_TABS = [
@@ -800,7 +799,6 @@ const BeeProfile = (function () {
   }
 
   function avatarTabsFor(profile) {
-    const self = isSelfProfile(profile);
     return AVATAR_TABS.filter(function (tab) {
       if (tab.id === 'web') return !!profileWebUrl(profile);
       if (tab.id === 'more') return !!(profile.flAbout || (profile.flImageId && profile.flImageId !== ZERO_UUID));
@@ -2537,7 +2535,7 @@ const BeeProfile = (function () {
           BeeProfiles.hasAgentProfileCap()) {
         scheduleCapProfileRetry(id, 0);
       }
-    }).catch(function (err) {
+    }).catch(function () {
       if (!current || current.id !== id || current.type !== 'avatar') return;
       if (typeof BeeProfiles.hasAgentProfileCap === 'function' && BeeProfiles.hasAgentProfileCap()) {
         scheduleCapProfileRetry(id, 0);

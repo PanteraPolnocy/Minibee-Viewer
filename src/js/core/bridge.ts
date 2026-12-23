@@ -42,9 +42,6 @@ const BeeBridge = (function () {
   function mapRegions(tiles) {
     return invoke('bridge_map_regions', { tiles: String(tiles || '') });
   }
-  function mapRegion(gridX, gridY) {
-    return invoke('bridge_map_region', { x: Number(gridX) || 0, y: Number(gridY) || 0 });
-  }
   function regionByName(name) {
     return invoke('bridge_region_by_name', { name: String(name || '') });
   }
@@ -61,7 +58,6 @@ const BeeBridge = (function () {
     listen: listen,
     mapTile: mapTile,
     mapRegions: mapRegions,
-    mapRegion: mapRegion,
     regionByName: regionByName,
     destinations: destinations,
     version: version
