@@ -43,6 +43,8 @@ Linden Lab's Terms of Service (and MFA when enabled) are shown when you connect 
 
 **Numbers** on Chat, IM, Events = new stuff. **Dots** on Radar or Land = something changed.
 
+**Short notices** (something copied, a block removed, a request refused) show for a few seconds near the bottom of the screen and go by themselves. A tap or a click takes one away sooner - handy on a phone, where a notice lies over the tabs while it is up.
+
 **Top bar** - your name (profile), active group title, parcel and region, L$ balance (tap it for the balance menu:<!-- play:skip --> buy L$,<!-- /play:skip --> refresh from the server, copy), Second Life time, connection, theme, logout. Speaker icon when the parcel streams music.
 
 **On a television** (Fire TV, Android TV) the remote drives everything - no mouse or keyboard needed. The **arrows** move a heavy highlight from control to control; **Select** opens what is highlighted; **Menu** shows its other actions (what a long-press does on a phone); **Back** closes whatever is open, then returns the highlight to the tabs, and from there asks whether to **log out and close** - on a TV the viewer never slips into the background still logged in. A list or a transcript scrolls as the highlight moves through it, and a page of plain text scrolls under the arrows. On a text field **Select** brings up the on-screen keyboard (the keyboard's own Done sends or logs in); on a slider **Select** takes it up so the arrows change its value, and **Select** or **Back** puts it down. On remotes that have them, **Play/Pause** starts and stops the parcel's music, and **Rewind** / **Fast-forward** step to the tab before / after. The Home button still just leaves the app running - use Back to leave properly.
@@ -85,7 +87,7 @@ Links in chat and IM open the map, profiles, or your browser. Unfamiliar website
 
 **Friends** - tap for profile, IM, teleport, remove. Filter online-only; search by name or private note.
 
-**Blocked** - grid-wide mute list. Block or unblock from a profile, IM, or here. Blocked residents' chat, IMs, offers, and script prompts are hidden while blocked, and so are the group invitations and group notices they send (a notice you open from a group's Notices tab is still shown). Only people are listed, but the whole list holds: objects and groups blocked elsewhere on the account stay silenced too, and so does anything blocked by name alone.
+**Blocked** - grid-wide mute list. Block or unblock from a profile, IM, or here. Blocked residents' chat, IMs, offers, and script prompts are hidden while blocked, and so are the group invitations and group notices they send (a notice you open from a group's Notices tab is still shown). An item or a folder a blocked resident hands you goes to your Trash unseen, and nobody is told. The list shows everything the account has blocked, each entry with its kind - a resident, an object, a group, or a name blocked as a name alone - and **Unblock** on a row takes that entry off, whatever its kind.
 
 **Profiles** - About, picks, groups, private Notes (even on yourself). Pay, teleport offer/request, add/remove friend, block, report abuse.
 
@@ -103,7 +105,7 @@ Links in chat and IM open the map, profiles, or your browser. Unfamiliar website
 
 **Radar** - who's nearby; range and alerts in **Bee -> Settings** or on the Radar tab. With alerts on, someone new within range is reported in nearby chat with the time they arrived ("Ruth entered radar range (12 m).", name clickable), and again when they go ("Ruth left radar range (104 m).", or without the distance when they vanished from the region). **Sound**, beside **Alerts**, gives those reports a short sound as well: two notes going up for an arrival, coming down for a departure, and one sound for several people at once. It is off by default and is heard only while alerts are on. On a wide screen the people button by the chat box puts the same list beside the nearby chat.
 
-**Map** - pan, click, or type a region / SLURL -> **Show on map** -> **Teleport Here** or **Teleport Home**. A spot you click can be gone to at once, even before the map has put a name to its region. Bad names get a toast, not a wild teleport. Progress dialog while moving. On a phone the map fills the screen; the controls slide out from the icon in the top-right corner.
+**Map** - pan, click, or type a region / SLURL -> **Show on map** -> **Teleport Here** or **Teleport Home**. A spot you click can be gone to at once, even before the map has put a name to its region. Bad names get a toast, not a wild teleport. Progress dialog while moving, with **Cancel** on it for as long as the grid lets the trip be called off. On a phone the map fills the screen; the controls slide out from the icon in the top-right corner.
 
 **Landmarks** - under the map controls, alphabetical, with a filter box. Tap one to see where it points (place, region and SLURL) and confirm the teleport. Lists your Landmarks folder (subfolders too) and the Favorites bar.
 

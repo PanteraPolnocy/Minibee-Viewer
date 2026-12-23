@@ -104,6 +104,7 @@ There is **no Debug tab** and no in-app viewer for the diagnostic log (the chat 
 - **Top bar** - connection dot, your name (tap for your profile), **active group title** underneath, parcel + region, parcel-music control when the parcel streams, L$ balance (tap for the balance menu:<!-- play:skip --> buy L$ with amount, estimated cost and new balance, confirmed before anything is charged;<!-- /play:skip --> refresh from the server; copy), SLT clock, sim FPS, theme toggle, logout.
 - **TV remote** - on a television (Fire TV, Android TV) the five-way pad is enough: arrows move a heavy focus highlight to the nearest control that way, **Select** activates it, **Menu** opens its context menu, **Back** closes things, returns to the tabs, and at the top asks whether to log out and close (a TV has nowhere to show that a backgrounded viewer is still logged in). Lists and transcripts scroll with the highlight; text fields raise the on-screen keyboard on Select only, sliders are taken up and put down with Select; Play/Pause toggles parcel music and Rewind / Fast-forward switch tabs. It turns itself on only where Android reports a television.
 - **Unread badges** - numbers on Chat, IM, and Events; dots on Radar (someone new in range) and Land (parcel updated). The IM icon carries two counts: a gold one for people and a quieter, outlined one for group chats and conferences. A new IM bumps its badge but doesn't yank you to the tab - you read when you're ready.
+- **Short notices** - something copied, a block removed, a request refused: each shows for a few seconds near the bottom of the screen and goes by itself. A tap or a click takes one away sooner, which helps on a phone, where a notice lies over the tabs while it is up.
 
 Tabs load their data when you open them, so login stays quick. Chat and IM keep flowing in the background once you're connected.
 
@@ -166,7 +167,7 @@ Your current radar is searched locally too for quick matches.
 - **Landmarks** - your Landmarks folder (subfolders included) and Favorites, listed alphabetically under the map controls with a filter. Tapping one shows the place, region and SLURL it points to, then teleports on confirmation.
 - **Bad region name?** The map stays put and you get a toast instead of sailing off to nowhere. Names are looked up on the grid's own map, through the region you are in; the web lookup services are only the fallback (and the only source before login). The three outcomes read differently on purpose: a region that does not exist is **not found**, one the map lists as down **appears to be offline**, and a lookup nobody answered says **could not look up** - never "not found".
 - **SLURLs** in chat/IM open the Map tab with the location pre-filled.
-- **Mid-teleport**, a progress dialog shows stage and percentage.
+- **Mid-teleport**, a progress dialog shows stage and percentage, with **Cancel** on it for as long as the grid lets the trip be called off.
 
 | Teleport type | What happens |
 |---------------|--------------|
@@ -177,9 +178,9 @@ Your current radar is searched locally too for quick matches.
 
 ## People (friends and the block list)
 
-Two sub-tabs. **Friends** is the buddy list (search by name or private note, online-only toggle, right-click or tap for profile / IM / teleport / remove). **Blocked** is everyone you've muted on the grid.
+Two sub-tabs. **Friends** is the buddy list (search by name or private note, online-only toggle, right-click or tap for profile / IM / teleport / remove). **Blocked** is everything you've muted on the grid: residents, objects, groups, and names blocked as names alone, each row marked with its kind.
 
-**Block / Unblock** on a profile or in IM (and on each row in Blocked). Blocking writes to the sim's list, so it applies in every viewer - which is why Minibee asks you to confirm first. While someone is blocked their chat, IMs, offers, and script prompts are hidden; entries other viewers added for objects or groups keep silencing those too, even though only people show in the list.
+**Block / Unblock** on a profile or in IM (and on each row in Blocked). Blocking writes to the sim's list, so it applies in every viewer - which is why Minibee asks you to confirm first. While someone is blocked their chat, IMs, offers, and script prompts are hidden, and an item or a folder they hand you goes to your Trash unseen, with nobody told. Entries for objects, groups and bare names - made wherever the account was used - silence those too, and each can be unblocked from its row.
 
 ## Radar
 
