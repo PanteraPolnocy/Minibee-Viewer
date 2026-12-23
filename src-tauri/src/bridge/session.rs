@@ -4045,81 +4045,10 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             ));
         }
 
-        // A teleport to another sim: switch the circuit first, then report arrival.
-        "TeleportFinish" => {
-            let sim_ip = inst_str(block0(decoded, "Info").unwrap_or(&Value::Null), "SimIP");
-            let sim_port = as_i64(field(decoded, "Info", "SimPort")) as u16;
-            let handle = inst_str(block0(decoded, "Info").unwrap_or(&Value::Null), "RegionHandle");
-            let seed = field_text(decoded, "Info", "SeedCapability").unwrap_or_default();
-            if !sim_ip.is_empty() && (sim_ip != state.sim_ip || sim_port != state.sim_port) {
-                state.enter_sim(&sim_ip, sim_port);
-                actions.push(Action::Retarget {
-                    sim_ip: sim_ip.clone(),
-                    sim_port,
-                    agent_id: state.agent_id.clone(),
-                    session_uuid: state.session_uuid.clone(),
-                    circuit_code: state.circuit_code,
-                });
-                if !seed.is_empty() {
-                    actions.push(Action::RefreshCaps { seed_url: seed.clone(), sim_ip: sim_ip.clone() });
-                }
-            }
-            state.objects.clear();
-            state.neighbour_sims.clear();
-            state.reset_radar_tracking();
-            let mut fin = json!({ "url": seed, "simIp": sim_ip, "simPort": sim_port, "regionHandle": handle });
-            if let Some(name) = tp_target_region_name(state) {
-                fin["regionName"] = json!(name);
-            }
-            // The recorded destination belongs to THIS trip only: consume it,
-            // or the next target-less arrival (home, landmark, lure) would be
-            // stamped with a previous teleport's name.
-            state.tp_target = None;
-            if let Some((gx, gy)) = wire_region_grid(&handle) {
-                state.region_grid_x = gx;
-                state.region_grid_y = gy;
-                fin["gridX"] = json!(gx);
-                fin["gridY"] = json!(gy);
-                fin["region"] = json!({ "x": gx, "y": gy, "gridX": gx, "gridY": gy });
-            }
-            actions.push(Action::emit("teleport-finish", fin));
-        }
-
-        // A region crossing, whether by walking or teleport: switch the circuit and update position.
-        "CrossedRegion" => {
-            state.tp_target = None; // whatever was recorded, we're somewhere new now
-            let sim_ip = inst_str(block0(decoded, "RegionData").unwrap_or(&Value::Null), "SimIP");
-            let sim_port = as_i64(field(decoded, "RegionData", "SimPort")) as u16;
-            let seed = field_text(decoded, "RegionData", "SeedCapability").unwrap_or_default();
-            let (px, py, pz) = vec3(field(decoded, "Info", "Position"));
-            let handle = inst_str(block0(decoded, "RegionData").unwrap_or(&Value::Null), "RegionHandle");
-            if let Some((gx, gy)) = wire_region_grid(&handle) {
-                state.region_grid_x = gx;
-                state.region_grid_y = gy;
-            }
-            if !sim_ip.is_empty() && (sim_ip != state.sim_ip || sim_port != state.sim_port) {
-                state.enter_sim(&sim_ip, sim_port);
-                actions.push(Action::Retarget {
-                    sim_ip: sim_ip.clone(),
-                    sim_port,
-                    agent_id: state.agent_id.clone(),
-                    session_uuid: state.session_uuid.clone(),
-                    circuit_code: state.circuit_code,
-                });
-                if !seed.is_empty() {
-                    actions.push(Action::RefreshCaps { seed_url: seed, sim_ip });
-                }
-            }
-            state.objects.clear();
-            state.neighbour_sims.clear();
-            state.reset_radar_tracking();
-            state.last_pos = Some([px, py, pz]);
-            actions.push(Action::InterestList360);
-            actions.push(Action::emit(
-                "position",
-                json!({ "position": { "x": px, "y": py, "z": pz }, "region": region_obj(state), "source": "crossing" }),
-            ));
-        }
+        // A move to another simulator - TeleportFinish, CrossedRegion - and a
+        // neighbour's EnableSimulator are not handled here: the circuit refuses
+        // those three when they come by UDP (see `refused_over_udp`), and
+        // `route_eq` has them.
 
         // The sim confirmed our placement on a (new) region.
         "AgentMovementComplete" => {
@@ -4208,17 +4137,6 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
                         "name": inst_text(&item, "Name"),
                     }),
                 ));
-            }
-        }
-
-        // A neighbour/child sim announcing itself. No circuit is opened (a
-        // no-3D client doesn't need one), but the sim's grid position is kept:
-        // once EstablishAgentCommunication brings its seed capability, spatial
-        // voice can extend across that border.
-        "EnableSimulator" => {
-            let si = block0(decoded, "SimulatorInfo").cloned().unwrap_or(Value::Null);
-            if let Some((gx, gy)) = wire_region_grid(&inst_str(&si, "Handle")) {
-                note_neighbour_sim(state, &inst_str(&si, "IP"), inst_i64(&si, "Port"), gx, gy);
             }
         }
 
@@ -5111,8 +5029,8 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
 
         // A teleport to another region completes over the EventQueue (flavor=llsd),
         // not UDP. Switch the circuit to the new sim and refresh its caps (which also
-        // restarts the EventQueue). We guard on a real sim change, so a stray
-        // duplicate is a no-op.
+        // restarts the EventQueue). The circuit moves only on a real sim change,
+        // so a stray duplicate does not move it again.
         "TeleportFinish" => {
             let info = match body.get("Info").and_then(|v| v.as_array()).and_then(|a| a.first()) {
                 Some(i) => i,
@@ -5134,8 +5052,8 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
                     actions.push(Action::RefreshCaps { seed_url: seed.clone(), sim_ip: sim_ip.clone() });
                 }
             }
-            // Destination name only (see the UDP TeleportFinish arm) - the
-            // session still carries the origin's name at this point.
+            // The destination's name only: the session still carries the
+            // origin's at this point.
             let mut fin = json!({ "url": seed, "simIp": sim_ip, "simPort": sim_port });
             if let Some(name) = tp_target_region_name(state) {
                 fin["regionName"] = json!(name);
@@ -5147,7 +5065,7 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
             actions.extend(stand_up_on_arrival(state));
             // The old region's objects and neighbours are gone whatever the
             // body says about the destination: a missing RegionHandle must not
-            // leave them haunting the new region (the UDP arm clears likewise).
+            // leave them haunting the new region.
             state.objects.clear();
             state.neighbour_sims.clear();
             state.reset_radar_tracking();
@@ -5199,8 +5117,10 @@ pub fn route_eq(state: &mut SessionState, name: &str, body: &Value) -> Vec<Actio
             ));
         }
 
-        // A neighbour sim announcing itself over the EventQueue - same handling
-        // as the UDP arm: remember its grid position for cross-border voice.
+        // A neighbour sim announcing itself. No circuit is opened to it (a
+        // client that draws no world needs none), but its grid position is
+        // kept: once EstablishAgentCommunication brings its seed capability,
+        // spatial voice can reach across that border.
         "EnableSimulator" => {
             if let Some(si) = body.get("SimulatorInfo").and_then(|v| v.as_array()).and_then(|a| a.first()) {
                 if let Some((gx, gy)) = llsd_region_grid(si.get("Handle")) {
@@ -9143,7 +9063,10 @@ mod tests {
             "expected a RefreshCaps for the new region");
         assert_eq!(st.sim_ip, "34.220.14.80");
         assert_eq!(st.sim_port, 13003);
-        assert_eq!(emit_of(&a, "teleport-finish").unwrap()["simIp"], "34.220.14.80");
+        let fin = emit_of(&a, "teleport-finish").unwrap();
+        assert_eq!(fin["simIp"], "34.220.14.80");
+        assert_eq!(fin["simPort"], 13003);
+        assert_eq!(fin["url"], "https://simhost-x.agni.secondlife.io:12043/cap/abc");
     }
 
     // The old region's objects were only cleared when the body carried a
@@ -9701,13 +9624,9 @@ mod tests {
             agent_id: "a".into(), session_uuid: "s".into(), circuit_code: 99,
             sim_ip: "1.1.1.1".into(), sim_port: 13000, ..Default::default()
         };
-        let a = route(&mut st, &json!({
-            "name": "CrossedRegion",
-            "blocks": {
-                "AgentData": [{ "AgentID": "a", "SessionID": "s" }],
-                "RegionData": [{ "SimIP": "2.2.2.2", "SimPort": 13001, "RegionHandle": "1", "SeedCapability": B64.encode(b"https://new/seed\0") }],
-                "Info": [{ "Position": [10.0, 20.0, 30.0], "LookAt": [1.0, 0.0, 0.0] }],
-            }
+        let a = route_eq(&mut st, "CrossedRegion", &json!({
+            "RegionData": [{ "SimIP": [2, 2, 2, 2], "SimPort": 13001, "SeedCapability": "https://new/seed" }],
+            "Info": [{ "Position": [10.0, 20.0, 30.0], "LookAt": [1.0, 0.0, 0.0] }],
         }));
         let refresh = a.iter().find_map(|x| match x {
             Action::RefreshCaps { seed_url, .. } => Some(seed_url.clone()),
@@ -9716,43 +9635,75 @@ mod tests {
         assert_eq!(refresh.as_deref(), Some("https://new/seed"));
     }
 
+    // A crossing told a second time finds the circuit already on that sim:
+    // moving it again would start the handshake there afresh.
     #[test]
-    fn teleport_finish_switches_sim_and_reports() {
+    fn a_crossing_told_twice_moves_the_circuit_once() {
         let mut st = SessionState {
             agent_id: "a".into(), session_uuid: "s".into(), circuit_code: 99,
             sim_ip: "1.1.1.1".into(), sim_port: 13000, ..Default::default()
         };
-        let pkt = json!({
-            "name": "TeleportFinish",
-            "blocks": { "Info": [{
-                "AgentID": "a", "LocationID": 0, "SimIP": "2.2.2.2", "SimPort": 13001,
-                "RegionHandle": "1099511628032", "SeedCapability": B64.encode(b"https://seed/cap\0"),
-                "SimAccess": 13, "TeleportFlags": 16,
-            }] }
+        let crossing = json!({
+            "RegionData": [{ "SimIP": [2, 2, 2, 2], "SimPort": 13001, "SeedCapability": "https://new/seed" }],
+            "Info": [{ "Position": [10.0, 20.0, 30.0], "LookAt": [1.0, 0.0, 0.0] }],
         });
-        let a = route(&mut st, &pkt);
-        // We should retarget to the new sim.
-        let retarget = a.iter().find(|x| matches!(x, Action::Retarget { .. })).expect("retarget");
-        if let Action::Retarget { sim_ip, sim_port, circuit_code, .. } = retarget {
-            assert_eq!(sim_ip, "2.2.2.2");
-            assert_eq!(*sim_port, 13001);
-            assert_eq!(*circuit_code, 99);
-        }
-        assert_eq!(st.sim_ip, "2.2.2.2");
-        let fin = emit_of(&a, "teleport-finish").unwrap();
-        assert_eq!(fin["simIp"], "2.2.2.2");
-        assert_eq!(fin["url"], "https://seed/cap");
+        let moves = |a: &[Action]| {
+            a.iter().filter(|x| matches!(x, Action::Retarget { .. } | Action::RefreshCaps { .. })).count()
+        };
+        let first = route_eq(&mut st, "CrossedRegion", &crossing);
+        assert_eq!(moves(&first), 2, "the circuit moves and the new region's capabilities are asked for");
+        let again = route_eq(&mut st, "CrossedRegion", &crossing);
+        assert_eq!(moves(&again), 0);
+        assert_eq!(emit_of(&again, "position").expect("position")["source"], "crossing");
+    }
+
+    // A neighbour is known in two halves: its announcement says where on the
+    // grid it lies, and its seed capability follows by itself.
+    #[test]
+    fn a_neighbour_that_announced_itself_has_its_voice_capabilities_asked() {
+        let announce = |ip: [u8; 4], port: i64, handle: [u8; 8]| {
+            json!({ "SimulatorInfo": [{ "Handle": handle, "IP": ip, "Port": port }] })
+        };
+        const HERE: [u8; 8] = [0, 3, 232, 0, 0, 3, 232, 0];
+        const EAST: [u8; 8] = [0, 3, 233, 0, 0, 3, 232, 0];
+        const TWO_EAST: [u8; 8] = [0, 3, 234, 0, 0, 3, 232, 0];
+        let mut st = SessionState { region_grid_x: 1000, region_grid_y: 1000, ..Default::default() };
+
+        assert!(route_eq(&mut st, "EnableSimulator", &announce([10, 0, 0, 3], 13002, EAST)).is_empty());
+        assert_eq!(st.neighbour_sims.get("10.0.0.3:13002"), Some(&(1001, 1000)));
+        // The region stood in is no neighbour, nor is one two regions away,
+        // nor one that names no address or no port.
+        route_eq(&mut st, "EnableSimulator", &announce([10, 0, 0, 4], 13003, HERE));
+        route_eq(&mut st, "EnableSimulator", &announce([10, 0, 0, 5], 13004, TWO_EAST));
+        route_eq(&mut st, "EnableSimulator", &announce([10, 0, 0, 6], 0, EAST));
+        route_eq(&mut st, "EnableSimulator", &json!({ "SimulatorInfo": [{ "Handle": EAST, "Port": 13005 }] }));
+        assert_eq!(st.neighbour_sims.len(), 1);
+
+        let a = route_eq(&mut st, "EstablishAgentCommunication", &json!({
+            "agent-id": "me", "sim-ip-and-port": "10.0.0.3:13002", "seed-capability": "https://sim.example/cap/east",
+        }));
+        assert!(matches!(a.as_slice(),
+            [Action::NeighbourVoiceCaps { key, grid_x: 1001, grid_y: 1000, seed_url, sim_ip }]
+            if key == "10.0.0.3:13002" && seed_url == "https://sim.example/cap/east" && sim_ip == "10.0.0.3"));
+        // A seed for a sim that never announced itself is nobody's, and an
+        // announcement's other half must name both the sim and the seed.
+        assert!(route_eq(&mut st, "EstablishAgentCommunication", &json!({
+            "sim-ip-and-port": "10.0.0.9:13000", "seed-capability": "https://sim.example/cap/unknown",
+        })).is_empty());
+        assert!(route_eq(&mut st, "EstablishAgentCommunication", &json!({ "sim-ip-and-port": "10.0.0.3:13002" })).is_empty());
+
+        // Before the own place on the grid is known, a sim is taken at its word.
+        let mut early = SessionState::default();
+        route_eq(&mut early, "EnableSimulator", &announce([10, 0, 0, 5], 13004, TWO_EAST));
+        assert_eq!(early.neighbour_sims.get("10.0.0.5:13004"), Some(&(1002, 1000)));
     }
 
     #[test]
     fn teleport_finish_same_sim_no_retarget() {
         let mut st = SessionState { sim_ip: "1.1.1.1".into(), sim_port: 13000, ..Default::default() };
-        let pkt = json!({
-            "name": "TeleportFinish",
-            "blocks": { "Info": [{ "SimIP": "1.1.1.1", "SimPort": 13000, "RegionHandle": "1", "SeedCapability": B64.encode(b"\0"), "TeleportFlags": 0 }] }
-        });
-        let a = route(&mut st, &pkt);
-        assert!(!a.iter().any(|x| matches!(x, Action::Retarget { .. })));
+        let body = json!({ "Info": [{ "SimIP": [1, 1, 1, 1], "SimPort": 13000, "SeedCapability": "https://seed/cap" }] });
+        let a = route_eq(&mut st, "TeleportFinish", &body);
+        assert!(!a.iter().any(|x| matches!(x, Action::Retarget { .. } | Action::RefreshCaps { .. })));
         assert!(emit_of(&a, "teleport-finish").is_some());
     }
 
@@ -9830,18 +9781,15 @@ mod tests {
         let mut st = SessionState { sim_ip: "1.1.1.1".into(), sim_port: 13000, ..Default::default() };
         // A map teleport recorded where we asked to go.
         st.tp_target = Some(json!({ "regionName": "Aurora", "gridX": 1000, "gridY": 2000 }));
-        let pkt = |port: u16| json!({
-            "name": "TeleportFinish",
-            "blocks": { "Info": [{ "SimIP": "2.2.2.2", "SimPort": port, "RegionHandle": "1", "SeedCapability": B64.encode(b"\0"), "TeleportFlags": 0 }] }
-        });
-        let a = route(&mut st, &pkt(13001));
+        let body = |port: u16| json!({ "Info": [{ "SimIP": [2, 2, 2, 2], "SimPort": port, "SeedCapability": "" }] });
+        let a = route_eq(&mut st, "TeleportFinish", &body(13001));
         let fin = emit_of(&a, "teleport-finish").expect("arrival");
         assert_eq!(fin["regionName"], "Aurora", "our own trip carries its name");
         assert!(st.tp_target.is_none(), "the destination is consumed by its arrival");
         // Teleporting HOME next records no target of its own: the previous
         // trip's name must not label the arrival (the map falls back to its
         // own region cache and the handshake supplies the real name).
-        let a = route(&mut st, &pkt(13002));
+        let a = route_eq(&mut st, "TeleportFinish", &body(13002));
         let fin = emit_of(&a, "teleport-finish").expect("home arrival");
         assert!(fin.get("regionName").is_none(), "a landmark arrival got a stale name: {fin}");
     }
@@ -10100,27 +10048,7 @@ mod tests {
 
     /// The ways a session comes to another simulator, each from 1.1.1.1:13000
     /// to 2.2.2.2:13001.
-    fn sim_changes() -> [(&'static str, fn(&mut SessionState) -> Vec<Action>); 4] {
-        fn teleport_udp(st: &mut SessionState) -> Vec<Action> {
-            route(st, &json!({
-                "name": "TeleportFinish",
-                "blocks": { "Info": [{
-                    "AgentID": "owner-1", "LocationID": 0, "SimIP": "2.2.2.2", "SimPort": 13001,
-                    "RegionHandle": "1099511628032", "SeedCapability": B64.encode(b"https://seed/cap\0"),
-                    "SimAccess": 13, "TeleportFlags": 16,
-                }] }
-            }))
-        }
-        fn crossing_udp(st: &mut SessionState) -> Vec<Action> {
-            route(st, &json!({
-                "name": "CrossedRegion",
-                "blocks": {
-                    "AgentData": [{ "AgentID": "owner-1", "SessionID": "s" }],
-                    "RegionData": [{ "SimIP": "2.2.2.2", "SimPort": 13001, "RegionHandle": "1", "SeedCapability": B64.encode(b"https://new/seed\0") }],
-                    "Info": [{ "Position": [10.0, 20.0, 30.0], "LookAt": [1.0, 0.0, 0.0] }],
-                }
-            }))
-        }
+    fn sim_changes() -> [(&'static str, fn(&mut SessionState) -> Vec<Action>); 2] {
         fn teleport_eq(st: &mut SessionState) -> Vec<Action> {
             route_eq(st, "TeleportFinish", &json!({
                 "Info": [{ "SimIP": [2, 2, 2, 2], "SimPort": 13001, "SeedCapability": "https://seed/cap" }]
@@ -10133,8 +10061,6 @@ mod tests {
             }))
         }
         [
-            ("a teleport told over UDP", teleport_udp),
-            ("a crossing told over UDP", crossing_udp),
             ("a teleport told over the event queue", teleport_eq),
             ("a crossing told over the event queue", crossing_eq),
         ]
