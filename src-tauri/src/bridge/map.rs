@@ -12,6 +12,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use serde_json::{json, Value};
 
+use crate::bridge::proxy::{self, BodyError};
 use crate::bridge::session::Maturity;
 use crate::bridge::state::AppState;
 use crate::uitext::{ui_err, UiText};
@@ -619,17 +620,19 @@ pub async fn fetch_map_tile(
         .to_string();
     // Cap the read: the map-server host is grid-supplied, so a hostile or broken
     // server must not be able to stream an unbounded body into memory.
-    const MAX_TILE_BYTES: usize = 8 * 1024 * 1024;
-    let mut bytes = Vec::new();
-    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
-        if bytes.len() + chunk.len() > MAX_TILE_BYTES {
-            return Err(ui_err("err.mapTileTooLarge", json!({})));
-        }
-        bytes.extend_from_slice(&chunk);
-    }
+    const MAX_TILE_BYTES: u64 = 8 * 1024 * 1024;
+    let bytes = proxy::read_body_capped(resp, MAX_TILE_BYTES).await.map_err(|e| match e {
+        BodyError::TooLarge(_) => ui_err("err.mapTileTooLarge", json!({})),
+        BodyError::Transport(e) => e.to_string(),
+    })?;
     let content_type = if ctype.starts_with("image/") { ctype } else { "image/jpeg".to_string() };
     Ok(json!({ "contentType": content_type, "b64": B64.encode(&bytes) }))
 }
+
+/// An answer of the region lookups is a line of text, and a page of the
+/// destination guide some hundreds of kilobytes: neither is read without end.
+const MAX_LOOKUP_BYTES: u64 = 64 * 1024;
+const MAX_DESTINATIONS_BYTES: u64 = 8 * 1024 * 1024;
 
 /// The web lookups for the region at a grid position, in the order they are
 /// tried. Both are asked over TLS: an answer read off a plain connection could
@@ -666,7 +669,7 @@ async fn fetch_region_name_at(state: &AppState, grid_x: i64, grid_y: i64) -> Res
             .await;
         if let Ok(r) = resp {
             if r.status().is_success() {
-                if let Ok(body) = r.text().await {
+                if let Ok(body) = proxy::read_text_capped(r, MAX_LOOKUP_BYTES).await {
                     if let Some(name) = parse_region_cap_js(&body) {
                         if !name.is_empty() {
                             return Ok(Some(name));
@@ -780,7 +783,7 @@ async fn web_region_by_name(state: &AppState, name: &str) -> WebLookup {
                     crate::dlog!("region_by_name '{}': {} -> HTTP {}", name, url, st.as_u16());
                     continue;
                 }
-                match r.text().await {
+                match proxy::read_text_capped(r, MAX_LOOKUP_BYTES).await {
                     Ok(t) => t,
                     Err(_) => continue,
                 }
@@ -876,9 +879,10 @@ pub async fn fetch_destinations_feed(state: &AppState, feed: &str) -> Value {
         )
     };
     let body = match resp {
-        Ok(r) if r.status().is_success() => match r.text().await {
+        Ok(r) if r.status().is_success() => match proxy::read_text_capped(r, MAX_DESTINATIONS_BYTES).await {
             Ok(t) => t,
-            Err(e) => return fetch_failed(e),
+            Err(BodyError::TooLarge(line)) => return failed(line, json!({})),
+            Err(BodyError::Transport(e)) => return fetch_failed(e),
         },
         Ok(r) => {
             return failed(

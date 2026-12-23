@@ -11,7 +11,7 @@ use reqwest::{Method, Url};
 use serde_json::json;
 
 use crate::bridge::util::{log_host, normalize_seed_url};
-use crate::uitext::ui_err;
+use crate::uitext::{ui_err, UiText};
 
 /// Clients pooled by (user agent, DNS pin), most recently used last. Reusing a
 /// client keeps its connection pool alive, so repeat calls to the same host -
@@ -188,24 +188,48 @@ fn chunk_fits(so_far: usize, chunk: usize, cap: u64) -> bool {
     (so_far as u64).saturating_add(chunk as u64) <= cap
 }
 
+/// Why a body was not read whole.
+pub(crate) enum BodyError {
+    /// It is longer than the cap: the line that says so.
+    TooLarge(UiText),
+    /// The connection failed part way.
+    Transport(reqwest::Error),
+}
+
+impl BodyError {
+    /// As the text of a command's error.
+    pub(crate) fn into_err(self) -> String {
+        match self {
+            BodyError::TooLarge(line) => line.err(),
+            BodyError::Transport(e) => e.to_string(),
+        }
+    }
+}
+
 /// Read the whole body, but stop (with an error) past `cap` bytes. The
 /// Content-Length precheck catches the honest case up front; the streamed
 /// count catches chunked/compressed replies that declare nothing.
-async fn read_body_capped(mut resp: reqwest::Response, cap: u64) -> Result<Vec<u8>, String> {
+pub(crate) async fn read_body_capped(mut resp: reqwest::Response, cap: u64) -> Result<Vec<u8>, BodyError> {
     let declared = resp.content_length();
     if !declared_length_ok(declared, cap) {
-        return Err(ui_err("err.responseTooLargeDeclared", json!({ "bytes": declared.unwrap_or(0), "limit": cap })));
+        let args = json!({ "bytes": declared.unwrap_or(0), "limit": cap });
+        return Err(BodyError::TooLarge(UiText::new("err.responseTooLargeDeclared", args)));
     }
     // Preallocate from the declared size, but never let a header alone make
     // us reserve tens of MB for a body that may never come.
     let mut out = Vec::with_capacity(declared.unwrap_or(0).min(1 << 20) as usize);
-    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+    while let Some(chunk) = resp.chunk().await.map_err(BodyError::Transport)? {
         if !chunk_fits(out.len(), chunk.len(), cap) {
-            return Err(ui_err("err.responseTooLargeStreamed", json!({ "limit": cap })));
+            return Err(BodyError::TooLarge(UiText::new("err.responseTooLargeStreamed", json!({ "limit": cap }))));
         }
         out.extend_from_slice(&chunk);
     }
     Ok(out)
+}
+
+/// The body as text, under the same cap. What is not UTF-8 in it is replaced.
+pub(crate) async fn read_text_capped(resp: reqwest::Response, cap: u64) -> Result<String, BodyError> {
+    Ok(String::from_utf8_lossy(&read_body_capped(resp, cap).await?).into_owned())
 }
 
 fn is_simhost(host: &str) -> bool {
@@ -400,7 +424,7 @@ pub async fn exchange(
             }
         }
 
-        let bytes = read_body_capped(resp, MAX_RESPONSE_BYTES).await?;
+        let bytes = read_body_capped(resp, MAX_RESPONSE_BYTES).await.map_err(BodyError::into_err)?;
         crate::bridge::netmeter::note_in(crate::bridge::netmeter::Lane::Http, bytes.len());
         if has_body {
             crate::bridge::netmeter::note_out(crate::bridge::netmeter::Lane::Http, payload.len());
@@ -504,6 +528,81 @@ mod tests {
         assert!(chunk_fits(0, 100, 100));
         assert!(!chunk_fits(1, 100, 100));
         assert!(!chunk_fits(usize::MAX, usize::MAX, MAX_RESPONSE_BYTES));
+    }
+
+    /// One canned answer, as a server on a loopback port sends it.
+    async fn served(answer: &'static [u8]) -> reqwest::Response {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            // The whole request is taken first: a socket closed with part of
+            // it unread can reset the connection under the answer.
+            let (mut request, mut part) = (Vec::new(), [0u8; 512]);
+            while !request.ends_with(b"\r\n\r\n") {
+                match socket.read(&mut part).await {
+                    Ok(n) if n > 0 => request.extend_from_slice(&part[..n]),
+                    _ => break,
+                }
+            }
+            let _ = socket.write_all(answer).await;
+            let _ = socket.shutdown().await;
+        });
+        let client = crate::bridge::http_client::builder().no_proxy().build().unwrap();
+        client.get(url).timeout(Duration::from_secs(20)).send().await.unwrap()
+    }
+
+    fn refused<T>(read: Result<T, BodyError>) -> UiText {
+        match read {
+            Err(BodyError::TooLarge(line)) => line,
+            Err(BodyError::Transport(e)) => panic!("the connection failed: {e}"),
+            Ok(_) => panic!("a body past the cap was read"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_body_is_read_whole_up_to_the_cap_and_no_further() {
+        const DECLARED: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\na feed";
+        const CHUNKED: &[u8] =
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n6\r\na feed\r\n0\r\n\r\n";
+        for answer in [DECLARED, CHUNKED] {
+            let whole = read_body_capped(served(answer).await, 6).await;
+            assert_eq!(whole.ok().as_deref(), Some(&b"a feed"[..]));
+        }
+        // A byte too many, said up front: refused before any of it is read.
+        assert_eq!(
+            refused(read_body_capped(served(DECLARED).await, 5).await),
+            UiText::new("err.responseTooLargeDeclared", json!({ "bytes": 6, "limit": 5 }))
+        );
+        // Not said up front: refused when what arrives passes the cap.
+        assert_eq!(
+            refused(read_body_capped(served(CHUNKED).await, 5).await),
+            UiText::new("err.responseTooLargeStreamed", json!({ "limit": 5 }))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_text_keeps_to_the_cap_and_what_is_not_utf8_in_it_is_replaced() {
+        const ANSWER: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\na\xffb";
+        assert_eq!(read_text_capped(served(ANSWER).await, 3).await.ok().as_deref(), Some("a\u{fffd}b"));
+        assert_eq!(refused(read_text_capped(served(ANSWER).await, 2).await).key, "err.responseTooLargeDeclared");
+    }
+
+    /// A read of the HTTP library's own takes whatever the other end cares to
+    /// send, so the capped reader is the only place a body is read.
+    #[test]
+    fn no_answer_is_read_past_the_capped_reader_anywhere_in_the_core() {
+        let uncapped =
+            regex::Regex::new(r"\.(?:text|text_with_charset|bytes|json|chunk)(?:::<[^()]*>)?\([^()]*\)\s*\.await").unwrap();
+        let mut reads = Vec::new();
+        for (path, text) in crate::bridge::util::core_sources() {
+            let found = uncapped.find_iter(&text).count();
+            if found > 0 {
+                reads.push((path.file_name().unwrap().to_string_lossy().into_owned(), found));
+            }
+        }
+        assert_eq!(reads, [("proxy.rs".to_string(), 1)], "files that read a body, and how often");
     }
 
     #[test]

@@ -6,10 +6,14 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use serde_json::{json, Value};
 
+use crate::bridge::proxy::{self, BodyError};
 use crate::bridge::state::AppState;
 use crate::uitext::UiText;
 
 const MAX_ITEMS: usize = 40;
+/// A feed is some hundreds of kilobytes. One that does not end is refused,
+/// not read into memory until there is none left.
+const MAX_FEED_BYTES: u64 = 8 * 1024 * 1024;
 
 fn feed_url(kind: &str) -> Option<&'static str> {
     match kind {
@@ -261,9 +265,10 @@ pub async fn fetch(state: &AppState, kind: &str) -> Value {
         .send()
         .await;
     let body = match resp {
-        Ok(r) if r.status().is_success() => match r.text().await {
+        Ok(r) if r.status().is_success() => match proxy::read_text_capped(r, MAX_FEED_BYTES).await {
             Ok(t) => t,
-            Err(e) => return fetch_failed(e),
+            Err(BodyError::TooLarge(line)) => return failed(line),
+            Err(BodyError::Transport(e)) => return fetch_failed(e),
         },
         Ok(r) => {
             return failed(UiText::new("feeds.fetchFailedHttp", json!({ "status": r.status().as_u16() })))
