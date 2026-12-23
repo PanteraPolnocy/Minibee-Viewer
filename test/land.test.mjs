@@ -1147,4 +1147,107 @@ test('a new autoreturn time is saved on the parcel whose form it was typed into'
   await env.field('land-autoreturn').fire('change');
   assert.deepEqual(sent(env, 'parcelSetAutoreturn'), [['parcelSetAutoreturn', REGION_A, 7, 30]]);
   assert.deepEqual(env.toasts.pop(), ['success', 'Autoreturn saved.']);
+  assert.equal(env.BeeState.get().parcel.otherCleanTime, 30);
+});
+
+// An autoreturn time typed in and on its way to the core, with the answer
+// still to come.
+async function autoreturnOnItsWay(env, typed) {
+  env.held.set('parcelSetAutoreturn', []);
+  env.field('land-autoreturn').value = typed;
+  await env.field('land-autoreturn').fire('change');
+  return env.held.get('parcelSetAutoreturn')[0];
+}
+
+test('a saved autoreturn time is noted on the parcel as it is known by then', async () => {
+  // The same parcel, told anew by the grid while the save was on its way:
+  // what the grid said stays, and only the time is noted on it.
+  const env = load();
+  await openOn(env, parcel(REGION_A, 7, { otherCleanTime: 10 }));
+  const save = await autoreturnOnItsWay(env, '30');
+  env.BeeState.patch({ parcel: parcel(REGION_A, 7, { otherCleanTime: 10, name: 'Renamed', primsUsed: 9 }) });
+  save.resolve({ ok: true });
+  await flush();
+  const held = env.BeeState.get().parcel;
+  assert.deepEqual([held.name, held.primsUsed, held.otherCleanTime], ['Renamed', 9, 30]);
+  assert.deepEqual(env.toasts.pop(), ['success', 'Autoreturn saved.']);
+});
+
+test('a saved autoreturn time is not written onto another parcel, nor onto none', async () => {
+  // The avatar walked on, or was carried over a border onto a parcel numbered
+  // alike, while the save was on its way: the parcel stood on stays as it is.
+  for (const where of [parcel(REGION_A, 8, { otherCleanTime: 5 }), parcel(REGION_B, 7, { otherCleanTime: 5 })]) {
+    const env = load();
+    await openOn(env, parcel(REGION_A, 7, { otherCleanTime: 10 }));
+    const save = await autoreturnOnItsWay(env, '30');
+    env.BeeState.patch({ parcel: where });
+    save.resolve({ ok: true });
+    await flush();
+    assert.deepEqual(env.BeeState.get().parcel, where);
+    assert.equal(env.field('land-autoreturn').value, '5');
+    assert.deepEqual(env.toasts.pop(), ['success', 'Autoreturn saved.'], 'the save itself did go through');
+  }
+
+  // The session ended meanwhile: no parcel comes back into a state that holds none.
+  const gone = load();
+  await openOn(gone, parcel(REGION_A, 7, { otherCleanTime: 10 }));
+  const save = await autoreturnOnItsWay(gone, '30');
+  gone.BeeState.patch({ parcel: null });
+  save.resolve({ ok: true });
+  await flush();
+  assert.equal(gone.BeeState.get().parcel, null);
+});
+
+test('an autoreturn time saved on its own does not leave the form looking edited', async () => {
+  // Were the control still counted as an edit, what the grid says next about
+  // the parcel would not reach the fields a user can type into.
+  const env = load();
+  await openOn(env, parcel(REGION_A, 7, { otherCleanTime: 10 }));
+  env.field('land-autoreturn').value = '30';
+  await env.field('land-autoreturn').fire('change');
+  await flush();
+  env.BeeState.patch({ parcel: parcel(REGION_A, 7, { otherCleanTime: 30, name: 'Renamed' }) });
+  assert.equal(env.field('land-name').value, 'Renamed');
+
+  // A save the core refuses leaves the time typed in as the edit it still is.
+  const refused = load();
+  await openOn(refused, parcel(REGION_A, 7, { otherCleanTime: 10 }));
+  refused.refused.set('parcelSetAutoreturn', 'No.');
+  refused.field('land-autoreturn').value = '30';
+  await refused.field('land-autoreturn').fire('change');
+  await flush();
+  assert.deepEqual(refused.toasts.pop(), ['error', 'No.']);
+  assert.equal(refused.BeeState.get().parcel.otherCleanTime, 10);
+  refused.BeeState.patch({ parcel: parcel(REGION_A, 7, { otherCleanTime: 10, name: 'Renamed' }) });
+  assert.equal(refused.field('land-autoreturn').value, '30');
+  assert.equal(refused.field('land-name').value, 'Plot 7', 'an edit in progress is not trampled');
+});
+
+test('an autoreturn time is saved in whole minutes, and one that changes nothing is not sent', async () => {
+  const env = load();
+  await openOn(env, parcel(REGION_A, 7, { otherCleanTime: 10 }));
+  for (const typed of ['10', '10.9', ' 10 ']) {
+    env.field('land-autoreturn').value = typed;
+    await env.field('land-autoreturn').fire('change');
+  }
+  assert.deepEqual(sent(env, 'parcelSetAutoreturn'), []);
+  env.field('land-autoreturn').value = '2.5';
+  await env.field('land-autoreturn').fire('change');
+  assert.deepEqual(sent(env, 'parcelSetAutoreturn'), [['parcelSetAutoreturn', REGION_A, 7, 2]]);
+
+  // Less than nothing, or a field emptied, is no autoreturn.
+  for (const typed of ['-5', '']) {
+    const off = load();
+    await openOn(off, parcel(REGION_A, 7, { otherCleanTime: 10 }));
+    off.field('land-autoreturn').value = typed;
+    await off.field('land-autoreturn').fire('change');
+    assert.deepEqual(sent(off, 'parcelSetAutoreturn'), [['parcelSetAutoreturn', REGION_A, 7, 0]], typed);
+  }
+
+  // A parcel that is somebody else's to change is asked nothing.
+  const theirs = load();
+  await openOn(theirs, parcel(REGION_A, 7, { otherCleanTime: 10, canEdit: false }));
+  theirs.field('land-autoreturn').value = '30';
+  await theirs.field('land-autoreturn').fire('change');
+  assert.deepEqual(sent(theirs, 'parcelSetAutoreturn'), []);
 });

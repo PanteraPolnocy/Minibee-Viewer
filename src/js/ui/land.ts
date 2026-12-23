@@ -1225,13 +1225,17 @@ const BeeLand = (function () {
       autoreturn.addEventListener('change', function () {
         const parcel = BeeState.get().parcel;
         if (!parcel || !parcelCanEdit(parcel)) return;
-        const minutes = Math.max(0, numberValue('land-autoreturn', 0));
+        const minutes = Math.max(0, Math.floor(numberValue('land-autoreturn', 0)));
         if (minutes === (parcel.otherCleanTime || 0)) return;
         BeeTransport.parcelSetAutoreturn(parcel, minutes).then(function () {
           BeeUtils.showToast(t('land.autoreturnSaved'), 'success');
+          // The answer is noted on the parcel as it is known by now, and only
+          // while that is still the parcel the time was typed for.
+          const now = BeeState.get().parcel;
+          if (parcelKey(now) !== parcelKey(parcel)) return;
           // Saved on its own, so this control no longer counts as an edit.
           if (formBaseline) formBaseline.values['land-autoreturn'] = readEditable('land-autoreturn');
-          BeeState.patch({ parcel: Object.assign({}, parcel, { otherCleanTime: minutes }) });
+          BeeState.patch({ parcel: Object.assign({}, now, { otherCleanTime: minutes }) });
         }).catch(function (err) {
           BeeUtils.showToast(BeeUtils.errText(err) || t('land.autoreturnFailed'), 'error');
         });
