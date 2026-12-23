@@ -135,6 +135,13 @@ const BeeChatLogs = (function () {
     entry.lines.push(line);
   }
 
+  // A line as it stands in a file. The stand-in for a name nobody gave is a
+  // word in the file, so it is the English one whatever the UI language.
+  function fileLine(msg, text) {
+    const who = String(msg.fromName || BeeI18n.en(msg.outgoing ? 'logs.me' : 'common.unknown'));
+    return '[' + stamp(msg.timestamp) + '] ' + who + ': ' + text;
+  }
+
   // A group file must never be named by the placeholder title (the "Group
   // chat" stand-in early messages arrive under) - separate groups would merge
   // into one file. The group-name cache, then the session id, beat that.
@@ -157,8 +164,7 @@ const BeeChatLogs = (function () {
     const grouplike = session.type === 'group' || session.type === 'conference';
     // People and groups have their own switches.
     if (!BeeSettings.get(grouplike ? 'chatLogsGroups' : 'chatLogsAvatars')) return;
-    const who = String(msg.fromName || (msg.outgoing ? t('logs.me') : t('common.unknown')));
-    const line = '[' + stamp(msg.timestamp) + '] ' + who + ': ' + text;
+    const line = fileLine(msg, text);
     if (grouplike) {
       appendLine('groups', groupLogName(session), line, accountNow());
     } else {
@@ -371,9 +377,7 @@ const BeeChatLogs = (function () {
     }
     const text = String(msg.text || '');
     if (!text.trim()) return;
-    const who = String(msg.fromName || (msg.outgoing ? t('logs.me') : t('common.unknown')));
-    const line = '[' + stamp(msg.timestamp) + '] ' + who + ': ' + text;
-    appendLine('local', LOCAL_LOG_NAME, line, accountNow());
+    appendLine('local', LOCAL_LOG_NAME, fileLine(msg, text), accountNow());
   }
 
   function init() {

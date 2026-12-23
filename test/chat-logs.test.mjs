@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadBeeModule } from './load-module.mjs';
+import { englishOnlyI18n, loadBeeModule } from './load-module.mjs';
 
 const ME = '11111111-1111-1111-1111-111111111111';
 const ALICE = '22222222-2222-2222-2222-222222222222';
@@ -63,7 +63,7 @@ function boot(options = {}) {
     chatLogsAvatars: true, chatLogsGroups: true, chatLogsLocal: true, chatLogsAsked: true
   }, options.settings || {});
   const timers = [];
-  const BeeChatLogs = loadBeeModule('js/chat-logs.ts', 'BeeChatLogs', {
+  const stubs = {
     BeeState,
     BeeTransport: transport,
     BeeSettings: { get: (key) => settings[key], set: (key, value) => { settings[key] = value; } },
@@ -71,7 +71,10 @@ function boot(options = {}) {
     window: {},
     setTimeout: (fn, ms) => { const timer = { fn, ms, live: true }; timers.push(timer); return timer; },
     clearTimeout: (timer) => { if (timer) timer.live = false; }
-  });
+  };
+  // The log keeper's own language, where a test is about it.
+  if (options.i18n) stubs.BeeI18n = options.i18n;
+  const BeeChatLogs = loadBeeModule('js/chat-logs.ts', 'BeeChatLogs', stubs);
   BeeChatLogs.init();
   BeeState.patch({ connected: true, agent: { id: ME, name: 'Me Resident', displayName: 'Me' }, activeTab: 'chat' });
   return { BeeState, transport, settings, timers };
@@ -209,6 +212,38 @@ test('lines still waiting their turn when someone else logs in go to the logs of
   await settle();
   const last = transport.of('append').find((c) => c.args.line === '[2026-11-24 10:07] Bob: hello again');
   assert.equal(last.args.account, OTHER);
+});
+
+test('where a line names nobody, the file says Me or Unknown in English whatever the UI language', async () => {
+  // A UI language none of whose words is the English one.
+  const i18n = Object.assign(englishOnlyI18n(), { t: (key) => 'ui(' + key + ')' });
+  const { BeeState, transport } = boot({ i18n });
+  const shop = { id: SHOP, type: 'group', title: 'The Shop' };
+  BeeState.addImMessage(SHOP, line('from me', { fromName: '', outgoing: true }), ALICE_KNOWN, shop);
+  BeeState.addImMessage(SHOP, line('from nobody', { fromName: '' }), ALICE_KNOWN, shop);
+  BeeState.addImMessage(SHOP, line('from Alice'), ALICE_KNOWN, shop);
+  BeeState.addChatMessage({ id: 'c1', fromName: '', text: 'said by me', outgoing: true, timestamp: at(10, 6) });
+  BeeState.addChatMessage({ id: 'c2', fromName: '', text: 'said by nobody', timestamp: at(10, 6) });
+
+  // Everything asked is answered, and whatever that lets through, to the end.
+  await settle();
+  for (let done = 0; done < transport.calls.length;) {
+    for (; done < transport.calls.length; done += 1) {
+      const call = transport.calls[done];
+      call.resolve(call.kind === 'tail' ? { ok: true, lines: [] } : { ok: true });
+    }
+    await settle();
+  }
+  const written = (kind) => transport.of('append').filter((c) => c.args.kind === kind).map((c) => c.args.line);
+  assert.deepEqual(written('groups'), [
+    '[2026-11-24 10:05] Me: from me',
+    '[2026-11-24 10:05] Unknown: from nobody',
+    '[2026-11-24 10:05] Alice: from Alice'
+  ]);
+  assert.deepEqual(written('local'), [
+    '[2026-11-24 10:06] Me: said by me',
+    '[2026-11-24 10:06] Unknown: said by nobody'
+  ]);
 });
 
 // The whole road to the core: the real state, log keeper, transport and
