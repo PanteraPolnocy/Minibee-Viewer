@@ -21,9 +21,6 @@ const BeeSettings = (function () {
     autoReconnect: { type: 'boolean', default: true },
     // Sit on the ground a couple of seconds after logging in (off by default).
     autoSitAfterLogin: { type: 'boolean', default: false },
-    // When off (the default), info/warn diagnostics aren't kept in the in-memory
-    // log - hard errors still are. (File logging lives separately, in Rust.)
-    debugLogDiagnostics: { type: 'boolean', default: false },
     // Spatial voice (experimental). On by default: login joins nearby voice
     // listen-only (no microphone until the first unmute). Turning this off
     // hides the top-bar mic button entirely.

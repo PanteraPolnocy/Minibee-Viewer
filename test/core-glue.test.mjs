@@ -576,3 +576,23 @@ test('a teleport called off is the session\'s to know before the sim is told', (
   assert.ok(between(read('bridge/landmarks.rs'), 'pub async fn sl_teleport_landmark(', '\n}\n').includes('s.set_tp_target(target);'),
     'and a landmark\'s too');
 });
+
+test('a diagnostic log is asked for where the app starts and nowhere else, by its switch or its variable', () => {
+  const diag = read('diaglog.rs');
+  // The app's own arguments and its own environment, and nothing a page says.
+  placed(between(diag, 'pub fn wants_logging() -> bool {', '\n}\n'), [
+    'asks_for_log(std::env::args(), std::env::var("MINIBEE_ENABLE_LOGFILES").ok().as_deref())'
+  ]);
+  // The log is opened for one who asked, and that is the one place it is
+  // switched on.
+  const init = between(diag, 'pub fn init() {', '\n}\n');
+  assert.match(init, /^pub fn init\(\) \{\s+if !wants_logging\(\) \{\s+return;\s+\}/, 'nothing happens for one who did not ask');
+  placed(init, ['ENABLED.store(true, Ordering::Relaxed);']);
+  assert.equal(diag.split('ENABLED.store(').length, 2, 'switched on in one place');
+  // It is opened as the app is set up, once, and no command of the page can
+  // open it later.
+  const lib = read('lib.rs');
+  placed(between(lib, '.setup(|app| {', 'commands::log_about();'), ['diaglog::init();']);
+  assert.equal(lib.split('diaglog::init(').length, 2, 'opened once');
+  assert.ok(!read('commands.rs').includes('diaglog::init'), 'and by no command');
+});

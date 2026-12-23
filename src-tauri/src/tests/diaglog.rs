@@ -7,6 +7,38 @@ fn disabled_by_default_is_noop() {
     log("test", "should be dropped");
 }
 
+// The switch and the variable are the only ways to a log, and both have to
+// keep working: no setting of the page stands in for them or beside them.
+#[test]
+fn a_log_is_asked_for_by_the_switch_or_by_the_variable() {
+    let args = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+    // The switch, wherever it stands among the arguments.
+    assert!(asks_for_log(args(&["minibee-viewer.exe", "--enablelogfiles"]), None));
+    assert!(asks_for_log(args(&["minibee-viewer.exe", "secondlife://Natoma/1/2/3", "--enablelogfiles"]), None));
+    assert!(asks_for_log(args(&["--enablelogfiles", "minibee-viewer.exe"]), None));
+    // The variable: 1, or "true" however it is spelt.
+    for value in ["1", "true", "TRUE", "True"] {
+        assert!(asks_for_log(args(&["minibee-viewer.exe"]), Some(value)), "{value}");
+    }
+    // Either is enough, and the one does not take the other back.
+    assert!(asks_for_log(args(&["minibee-viewer.exe", "--enablelogfiles"]), Some("0")));
+    assert!(asks_for_log(args(&["minibee-viewer.exe", "--other"]), Some("1")));
+
+    // Neither: no log.
+    assert!(!asks_for_log(args(&["minibee-viewer.exe"]), None));
+    assert!(!asks_for_log(args(&[]), None));
+    assert!(!asks_for_log(args(&["minibee-viewer.exe", "--other", "x"]), None));
+    // An argument that only carries the word - a link handed over at the
+    // start, say - is not the switch.
+    for arg in ["secondlife:///app/x?--enablelogfiles", "x--enablelogfiles", "--enablelogfiles/x"] {
+        assert!(!asks_for_log(args(&["minibee-viewer.exe", arg]), None), "{arg}");
+    }
+    // A variable that says anything else does not ask.
+    for value in ["", "0", "false", "no", "11", "1 ", "truer"] {
+        assert!(!asks_for_log(args(&["minibee-viewer.exe"]), Some(value)), "{value:?}");
+    }
+}
+
 #[test]
 fn path_is_named_per_instance() {
     let expected = format!("minibee-viewer-{}.log", std::process::id());

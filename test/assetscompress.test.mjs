@@ -52,6 +52,21 @@ function build(t, sources) {
   return (name) => fs.readFileSync(path.join(tree, 'dist', name), 'utf8');
 }
 
+// The build makes one script of each source under src/, under the source's
+// own name. A tag left in the page for a source that is gone asks for a file
+// the build no longer makes.
+test('every script the page asks for has a source, and is asked for once', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'src', 'index.html'), 'utf8');
+  const asked = Array.from(html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g), (m) => m[1]);
+  assert.ok(asked.length > 40, 'the page was read');
+  const missing = asked.filter((name) => {
+    const stem = path.join(ROOT, 'src', name.replace(/\.js$/, ''));
+    return !/\.js$/.test(name) || !(fs.existsSync(stem + '.ts') || fs.existsSync(stem + '.js'));
+  });
+  assert.deepEqual(missing, []);
+  assert.deepEqual(asked.filter((name, i) => asked.indexOf(name) !== i), [], 'no script twice');
+});
+
 test('the build leaves a check for null as the sources spell it', (t) => {
   const built = build(t, { 'js/sample.ts': SPELT_OUT })('js/sample.js');
 

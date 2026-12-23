@@ -74,7 +74,8 @@ function boot(options = {}) {
       on(event, fn) { (stateHandlers[event] = stateHandlers[event] || []).push(fn); },
       get: () => ({})
     },
-    BeeErrors: { warn: (source, message) => problems.push(message) }
+    // The diagnostic log: every line the player hands it, under its source.
+    BeeDiag: { log: (source, message) => problems.push(source + ': ' + message) }
   };
   if (!options.noBackend) stubs.BeeBridge = BeeBridge;
 
@@ -133,6 +134,61 @@ test('a refused stream never reaches the player, and its address stays on show',
   assert.equal(root().hidden, false);
   assert.ok(problems.some((p) => p.includes('stream refused: target is a private/loopback address')), 'the log says why');
   assert.equal(asked.length, 1, 'a refusal is not retried');
+});
+
+// A stream's address can carry a name, a password or a key. The diagnostic
+// log is a file somebody may send on with a bug report: it is told which
+// host the stream was on, and no more of the address than that.
+test('what the diagnostic log hears about a stream names its host and nothing else of its address', async () => {
+  const ADDRESS = 'http://zofia:hunter2@Radio.Example:8000/members/live.mp3?key=s3cret#now';
+  const HOST = ' host=radio.example:8000';
+  const { music, players, asked, problems, parcel } = boot({ protocol: 'https:' });
+  parcel(ADDRESS);
+  await flush();
+  asked[0].resolve(allow(ADDRESS));
+  await flush();
+  assert.deepEqual(problems, [], 'a stream that plays is nothing to report');
+
+  // The stream fails, the https form is tried, and that fails too.
+  players[0].error = { code: 4 };
+  players[0].fire('error');
+  await flush();
+  asked[1].resolve(allow(ADDRESS.replace('http://', 'https://')));
+  await flush();
+  players[0].fire('error');
+  await flush();
+  // Switched off and on again, the player refuses to start.
+  music.setEnabled(false);
+  players[0].play = () => Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' }));
+  music.setEnabled(true);
+  await flush();
+  asked[2].resolve(allow(ADDRESS.replace('http://', 'https://')));
+  await flush();
+  // And the core refuses it.
+  music.setEnabled(false);
+  music.setEnabled(true);
+  await flush();
+  asked[3].resolve(refuse('target is a private/loopback address: 10.0.0.9'));
+  await flush();
+
+  assert.equal(problems.length, 4);
+  assert.equal(problems[0], 'parcel-music: http stream failed, retrying over https' + HOST);
+  assert.match(problems[1], /^parcel-music: stream error: .+ \[code 4\] host=radio\.example:8000$/);
+  assert.equal(problems[2], 'parcel-music: play() rejected: NotAllowedError (insecure http:// stream on an https:// page)' + HOST);
+  assert.equal(problems[3], 'parcel-music: stream refused: target is a private/loopback address: 10.0.0.9' + HOST);
+  for (const line of problems) {
+    for (const secret of ['zofia', 'hunter2', 'members', 'live.mp3', 's3cret', 'key=', '#now', '@']) {
+      assert.ok(!line.includes(secret), JSON.stringify(secret) + ' in: ' + line);
+    }
+  }
+
+  // An address that is none has no host to name.
+  const odd = boot();
+  odd.parcel('not an address');
+  await flush();
+  odd.asked[0].resolve(refuse('not an absolute URL'));
+  await flush();
+  assert.deepEqual(odd.problems, ['parcel-music: stream refused: not an absolute URL host=?']);
 });
 
 test('no answer is a refusal: a failed call, a half answer, no backend', async () => {

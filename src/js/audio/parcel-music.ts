@@ -105,10 +105,17 @@ const BeeParcelMusic = (function () {
     } catch (_e) { return false; }
   }
 
+  // A line for the diagnostic log, which is kept only when it was switched
+  // on at startup. The host says which stream it was: the rest of a stream's
+  // address may carry a name, a password or a key, and stays out of the log.
   function reportStreamProblem(detail) {
-    if (typeof BeeErrors !== 'undefined' && BeeErrors.warn) {
-      BeeErrors.warn('parcel-music', detail + ' url=' + currentUrl);
-    }
+    BeeDiag.log('parcel-music', detail + ' host=' + streamHost(currentUrl));
+  }
+
+  function streamHost(url) {
+    try {
+      return new URL(String(url || '')).host || '?';
+    } catch (_e) { return '?'; }
   }
 
   function ensureAudio() {

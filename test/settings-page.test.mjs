@@ -22,9 +22,9 @@ const ON_THE_PAGE = [
   'radarSound', 'regionRestartSound', 'theme', 'voiceEnabled', 'voiceMicDevice', 'voiceMicVolume',
   'voiceOutputDevice', 'voiceReleaseMic', 'voiceVolume'
 ];
-// What the viewer stores without a control here: the two first-login answers,
-// a panel the script editor folds itself, and the diagnostics flag.
-const OFF_THE_PAGE = ['chatLogsAsked', 'debugLogDiagnostics', 'maturityAsked', 'scriptDocsExpanded'];
+// What the viewer stores without a control here: the two first-login answers
+// and a panel the script editor folds itself.
+const OFF_THE_PAGE = ['chatLogsAsked', 'maturityAsked', 'scriptDocsExpanded'];
 
 // A small dictionary of its own for the search tests, so they do not hang on
 // the English wording: everything else reads as its key.

@@ -60,10 +60,15 @@ pub fn path() -> std::path::PathBuf {
 
 /// True when the user has asked for logging, whether via the flag or the env var.
 pub fn wants_logging() -> bool {
-    std::env::args().any(|a| a == "--enablelogfiles")
-        || std::env::var("MINIBEE_ENABLE_LOGFILES")
-            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-            .unwrap_or(false)
+    asks_for_log(std::env::args(), std::env::var("MINIBEE_ENABLE_LOGFILES").ok().as_deref())
+}
+
+/// The two ways of asking: `--enablelogfiles` as an argument of its own, or
+/// the variable set to `1` or to `true`. Nothing else turns the log on - no
+/// setting does, and neither does an argument that only carries the word.
+fn asks_for_log(args: impl IntoIterator<Item = String>, variable: Option<&str>) -> bool {
+    args.into_iter().any(|a| a == "--enablelogfiles")
+        || variable.is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
 }
 
 pub fn is_enabled() -> bool {
