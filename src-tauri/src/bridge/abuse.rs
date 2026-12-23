@@ -9,6 +9,7 @@ use tauri::State;
 
 use crate::bridge::inventory::{self, xml_escape};
 use crate::bridge::state::AppState;
+use crate::bridge::util::vstr;
 use crate::uitext::{ui_err, UiText};
 
 type Cmd = Result<Value, String>;
@@ -43,6 +44,13 @@ const REPORT_TYPE_COMPLAINT: i64 = 2;
 /// Details a two-byte one. Inputs are cut well under both.
 const MAX_SUMMARY_BYTES: usize = 250;
 const MAX_DETAILS_BYTES: usize = 8192;
+/// Over UDP the whole report is one datagram. The protocol's receive buffer
+/// holds 8192 bytes, and a datagram longer than a network packet already
+/// travels in pieces: the details are cut much shorter there than a
+/// capability takes them.
+const MAX_UDP_DETAILS_BYTES: usize = 3000;
+
+const ZERO: &str = "00000000-0000-0000-0000-000000000000";
 
 /// The English label of a category, the way the report's summary line names it.
 pub fn category_label(category: i64) -> Option<String> {
@@ -73,6 +81,34 @@ pub fn compose_report(
         truncate_bytes(summary_line, MAX_SUMMARY_BYTES),
         truncate_bytes(details_text, MAX_DETAILS_BYTES),
     )
+}
+
+/// The report as the classic message carries it, for a region without the
+/// capability. Every text ends in a NUL, which is where a reader of that
+/// message stops; the region is left unnamed, as it is in the capability's form.
+fn udp_report_data(
+    category: i64,
+    pos: [f64; 3],
+    abuser_id: &str,
+    summary_line: &str,
+    details_text: &str,
+    version: &str,
+) -> Value {
+    let details = truncate_bytes(details_text.to_string(), MAX_UDP_DETAILS_BYTES);
+    json!({
+        "ReportType": REPORT_TYPE_COMPLAINT,
+        "Category": category,
+        "Position": pos,
+        "CheckFlags": 0,
+        "ScreenshotID": ZERO,
+        "ObjectID": ZERO,
+        "AbuserID": abuser_id,
+        "AbuseRegionName": vstr(""),
+        "AbuseRegionID": ZERO,
+        "Summary": vstr(summary_line),
+        "Details": vstr(&details),
+        "VersionString": vstr(version),
+    })
 }
 
 /// The categories, for the report dialog's picker: `value` with `label`,
@@ -115,7 +151,6 @@ pub async fn sl_report_abuse(
     let abuser_name = abuser_name.trim();
 
     let region = s.region_name();
-    let region_id = s.region_id();
     let pos = s.agent_position();
     let location = format!(
         "{} ({}, {}, {})",
@@ -132,7 +167,6 @@ pub async fn sl_report_abuse(
         .to_string();
     let (summary_line, details_text) = compose_report(&region, &location, &label, abuser_name, summary, details, &version);
 
-    const ZERO: &str = "00000000-0000-0000-0000-000000000000";
     if s.cap("SendUserReport").is_some() {
         let body = format!(
             "<?xml version=\"1.0\"?><llsd><map>\
@@ -164,20 +198,7 @@ pub async fn sl_report_abuse(
             "UserReport",
             &json!({
                 "AgentData": [{ "AgentID": agent, "SessionID": sess }],
-                "ReportData": [{
-                    "ReportType": REPORT_TYPE_COMPLAINT,
-                    "Category": category,
-                    "Position": pos,
-                    "CheckFlags": 0,
-                    "ScreenshotID": ZERO,
-                    "ObjectID": ZERO,
-                    "AbuserID": abuser_id,
-                    "AbuseRegionName": "",
-                    "AbuseRegionID": region_id,
-                    "Summary": summary_line,
-                    "Details": details_text,
-                    "VersionString": version,
-                }],
+                "ReportData": [udp_report_data(category, pos, &abuser_id, &summary_line, &details_text, &version)],
             }),
             true,
         )
@@ -234,6 +255,49 @@ mod tests {
         assert!(details.starts_with("V0.11.3.68\n\n"));
         assert!(details.contains("Abuser name: Bad Actor \n"));
         assert!(details.ends_with("Repeatedly, after being asked to stop."));
+    }
+
+    // The classic message went out with its texts as they stood: none ended
+    // in a NUL, the region's name was no bytes at all, and details of 8192
+    // bytes made a datagram longer than the buffer it is received into.
+    #[test]
+    fn the_classic_report_ends_its_texts_and_fits_a_datagram() {
+        use base64::engine::general_purpose::STANDARD as B64;
+        use base64::Engine;
+        const ABUSER: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        let reg = crate::codec::template::build_registry();
+        let on_the_wire = |summary: &str, details: &str| {
+            let blocks = json!({
+                "AgentData": [{ "AgentID": ABUSER, "SessionID": ABUSER }],
+                "ReportData": [udp_report_data(61, [1.0, 2.0, 3.0], ABUSER, summary, details, "1.2.3.4")],
+            });
+            let pkt = crate::codec::encode(&reg, "UserReport", &blocks, 1, 0).expect("encode");
+            let dec = crate::codec::decode(&reg, &pkt).expect("decode");
+            (pkt.len(), dec["blocks"]["ReportData"][0].clone())
+        };
+        let text = |data: &Value, field: &str| B64.decode(data[field].as_str().expect(field)).expect(field);
+
+        // A report as long as the cuts above let one get.
+        let long = "x".repeat(MAX_DETAILS_BYTES);
+        let (summary, details) = compose_report("R", "R (0, 0, 0)", "Intolerance", &"n".repeat(300), "s", &long, "1.2.3.4");
+        assert_eq!((summary.len(), details.len()), (MAX_SUMMARY_BYTES, MAX_DETAILS_BYTES));
+        let (bytes, data) = on_the_wire(&summary, &details);
+        assert!(bytes < 4096, "{bytes} bytes");
+        assert_eq!(text(&data, "AbuseRegionName"), b"\0");
+        assert_eq!(data["AbuseRegionID"], ZERO);
+        assert_eq!(text(&data, "Summary"), format!("{summary}\0").into_bytes());
+        assert_eq!(text(&data, "VersionString"), b"1.2.3.4\0");
+        let sent = text(&data, "Details");
+        assert_eq!((sent.len(), sent.last()), (MAX_UDP_DETAILS_BYTES + 1, Some(&0)));
+        assert!(details.as_bytes().starts_with(&sent[..MAX_UDP_DETAILS_BYTES]));
+        assert_eq!(data["AbuserID"], ABUSER);
+        assert_eq!((data["Category"].as_i64(), data["ReportType"].as_i64()), (Some(61), Some(REPORT_TYPE_COMPLAINT)));
+
+        // Shorter details go out whole, and a cut never splits a letter.
+        assert_eq!(text(&on_the_wire("s", "what happened").1, "Details"), b"what happened\0");
+        let sent = text(&on_the_wire("s", &format!("a{}", "\u{17c}".repeat(2000))).1, "Details");
+        assert_eq!(sent.len(), MAX_UDP_DETAILS_BYTES);
+        assert!(std::str::from_utf8(&sent[..sent.len() - 1]).is_ok());
     }
 
     #[test]

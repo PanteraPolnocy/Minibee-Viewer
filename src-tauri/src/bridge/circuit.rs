@@ -465,15 +465,6 @@ impl Session {
             .unwrap_or_default()
     }
 
-    pub fn region_id(&self) -> String {
-        self.engine
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|s| s.region_id.clone())
-            .unwrap_or_default()
-    }
-
     /// Let one more "use your cached copy" reply trigger a real fetch.
     ///
     /// The latch exists to stop an endless request/cached ping-pong, but as a
