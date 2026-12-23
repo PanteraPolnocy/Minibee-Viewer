@@ -1222,6 +1222,8 @@ impl Session {
         let Some((_, session_uuid)) = self.agent_ids() else {
             return;
         };
+        // The region this neighbour is next door to.
+        let home = *self.target.lock().unwrap();
         let state = app.state::<Arc<crate::bridge::state::AppState>>().inner().clone();
         let Some(caps) = crate::bridge::login::fetch_region_caps(&state, seed_url, sim_ip, &session_uuid).await else {
             crate::dlog!("voice: neighbour {key} cap fetch failed");
@@ -1235,6 +1237,15 @@ impl Session {
         }
         let neighbours: Vec<serde_json::Value> = {
             let mut guard = state.neighbour_voice.lock().unwrap();
+            // The answer can be late: the session may be over by now, or the
+            // avatar in another region, whose neighbour this is not. Both are
+            // looked at with the list held: it is emptied only after a session
+            // is taken out and after a circuit is turned to its new region, so
+            // nothing is written into a list emptied for either reason.
+            if !self.is_live(app) || *self.target.lock().unwrap() != home {
+                crate::dlog!("voice: neighbour {key} answered too late to count");
+                return;
+            }
             guard.insert(key.clone(), (grid_x, grid_y, provision, signaling));
             guard
                 .iter()

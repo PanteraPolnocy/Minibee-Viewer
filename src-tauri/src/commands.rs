@@ -671,10 +671,12 @@ fn linden_amount(amount: i64, min: i64) -> Result<i64, String> {
 }
 
 /// Take every circuit out of the shared state, so no command and no late emit
-/// can reach them, and hand them back for the caller to close.
+/// can reach them, and hand them back for the caller to close. The voice
+/// endpoints of the regions next door were that session's own, and go with it.
 fn detach_all_sessions(state: &AppState) -> Vec<Arc<circuit::Session>> {
     let old: Vec<Arc<circuit::Session>> = state.sessions.lock().unwrap().drain().map(|(_, s)| s).collect();
     *state.active_session.lock().unwrap() = None;
+    state.neighbour_voice.lock().unwrap().clear();
     old
 }
 
@@ -3229,6 +3231,21 @@ fn people_query(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_was_kept_of_the_regions_next_door_goes_with_the_session() {
+        let (payload, ua) = crate::bridge::state::version_payload("Minibee-Viewer Test", 1, 2, 3, 456);
+        let state = AppState::new(payload, ua);
+        state.neighbour_voice.lock().unwrap().insert(
+            "203.0.113.7:13001".into(),
+            (1000, 1001, "https://sim.example/cap/provision".into(), "https://sim.example/cap/signal".into()),
+        );
+        *state.active_session.lock().unwrap() = Some("ended".into());
+
+        assert!(detach_all_sessions(&state).is_empty());
+        assert!(state.active_session.lock().unwrap().is_none());
+        assert!(state.neighbour_voice.lock().unwrap().is_empty());
+    }
 
     #[test]
     fn a_parcel_command_acts_only_on_the_parcel_stood_on() {
