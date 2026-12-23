@@ -143,6 +143,9 @@ pub struct SessionState {
     /// (CantSitNoRoom and friends) arriving while this is set means the sim
     /// refused the sit; a timeout in `sl_object_sit` covers the silent refusals.
     pub sit_pending: bool,
+    /// Counts the sit requests made. The wait for one request's answer ends
+    /// under its own number, so it never speaks for a later request.
+    pub sit_ticket: u64,
     /// Whether we've asked to fly. Unlike the one-shot sit/stand requests, the sim
     /// expects AGENT_CONTROL_FLY on every AgentUpdate, so we have to remember it.
     pub flying: bool,
@@ -2214,6 +2217,37 @@ impl SessionState {
     }
 }
 
+impl SessionState {
+    /// A sit is asked for, and its answer waited for from here on. The number
+    /// handed back is this request's own.
+    pub fn begin_sit(&mut self) -> u64 {
+        self.sit_pending = true;
+        self.sit_ticket += 1;
+        self.sit_ticket
+    }
+
+    /// The wait for the answer to the request numbered `ticket` has run out:
+    /// a sim can refuse a sit without a word. The verdict to report, or None
+    /// when the request was answered meanwhile or another was made after it -
+    /// that one has a wait of its own.
+    pub fn sit_timed_out(&mut self, ticket: u64) -> Option<Value> {
+        if !self.sit_pending || self.sit_ticket != ticket {
+            return None;
+        }
+        self.sit_pending = false;
+        Some(self.sit_not_done(&UiText::new("interact.sitNoResponse", json!({}))))
+    }
+
+    /// The `sit-state` of a sit that did not come about, with the reason. The
+    /// seat is named as it is: asked from another seat, the avatar is still
+    /// on that one.
+    fn sit_not_done(&self, reason: &UiText) -> Value {
+        let mut verdict = json!({ "sitting": self.sitting, "objectId": &self.sit_object });
+        reason.fields(&mut verdict, "error");
+        verdict
+    }
+}
+
 /// You cannot arrive somewhere still sitting on the thing you left behind.
 fn stand_up_on_arrival(state: &mut SessionState) -> Vec<Action> {
     if !state.sitting {
@@ -2787,9 +2821,7 @@ pub fn route(state: &mut SessionState, decoded: &Value) -> Vec<Action> {
             if state.sit_pending {
                 if let Some(reason) = &sit_reason {
                     state.sit_pending = false;
-                    let mut sit = json!({ "sitting": false, "objectId": "" });
-                    reason.fields(&mut sit, "error");
-                    actions.push(Action::emit("sit-state", sit));
+                    actions.push(Action::emit("sit-state", state.sit_not_done(reason)));
                 }
             }
             // Prefer the friendly wording for ids we know; otherwise show the raw
@@ -11323,6 +11355,81 @@ mod tests {
         let actions = route(&mut st, &alert_packet("", "CantSitNoRoom"));
         assert!(emit_of(&actions, "sit-state").is_none());
         assert!(emit_of(&actions, "chat").is_some(), "the friendly text still shows");
+    }
+
+    #[test]
+    fn a_sit_nobody_answered_is_reported_once_under_its_own_number() {
+        let mut st = SessionState::default();
+        let asked = st.begin_sit();
+        assert!(st.sit_pending);
+        let verdict = st.sit_timed_out(asked).expect("nothing came");
+        assert_eq!(verdict["sitting"], false);
+        assert_eq!(verdict["objectId"], "");
+        assert_eq!(verdict["errorKey"], "interact.sitNoResponse");
+        assert_eq!(verdict["error"], crate::uitext::english_line("interact.sitNoResponse", &json!({})));
+        assert_eq!(verdict["errorArgs"], json!({}));
+        assert!(!st.sit_pending, "the wait is over");
+        assert_eq!(st.sit_timed_out(asked), None, "and it is said once");
+    }
+
+    #[test]
+    fn the_wait_for_one_sit_does_not_speak_for_the_next() {
+        let mut st = SessionState::default();
+        let first = st.begin_sit();
+        let second = st.begin_sit();
+        assert_ne!(first, second);
+        // The first request's wait runs out while the second is still young:
+        // it used to end the second's wait, and say that nothing had come.
+        assert_eq!(st.sit_timed_out(first), None);
+        assert!(st.sit_pending, "the second is still waited for");
+        assert!(st.sit_timed_out(second).is_some());
+        assert!(!st.sit_pending);
+        // A number never handed out speaks for nothing.
+        let third = st.begin_sit();
+        assert_eq!(st.sit_timed_out(third + 1), None);
+        assert_eq!(st.sit_timed_out(0), None);
+        assert!(st.sit_pending);
+    }
+
+    #[test]
+    fn a_sit_that_was_answered_is_not_reported_as_unanswered() {
+        const SEAT: &str = "44444444-4444-4444-4444-444444444444";
+        // Approved.
+        let mut st = me_state();
+        let asked = st.begin_sit();
+        route(&mut st, &json!({ "name": "AvatarSitResponse", "blocks": { "SitObject": [{ "ID": SEAT }] } }));
+        assert!(st.sitting && !st.sit_pending);
+        assert_eq!(st.sit_timed_out(asked), None);
+        // Refused by name.
+        let mut st = me_state();
+        let asked = st.begin_sit();
+        route(&mut st, &alert_packet("", "CantSitNoRoom"));
+        assert!(!st.sit_pending);
+        assert_eq!(st.sit_timed_out(asked), None);
+    }
+
+    #[test]
+    fn a_sit_asked_from_another_seat_leaves_that_seat_when_it_does_not_come_about() {
+        const SEAT: &str = "44444444-4444-4444-4444-444444444444";
+        let seated = || SessionState { sitting: true, sit_object: SEAT.into(), ..me_state() };
+        // Unanswered. Only an avatar left standing used to be told, so from a
+        // seat the wait never ended - and with it went on what a pending sit
+        // holds back.
+        let mut st = seated();
+        let asked = st.begin_sit();
+        let verdict = st.sit_timed_out(asked).expect("nothing came");
+        assert_eq!((&verdict["sitting"], &verdict["objectId"]), (&json!(true), &json!(SEAT)));
+        assert_eq!(verdict["errorKey"], "interact.sitNoResponse");
+        assert!(st.sitting && !st.sit_pending);
+        // Refused by name: the verdict used to say that the avatar stood.
+        let mut st = seated();
+        st.begin_sit();
+        let actions = route(&mut st, &alert_packet("", "CantSitNoRoom"));
+        let sit = emit_of(&actions, "sit-state").expect("sit-state");
+        assert_eq!((&sit["sitting"], &sit["objectId"]), (&json!(true), &json!(SEAT)));
+        assert_eq!(sit["errorKey"], "interact.sitNoRoom");
+        assert!(st.sitting && !st.sit_pending);
+        assert_eq!(st.sit_object, SEAT);
     }
 
     #[test]

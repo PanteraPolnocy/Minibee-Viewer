@@ -2183,7 +2183,7 @@ pub async fn sl_object_sit(app: AppHandle, state: State<'_, Arc<AppState>>, obje
     if object_id.is_empty() || object_id == ZERO_UUID {
         return Err(no_object());
     }
-    s.set_sit_pending(true);
+    let ticket = s.begin_sit();
     s.send_encoded(
         "AgentRequestSit",
         &json!({
@@ -2194,21 +2194,13 @@ pub async fn sl_object_sit(app: AppHandle, state: State<'_, Arc<AppState>>, obje
     )
     .await;
     // The silent-failure watchdog: if neither an approval nor a named refusal
-    // arrives, stop the UI from claiming we're seated forever.
+    // arrives, stop the UI from waiting for a sit that will not come. It
+    // speaks for this request alone, and to the session it was made in.
     let me = s.clone();
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(10)).await;
-        if me.is_sit_pending() && !me.is_sitting() {
-            me.set_sit_pending(false);
-            let line = UiText::new("interact.sitNoResponse", json!({}));
-            let mut verdict = crate::bridge::events::payload(crate::bridge::events::SitState {
-                sitting: false,
-                object_id: String::new(),
-                error: Some(line.text.clone()),
-            });
-            // The key rides beside the struct's own `error` (errorKey, errorArgs).
-            line.fields(&mut verdict, "error");
-            let _ = app.emit("minibee-viewer://sit-state", verdict);
+        if let Some(verdict) = me.sit_timed_out(ticket) {
+            me.emit_live(&app, "sit-state", verdict);
         }
     });
     Ok(json!({ "ok": true, "pending": true }))

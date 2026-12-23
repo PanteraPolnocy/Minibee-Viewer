@@ -1130,9 +1130,11 @@ const BeeInteract = (function () {
           state.sitting = data.sitting;
           if (!data.sitting) sittingOn = '';
           else if (data.objectId) sittingOn = data.objectId;
-          // Any verdict ends the pending state; a refusal carries the reason.
+          // Any verdict ends the pending state. A sit that did not come about
+          // carries the reason - also one asked from another seat, which is
+          // then the seat the verdict names.
           sitPendingOn = '';
-          if (!data.sitting && data.error) {
+          if (data.error) {
             BeeUtils.showToast(BeeI18n.field(data, 'error'), 'warning');
           }
           paint();

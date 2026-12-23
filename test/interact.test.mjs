@@ -538,6 +538,41 @@ test('the list is all there is where the picture\'s script did not load', async 
   assert.equal(page.rows().length, 0);
 });
 
+test('a sit that did not come about is said, from another seat as well as standing', () => {
+  const page = boot();
+  const SEAT = '00000000-0000-0000-0000-000000000009';
+  const unanswered = { error: 'no answer', errorKey: 'interact.sitNoResponse', errorArgs: {} };
+  const said = i18n.t('interact.sitNoResponse');
+  const standing = () => page.el('interact-state').textContent === i18n.t('interact.stateStanding');
+  const seated = () => page.el('interact-state').textContent === i18n.t('interact.stateSitting');
+
+  // Asked while standing: still standing, and told why.
+  page.transport.emit('sit-state', Object.assign({ sitting: false, objectId: '' }, unanswered));
+  assert.deepEqual(page.toasts, [said]);
+  assert.ok(standing());
+  assert.equal(page.el('interact-stand').disabled, true);
+
+  // Asked from another seat: that seat is kept, and the reason is said all
+  // the same - it used to be said only to someone left standing.
+  page.transport.emit('sit-state', { sitting: true, objectId: SEAT });
+  assert.ok(seated());
+  page.transport.emit('sit-state', Object.assign({ sitting: true, objectId: SEAT }, unanswered));
+  assert.deepEqual(page.toasts, [said, said]);
+  assert.ok(seated(), 'the seat the verdict names is the one sat on');
+  assert.equal(page.el('interact-stand').disabled, false);
+
+  // Sitting down and standing up as such say nothing.
+  page.transport.emit('sit-state', { sitting: false, objectId: '' });
+  page.transport.emit('sit-state', { sitting: true, objectId: SEAT });
+  page.transport.emit('sit-state', { sitting: true, objectId: SEAT, error: '' });
+  assert.equal(page.toasts.length, 2);
+  // What is no verdict at all changes nothing.
+  page.transport.emit('sit-state', { error: 'no answer' });
+  page.transport.emit('sit-state', null);
+  assert.equal(page.toasts.length, 2);
+  assert.ok(seated());
+});
+
 // The panel reads the point from the answer by these names; the core has to
 // write it by them.
 test('the core answers a look round with the point it measured from', () => {

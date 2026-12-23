@@ -351,6 +351,29 @@ test('a lure accepted is followed as the kind the core said it was', () => {
   ], 'a lure accepted');
 });
 
+test('a sit nobody answered is reported by the wait of that request, to the session it was made in', () => {
+  // A sim can refuse a sit without a word, so each request has a wait of its
+  // own. A wait that speaks for a later request says "no answer" seconds
+  // after that one was made; one that speaks to whichever session is on
+  // screen says it to a session that never asked.
+  const sit = between(read('commands.rs'), 'pub async fn sl_object_sit(', '\n}\n');
+  inOrder(sit, [
+    'let ticket = s.begin_sit();',
+    '"AgentRequestSit",',
+    'tokio::spawn(async move {',
+    'tokio::time::sleep(Duration::from_secs(10)).await;',
+    'if let Some(verdict) = me.sit_timed_out(ticket) {',
+    'me.emit_live(&app, "sit-state", verdict);'
+  ], 'a sit asked for');
+  assert.ok(!sit.includes('app.emit('), 'the verdict goes through the session, never past it');
+  const circuit = read('bridge/circuit.rs');
+  assert.ok(between(circuit, 'pub fn begin_sit(', '\n    }\n').includes('.map_or(0, |st| st.begin_sit())'), 'numbered by the engine');
+  assert.ok(
+    between(circuit, 'pub fn sit_timed_out(', '\n    }\n').includes('.and_then(|st| st.sit_timed_out(ticket))'),
+    'and judged by it, under the number the request was given'
+  );
+});
+
 test('the object list looks again by itself sooner than a question may be asked again', () => {
   // After a Load the panel asks for the list twice more by itself, and every
   // asking is also the retry for what the simulator has left unanswered. A

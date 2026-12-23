@@ -636,14 +636,17 @@ impl Session {
         }
     }
 
-    pub fn is_sit_pending(&self) -> bool {
-        self.engine.lock().unwrap().as_ref().map(|s| s.sit_pending).unwrap_or(false)
+    /// A sit is asked for: the number its answer is waited for under (see
+    /// `SessionState::begin_sit`).
+    pub fn begin_sit(&self) -> u64 {
+        self.engine.lock().unwrap().as_mut().map_or(0, |st| st.begin_sit())
     }
 
-    pub fn set_sit_pending(&self, pending: bool) {
-        if let Some(st) = self.engine.lock().unwrap().as_mut() {
-            st.sit_pending = pending;
-        }
+    /// The wait for the answer to a sit request has run out: the verdict to
+    /// report, if it is still that request's to give (see
+    /// `SessionState::sit_timed_out`).
+    pub fn sit_timed_out(&self, ticket: u64) -> Option<serde_json::Value> {
+        self.engine.lock().unwrap().as_mut().and_then(|st| st.sit_timed_out(ticket))
     }
 
     pub fn objects_to_recover(&self, limit: usize) -> Vec<u32> {
