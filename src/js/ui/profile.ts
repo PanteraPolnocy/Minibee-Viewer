@@ -2297,7 +2297,15 @@ const BeeProfile = (function () {
       enriched.founderId,
       enriched.founderName,
       enriched.insigniaId,
-      titles
+      titles,
+      // The rest of what the pane prints: a pane that keeps an old fee to
+      // join would contradict the button that asks for the new one.
+      enriched.openEnrollment ? 1 : 0,
+      Number(enriched.membershipFee) || 0,
+      enriched.maturePublish ? 1 : 0,
+      enriched.money,
+      enriched.rolesCount,
+      enriched.showInList
     ].join('\n');
   }
 
@@ -2563,22 +2571,23 @@ const BeeProfile = (function () {
       updateGroupHeader(enrichGroupProfile({ groupId: id, name: nameHint.name }));
     }
 
+    // What is held of the group is shown at once, and the group is asked
+    // about again all the same: its fee to join, its enrolment and the rest
+    // may have changed since. The answer repaints through the change it makes.
     const cached = BeeProfiles.getGroupProfile(id);
-    if (cached && !(options && options.force)) {
-      renderGroup(Object.assign({}, cached));
-      return;
-    }
+    if (cached) renderGroup(Object.assign({}, cached));
 
-    BeeProfiles.fetchGroupProfile(id, options).then(function (profile) {
+    BeeProfiles.fetchGroupProfile(id).then(function (profile) {
       if (!current || current.id !== id || current.type !== 'group') return;
-      renderGroup(Object.assign({}, profile));
-    }).catch(function (err) {
-      if (!current || current.id !== id) return;
+      if (profile) {
+        renderGroup(Object.assign({}, profile));
+        return;
+      }
+      // No answer, and nothing held to show in its place.
       const content = el('profile-content');
       if (content) {
-        content.hidden = false;
         content.innerHTML = '<p class="profile-section__empty">' +
-          BeeUtils.escapeHtml(BeeUtils.errText(err) || t('groups.loadFailed')) + '</p>';
+          BeeUtils.escapeHtml(t('groups.loadFailed')) + '</p>';
       }
       setLoading(false);
     });
@@ -2645,9 +2654,8 @@ const BeeProfile = (function () {
         return;
       }
       if (current.type === 'group' && evt.kind === 'group' && evt.id === current.id) {
-        const profile = BeeProfiles.getGroupProfile(current.id);
-        if (!profile) return;
-        if (patchGroupTitles(profile)) return;
+        // The pane is built again only where the answer differs from what
+        // it shows (see groupViewKey), for a member as for anyone.
         scheduleGroupRefresh();
         return;
       }
