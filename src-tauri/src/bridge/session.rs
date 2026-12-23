@@ -224,10 +224,11 @@ pub struct SessionState {
     /// those by name. A row may outlive its block: it counts only while its
     /// id is still blocked.
     pub muted_accounts: HashMap<String, String>,
-    /// Blocks and unblocks made this session (id -> Some(flags) / None for a
-    /// removal), re-applied over every fetched list. The sim's file can predate
-    /// a write that's already on the wire, so a fetch alone would undo it.
-    pub mute_overrides: HashMap<String, Option<u32>>,
+    /// Blocks and unblocks made this session, by id, re-applied over every
+    /// fetched list - the filter and the rows it is shown by. The sim's file
+    /// can predate a write that's already on the wire, so a fetch alone
+    /// would undo it.
+    pub mute_overrides: HashMap<String, MuteWrite>,
     /// Names unblocked this session, taken out of every fetched list for the
     /// same reason.
     pub unmuted_names: HashSet<String>,
@@ -654,6 +655,14 @@ const MAX_XFER_BYTES: usize = 1 << 20;
 /// Mute-entry types. Only agents belong in a "blocked people" list.
 const MUTE_TYPE_BY_NAME: i64 = 0;
 const MUTE_TYPE_AGENT: i64 = 1;
+
+/// What this session last wrote to the block list about one id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MuteWrite {
+    /// A block, with the flags and the name it was sent under.
+    Blocked { flags: u32, name: String },
+    Unblocked,
+}
 
 /// AgentUpdate has to carry it or the sim quietly lands us.
 pub const AGENT_CONTROL_FLY: u64 = 0x1 << 13;
@@ -2227,7 +2236,8 @@ impl SessionState {
     pub fn note_block(&mut self, id: &str, name: &str) {
         let key = mute_key(id);
         self.muted.insert(key.clone(), 0);
-        self.mute_overrides.insert(key, Some(0));
+        let write = MuteWrite::Blocked { flags: 0, name: name.trim().to_string() };
+        self.mute_overrides.insert(key, write);
         self.note_blocked_account(id, name);
     }
 
@@ -2235,7 +2245,7 @@ impl SessionState {
     pub fn note_unblock(&mut self, id: &str) {
         let key = mute_key(id);
         self.muted.remove(&key);
-        self.mute_overrides.insert(key, None);
+        self.mute_overrides.insert(key, MuteWrite::Unblocked);
     }
 
     /// The same for a name that was blocked as a name.
@@ -2246,26 +2256,27 @@ impl SessionState {
     }
 
     /// Take a freshly fetched mute-list file as the block list, and hand back
-    /// its entries.
+    /// its entries - the list as this session has left it.
     fn take_mute_list(&mut self, text: &str) -> Vec<Value> {
-        let entries = parse_mute_list(text);
+        let mut entries = parse_mute_list(text);
         self.muted = parse_mute_filters(text);
         self.muted_names = parse_mute_names(text);
         for entry in entries.iter().filter(|entry| inst_i64(entry, "type") == MUTE_TYPE_AGENT) {
             self.note_blocked_account(&inst_str(entry, "id"), &inst_str(entry, "name"));
         }
         self.apply_mute_overrides();
+        self.lay_mute_overrides_over(&mut entries);
         entries
     }
 
     /// Lay this session's own blocks/unblocks back over a freshly fetched list.
     fn apply_mute_overrides(&mut self) {
-        for (key, flags) in &self.mute_overrides {
-            match flags {
-                Some(f) => {
-                    self.muted.insert(key.clone(), *f);
+        for (key, write) in &self.mute_overrides {
+            match write {
+                MuteWrite::Blocked { flags, .. } => {
+                    self.muted.insert(key.clone(), *flags);
                 }
-                None => {
+                MuteWrite::Unblocked => {
                     self.muted.remove(key);
                 }
             }
@@ -2273,6 +2284,38 @@ impl SessionState {
         for name in &self.unmuted_names {
             self.muted_names.remove(name);
         }
+    }
+
+    /// The same for the rows the list is shown by: what this session took
+    /// off is not among them, and what it blocked is - as the file has it
+    /// where the file has it, and else as a resident under the name the
+    /// block was sent with.
+    fn lay_mute_overrides_over(&self, entries: &mut Vec<Value>) {
+        entries.retain(|entry| {
+            let id = inst_str(entry, "id");
+            if id.is_empty() {
+                !self.unmuted_names.contains(&inst_str(entry, "name"))
+            } else {
+                self.mute_overrides.get(&mute_key(&id)) != Some(&MuteWrite::Unblocked)
+            }
+        });
+        let mut added = Vec::new();
+        for (key, write) in &self.mute_overrides {
+            let MuteWrite::Blocked { flags, name } = write else { continue };
+            let listed = entries.iter_mut().find(|entry| mute_key(&inst_str(entry, "id")) == *key);
+            match listed {
+                Some(entry) => entry["flags"] = json!(flags),
+                None => added.push(json!({
+                    "id": key,
+                    "name": name,
+                    "type": MUTE_TYPE_AGENT,
+                    "flags": flags,
+                })),
+            }
+        }
+        // In the order of their ids: the map they come from has none of its own.
+        added.sort_by_key(|entry| inst_str(entry, "id"));
+        entries.append(&mut added);
     }
 }
 

@@ -933,6 +933,130 @@ fn blocks_made_during_a_list_fetch_survive_the_fetch() {
     assert!(!st.is_muted(OTHER));
 }
 
+fn mute_row(id: &str, name: &str, kind: i64, flags: i64) -> Value {
+    json!({ "id": id, "name": name, "type": kind, "flags": flags })
+}
+
+/// The rows a fetched list is shown by are the list as this session has left
+/// it. The sim's file can be the one from before a write: a list asked for
+/// right after a block came back without the new row, and one asked for
+/// right after an unblock brought the old row back.
+#[test]
+fn a_fetched_list_is_shown_as_this_session_has_left_it() {
+    let object = "6666bbbb-6666-6666-6666-666666666666";
+    let group = "77777777-7777-7777-7777-777777777777";
+    let fresh = "3333aaaa-3333-3333-3333-333333333333";
+    // An id counts the same in capitals, in the file as in what is asked.
+    let stale = format!(
+        "1 {OTHER} Ruth Resident|0\n2 {} Noisy Box|0\n3 {group} Loud Group|0\n\
+         0 {NO_ID} Spam Cube|0\n0 {NO_ID} Spam Sign|0\n",
+        object.to_uppercase()
+    );
+    let mut st = me_state();
+    // Blocked in capitals and with blanks around the name, as a caller may.
+    st.note_block(&fresh.to_uppercase(), " Bob Resident ");
+    st.note_unblock(object);
+    st.note_unblock_name("Spam Cube");
+    st.xfers.insert(4260, XferIn { kind: "mute-list".into(), ..Default::default() });
+    let a = route(&mut st, &mute_list_packet(4260, &stale));
+    let entries = emit_of(&a, "mute-list").expect("mute-list")["entries"].as_array().cloned().unwrap();
+    assert_eq!(
+        entries,
+        vec![
+            mute_row(OTHER, "Ruth Resident", 1, 0),
+            mute_row(group, "Loud Group", 3, 0),
+            mute_row("", "Spam Sign", 0, 0),
+            mute_row(fresh, "Bob Resident", 1, 0),
+        ],
+        "what was taken off is not shown, what was blocked is - a resident, under the name it was sent with"
+    );
+    // The new row's name is asked for with the others'.
+    let asked: Vec<&Vec<String>> = a
+        .iter()
+        .filter_map(|x| match x {
+            Action::ResolveNames(ids) => Some(ids),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asked, vec![&vec![OTHER.to_string(), fresh.to_string()]]);
+    // The filter says the same as the rows.
+    assert!(st.is_muted_text(fresh) && !st.is_muted(object) && !st.is_muted_name("Spam Cube"));
+    assert!(st.is_muted(group) && st.is_muted_name("Spam Sign"));
+}
+
+#[test]
+fn a_block_the_grid_has_filed_is_listed_once_and_the_last_write_counts() {
+    let file = format!("1 {OTHER} Ruth Resident|0\n");
+    let mut st = me_state();
+    st.note_block(OTHER, "ruth.resident");
+    assert_eq!(st.take_mute_list(""), vec![mute_row(OTHER, "ruth.resident", 1, 0)], "not filed yet");
+    assert_eq!(
+        st.take_mute_list(&file),
+        vec![mute_row(OTHER, "Ruth Resident", 1, 0)],
+        "filed: one row, as the file has it"
+    );
+    // A block made here is a whole one, whatever an older entry let through.
+    assert_eq!(
+        st.take_mute_list(&format!("1 {OTHER} Ruth Resident|1\n")),
+        vec![mute_row(OTHER, "Ruth Resident", 1, 0)]
+    );
+    assert!(st.is_muted_text(OTHER));
+    // Blocked and then taken off: gone, whichever file comes.
+    st.note_unblock(OTHER);
+    assert!(st.take_mute_list(&file).is_empty());
+    assert!(st.take_mute_list("").is_empty());
+    // Taken off and then blocked again: there, whichever file comes.
+    st.note_block(OTHER, "");
+    assert_eq!(st.take_mute_list(""), vec![mute_row(OTHER, "", 1, 0)], "sent with no name");
+    assert_eq!(st.take_mute_list(&file), vec![mute_row(OTHER, "Ruth Resident", 1, 0)]);
+    // An id the file writes in capitals is the same id: one row, the file's.
+    let lettered = "abcdef00-0000-0000-0000-000000000000";
+    let mut st = me_state();
+    st.note_block(lettered, "ruth.resident");
+    assert_eq!(
+        st.take_mute_list(&format!("1 {} Ruth Resident|0\n", lettered.to_uppercase())),
+        vec![mute_row(&lettered.to_uppercase(), "Ruth Resident", 1, 0)]
+    );
+    // Several blocks the file does not have come in the order of their ids,
+    // behind what the file has.
+    let mut st = me_state();
+    let made = ["7", "2", "f", "0", "a", "5", "c", "9"]
+        .map(|n| format!("{n}0000000-0000-0000-0000-000000000000"));
+    for id in &made {
+        st.note_block(id, "Somebody");
+    }
+    let rows = st.take_mute_list(&file);
+    let ids: Vec<String> = rows.iter().map(|entry| inst_str(entry, "id")).collect();
+    let mut sorted = made.to_vec();
+    sorted.sort();
+    assert_eq!(ids, [vec![OTHER.to_string()], sorted].concat());
+}
+
+/// A name and an id are two things on the list: taking one off takes no row
+/// of the other along, even where they share a name.
+#[test]
+fn a_name_taken_off_takes_no_row_with_an_id_along_and_an_id_no_name() {
+    let object = "66666666-6666-6666-6666-666666666666";
+    let file = format!("0 {NO_ID} Spam Cube|0\n2 {object} Spam Cube|0\n");
+    let mut st = me_state();
+    st.note_unblock_name("Spam Cube");
+    assert_eq!(st.take_mute_list(&file), vec![mute_row(object, "Spam Cube", 2, 0)]);
+    let mut st = me_state();
+    st.note_unblock(object);
+    assert_eq!(st.take_mute_list(&file), vec![mute_row("", "Spam Cube", 0, 0)]);
+    // An entry made by name with an id written beside it is a name: a block
+    // or an unblock of that id is not about it.
+    let beside = format!("0 {object} Old Name|0\n");
+    let mut st = me_state();
+    st.note_unblock(object);
+    assert_eq!(st.take_mute_list(&beside), vec![mute_row("", "Old Name", 0, 0)]);
+    st.note_block(object, "Noisy Box");
+    assert_eq!(
+        st.take_mute_list(&beside),
+        vec![mute_row("", "Old Name", 0, 0), mute_row(object, "Noisy Box", 1, 0)]
+    );
+}
+
 #[test]
 fn mute_flags_exempt_text_but_not_prompts() {
     // A voice-only mute made in a full viewer (flags bit 1 = text exempt)

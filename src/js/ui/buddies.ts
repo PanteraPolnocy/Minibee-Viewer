@@ -494,10 +494,9 @@ const BeeBuddies = (function () {
         // copy becomes the truth the moment the message goes out - insert and
         // render, so the list reflects the write straight away.
         //
-        // Deliberately no refresh here. Re-requesting the list races the sim's
-        // write: the file it sends back is the pre-write one, so the entry we
-        // just added gets wiped a second later, the row vanishes and the button
-        // flips back to Block. The sim's copy is only re-read at login.
+        // No refresh here: there is nothing to wait for. A list fetched now can
+        // be the sim's file from before the write, and the core lays this
+        // session's own blocks and unblocks over whatever file comes.
         const key = String(id).toLowerCase();
         if (!blocked.some(function (p) { return String(p.id).toLowerCase() === key; })) {
           // Store the wire name so the row reads the same before and after a relog.
@@ -517,8 +516,7 @@ const BeeBuddies = (function () {
     return BeeBridge.invoke('sl_unblock_agent', { agentId: id, name: wireName(id, name) })
       .then(function () {
         BeeUtils.showToast(t('people.unblockedToast', { name: name || t('common.resident') }), 'success');
-        // Same as block(): our copy is the truth once the removal is sent, and a
-        // refresh here would race the sim's write and resurrect the row.
+        // Same as block(): our copy is the truth once the removal is sent.
         blocked = blocked.filter(function (p) {
           return String(p.id).toLowerCase() !== String(id).toLowerCase();
         });
