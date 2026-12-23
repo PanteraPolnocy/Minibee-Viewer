@@ -345,7 +345,7 @@ test('a lure accepted is followed as the kind the core said it was', () => {
   const accept = between(read('commands.rs'), 'pub async fn sl_accept_teleport_offer(', '\n}\n');
   inOrder(accept, [
     'godlike: Option<bool>',
-    'stand_before_teleport(&s, &agent, &sess).await;',
+    'stand_before_teleport(&app, &s, &agent, &sess).await;',
     's.set_tp_target(None);',
     's.send_encoded("TeleportLureRequest", &lure_request(&agent, &sess, &lure_id, godlike.unwrap_or(false)), true)'
   ], 'a lure accepted');
@@ -389,6 +389,33 @@ test('a seat on the ground is the core\'s own to remember, and standing or flyin
   assert.ok(between(circuit, 'pub fn sit_on_ground(', '\n    }\n').includes('st.sit_on_ground();'));
   assert.ok(between(circuit, 'pub fn stand(', '\n    }\n').includes('st.stand();'));
   assert.ok(!circuit.includes('st.sitting ='), 'the seat is changed by the engine\'s own rules, not past them');
+});
+
+test('the stand-up made before a teleport is told to the page by the one who makes it', () => {
+  // A teleport command answers whoever asked for the teleport, and that is
+  // seldom the panel that shows the seat: left untold, it goes on showing a
+  // seated avatar, with sitting down on the ground refused, after the avatar
+  // has got up and gone.
+  const commands = read('commands.rs');
+  const stand = between(commands, 'pub(crate) async fn stand_before_teleport(', '\n}\n');
+  inOrder(stand, [
+    'if !s.is_sitting() {',
+    'return;',
+    'send_stand_up(s, agent, sess).await;',
+    's.emit_live(app, "sit-state", crate::bridge::events::SitState::standing());',
+    'tokio::time::sleep(Duration::from_millis(1500)).await;'
+  ], 'the stand-up before a teleport');
+  assert.ok(!stand.includes('app.emit('), 'said through the session, so a session no longer on screen says nothing');
+  // Every way of teleporting goes through it.
+  for (const command of ['sl_teleport_to(', 'sl_teleport_to_agent(', 'sl_teleport_home(', 'sl_accept_teleport_offer(']) {
+    const body = between(commands, 'pub async fn ' + command, '\n}\n');
+    assert.ok(body.includes('stand_before_teleport(&app, &s, &agent, &sess).await;'), command);
+  }
+  assert.ok(
+    between(read('bridge/landmarks.rs'), 'pub async fn sl_teleport_landmark(', '\n}\n')
+      .includes('crate::commands::stand_before_teleport(&app, &s, &agent, &sess).await;'),
+    'a landmark too'
+  );
 });
 
 test('the object list looks again by itself sooner than a question may be asked again', () => {

@@ -80,6 +80,14 @@ pub struct SitState {
     pub error: Option<String>,
 }
 
+impl SitState {
+    /// The avatar on its feet, with nothing gone wrong: what an arrival by
+    /// teleport says, and the stand-up made before one.
+    pub fn standing() -> Value {
+        payload(SitState { sitting: false, object_id: String::new(), error: None })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,8 +126,7 @@ mod tests {
     fn sit_state_serialises_to_the_documented_shape() {
         let seated = payload(SitState { sitting: true, object_id: "abc".into(), error: None });
         assert_eq!(seated, json!({ "sitting": true, "objectId": "abc" }));
-        let standing = payload(SitState { sitting: false, object_id: String::new(), error: None });
-        assert_eq!(standing, json!({ "sitting": false, "objectId": "" }));
+        assert_eq!(SitState::standing(), json!({ "sitting": false, "objectId": "" }));
     }
 
     #[test]

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::bridge::circuit::Session;
 use crate::bridge::inventory::{self, AT_LANDMARK};
@@ -181,13 +181,18 @@ pub async fn sl_landmark_info(state: State<'_, Arc<AppState>>, asset_id: String)
 /// `target` is where the UI worked out it points, if it could, so the arrival
 /// events can be labelled.
 #[tauri::command]
-pub async fn sl_teleport_landmark(state: State<'_, Arc<AppState>>, asset_id: String, target: Option<Value>) -> Cmd {
+pub async fn sl_teleport_landmark(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    asset_id: String,
+    target: Option<Value>,
+) -> Cmd {
     let (s, agent, sess) = crate::commands::active_ids(&state)?;
     let asset_id = asset_id.trim().to_ascii_lowercase();
     if !inventory::is_uuid(&asset_id) || inventory::is_zero_uuid(&asset_id) {
         return Err(not_a_landmark());
     }
-    crate::commands::stand_before_teleport(&s, &agent, &sess).await;
+    crate::commands::stand_before_teleport(&app, &s, &agent, &sess).await;
     let grid = |t: &Value| Some((t.get("gridX")?.as_i64()?, t.get("gridY")?.as_i64()?));
     let target = target.filter(|t| grid(t).is_some());
     if let Some((gx, gy)) = target.as_ref().and_then(grid) {

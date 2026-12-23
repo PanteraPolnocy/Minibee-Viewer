@@ -2271,14 +2271,7 @@ fn stand_up_on_arrival(state: &mut SessionState) -> Vec<Action> {
         return Vec::new();
     }
     state.stand();
-    vec![Action::emit(
-        "sit-state",
-        crate::bridge::events::payload(crate::bridge::events::SitState {
-            sitting: false,
-            object_id: String::new(),
-            error: None,
-        }),
-    )]
+    vec![Action::emit("sit-state", crate::bridge::events::SitState::standing())]
 }
 
 /// Fold our own avatar's ObjectUpdate into the session: where we are, and whether we're

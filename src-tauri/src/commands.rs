@@ -1751,13 +1751,21 @@ async fn send_stand_up(s: &Arc<crate::bridge::circuit::Session>, agent: &str, se
 
 /// A seated avatar can't be teleported, so stand up first and give the sim a
 /// moment to actually do it before asking to move. Every teleport path calls
-/// this, so it doesn't matter which button the user pressed.
-pub(crate) async fn stand_before_teleport(s: &Arc<crate::bridge::circuit::Session>, agent: &str, sess: &str) {
+/// this, so it doesn't matter which button the user pressed. The page is told
+/// from here: what a teleport command answers goes to whoever asked for the
+/// teleport, not to the panel that shows the seat.
+pub(crate) async fn stand_before_teleport(
+    app: &AppHandle,
+    s: &Arc<crate::bridge::circuit::Session>,
+    agent: &str,
+    sess: &str,
+) {
     if !s.is_sitting() {
         return;
     }
     crate::dlog!("teleport: standing up first (we're seated)");
     send_stand_up(s, agent, sess).await;
+    s.emit_live(app, "sit-state", crate::bridge::events::SitState::standing());
     tokio::time::sleep(Duration::from_millis(1500)).await;
 }
 
@@ -2218,6 +2226,7 @@ pub fn sl_avatar_state(state: State<'_, Arc<AppState>>) -> Cmd {
 
 #[tauri::command]
 pub async fn sl_teleport_to(
+    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     grid_x: i64,
     grid_y: i64,
@@ -2227,7 +2236,7 @@ pub async fn sl_teleport_to(
     region_name: Option<String>,
 ) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
-    stand_before_teleport(&s, &agent, &sess).await;
+    stand_before_teleport(&app, &s, &agent, &sess).await;
     // Free the tracked objects before we go, if this is a different region - they
     // belong to where we're standing now and would be dead weight in transit.
     s.clear_objects_for_teleport(grid_x, grid_y);
@@ -2255,7 +2264,7 @@ pub async fn sl_teleport_to(
 }
 
 #[tauri::command]
-pub async fn sl_teleport_to_agent(state: State<'_, Arc<AppState>>, agent_id: String) -> Cmd {
+pub async fn sl_teleport_to_agent(app: AppHandle, state: State<'_, Arc<AppState>>, agent_id: String) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
     let (grid_x, grid_y, region_name, pos) = s.resident_teleport_target(&agent_id).ok_or_else(|| {
         ui_err("err.noKnownPositionForResident", json!({}))
@@ -2263,7 +2272,7 @@ pub async fn sl_teleport_to_agent(state: State<'_, Arc<AppState>>, agent_id: Str
     if grid_x == 0 && grid_y == 0 {
         return Err(ui_err("err.regionLocationUnknown", json!({})));
     }
-    stand_before_teleport(&s, &agent, &sess).await;
+    stand_before_teleport(&app, &s, &agent, &sess).await;
     s.clear_objects_for_teleport(grid_x, grid_y);
     let mut target = json!({ "gridX": grid_x, "gridY": grid_y, "x": pos[0], "y": pos[1], "z": pos[2] });
     if !region_name.is_empty() {
@@ -2302,9 +2311,9 @@ pub fn sl_current_slurl(state: State<'_, Arc<AppState>>) -> Cmd {
 }
 
 #[tauri::command]
-pub async fn sl_teleport_home(state: State<'_, Arc<AppState>>) -> Cmd {
+pub async fn sl_teleport_home(app: AppHandle, state: State<'_, Arc<AppState>>) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
-    stand_before_teleport(&s, &agent, &sess).await;
+    stand_before_teleport(&app, &s, &agent, &sess).await;
     // A landmark teleport's destination isn't known here; make sure no
     // earlier trip's recorded target can label this arrival.
     s.set_tp_target(None);
@@ -2988,9 +2997,14 @@ fn lure_request(agent: &str, sess: &str, lure_id: &str, godlike: bool) -> Value 
 }
 
 #[tauri::command]
-pub async fn sl_accept_teleport_offer(state: State<'_, Arc<AppState>>, lure_id: String, godlike: Option<bool>) -> Cmd {
+pub async fn sl_accept_teleport_offer(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    lure_id: String,
+    godlike: Option<bool>,
+) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
-    stand_before_teleport(&s, &agent, &sess).await;
+    stand_before_teleport(&app, &s, &agent, &sess).await;
     // A lure's destination is the inviter's secret until we arrive; an older
     // trip's recorded target must not label it.
     s.set_tp_target(None);
