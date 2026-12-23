@@ -263,7 +263,7 @@ Closing the window while connected asks **log out and quit** - and that quit pat
 
 ## For developers
 
-Version lives in `src-tauri/Cargo.toml` (run `npm run version:sync` before release).
+Version lives in `src-tauri/Cargo.toml`; `npm run version:sync` carries it into the npm and iOS files, and every build runs it too. When the sync has a new version to carry over, it also lets `cargo clippy --fix` tidy the core, tests included - on a developer's machine only, never in CI and never under `npm run version:check`. `npm run version:sync -- --clippy` asks for the tidy without a new version. Clippy changes source files and commits nothing: read `git diff` before you commit.
 
 **Quick start:**
 
