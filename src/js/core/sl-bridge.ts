@@ -620,29 +620,35 @@ const BeeSLBridge = (function () {
   function requestParcelAccess(localId, flags) {
     return invoke('sl_request_parcel_access', { localId: localId, flags: flags });
   }
-  function updateParcelAccess(localId, flags, entries) {
-    return invoke('sl_update_parcel_access', { localId: localId, flags: flags, entries: entries || [] });
-  }
   function requestParcelObjectOwners(localId) {
     return invoke('sl_request_parcel_object_owners', { localId: localId });
   }
-  function parcelReturnObjects(localId, returnType, ownerIds) {
-    return invoke('sl_parcel_return_objects', {
-      localId: localId, returnType: returnType, ownerIds: ownerIds || []
-    });
+  // A command that changes something names its parcel as the core knows it:
+  // the region, and the number in it. The number alone would name whichever
+  // parcel has it where the avatar is by the time the command arrives.
+  function parcelNamed(parcel, more?) {
+    const p = parcel || {};
+    return Object.assign({ regionId: p.regionId || '', localId: p.localId }, more);
   }
-  function parcelSetAutoreturn(localId, minutes) {
-    return invoke('sl_parcel_set_autoreturn', { localId: localId, minutes: minutes });
+  function updateParcelAccess(parcel, flags, entries) {
+    return invoke('sl_update_parcel_access', parcelNamed(parcel, { flags: flags, entries: entries || [] }));
   }
-  function parcelBuy(localId, price, area) {
-    return invoke('sl_parcel_buy', { localId: localId, price: price, area: area });
+  function parcelReturnObjects(parcel, returnType, ownerIds) {
+    return invoke('sl_parcel_return_objects',
+      parcelNamed(parcel, { returnType: returnType, ownerIds: ownerIds || [] }));
   }
-  function parcelRelease(localId) { return invoke('sl_parcel_release', { localId: localId }); }
-  function parcelBuyPass(localId, price, hours) {
-    return invoke('sl_parcel_buy_pass', { localId: localId, price: price, hours: hours });
+  function parcelSetAutoreturn(parcel, minutes) {
+    return invoke('sl_parcel_set_autoreturn', parcelNamed(parcel, { minutes: minutes }));
   }
-  function parcelDeedToGroup(localId, groupId) {
-    return invoke('sl_parcel_deed_to_group', { localId: localId, groupId: groupId });
+  function parcelBuy(parcel, price, area) {
+    return invoke('sl_parcel_buy', parcelNamed(parcel, { price: price, area: area }));
+  }
+  function parcelRelease(parcel) { return invoke('sl_parcel_release', parcelNamed(parcel)); }
+  function parcelBuyPass(parcel, price, hours) {
+    return invoke('sl_parcel_buy_pass', parcelNamed(parcel, { price: price, hours: hours }));
+  }
+  function parcelDeedToGroup(parcel, groupId) {
+    return invoke('sl_parcel_deed_to_group', parcelNamed(parcel, { groupId: groupId }));
   }
   function parcelEnvironment(localId) { return invoke('sl_parcel_environment', { localId: localId }); }
   function experienceNames(ids) { return invoke('sl_experience_names', { ids: ids || [] }); }

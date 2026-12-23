@@ -698,7 +698,7 @@ const BeeLand = (function () {
     const flags = which === 'access' ? f.access : f.ban;
     lists[which] = entries;
     renderAccessLists();
-    BeeTransport.updateParcelAccess(parcel.localId, flags, entries).then(function () {
+    BeeTransport.updateParcelAccess(parcel, flags, entries).then(function () {
       BeeUtils.showToast(which === 'ban' ? t('land.banListSaved')
         : t('land.allowListSaved'), 'success');
       // Pull the list back from the sim: it holds the authoritative ban
@@ -816,7 +816,7 @@ const BeeLand = (function () {
     }
     const parcel = BeeState.get().parcel;
     const RT_LIST = 16;
-    BeeTransport.parcelReturnObjects(parcel.localId, RT_LIST, [owner.id]).then(function () {
+    BeeTransport.parcelReturnObjects(parcel, RT_LIST, [owner.id]).then(function () {
       BeeUtils.showToast(t('land.objectsReturned'), 'success');
       requestObjectOwners(true);
       BeeTransport.refreshParcel({ force: true });
@@ -1118,11 +1118,11 @@ const BeeLand = (function () {
     }
   }
 
-  // Money buttons: the Rust core re-checks everything against its own gated
-  // parcel snapshot, so a stale click can never buy the wrong thing - these
-  // handlers confirm intent, hand over the terms the question showed (the
-  // core buys on those or not at all: a seller can change them while the
-  // question is up) and report the outcome.
+  // Money buttons: these handlers confirm intent, hand over the parcel and
+  // the terms the question showed, and report the outcome. The Rust core
+  // holds both against its own gated parcel snapshot and acts on them or
+  // not at all: the avatar can be carried on, and a seller can change the
+  // terms, while the question is up.
   function bindMoneyActions() {
     const parcelNow = function () { return BeeState.get().parcel || {}; };
     const bind = function (id, fn) {
@@ -1143,7 +1143,7 @@ const BeeLand = (function () {
         confirmLabel: t('land.buy')
       });
       if (!ok) return;
-      BeeTransport.parcelBuy(p.localId, price, area).then(function () {
+      BeeTransport.parcelBuy(p, price, area).then(function () {
         BeeUtils.showToast(t('land.purchaseSent'), 'success');
         BeeTransport.refreshParcel({ force: true });
       }).catch(function (err) {
@@ -1164,7 +1164,7 @@ const BeeLand = (function () {
         confirmLabel: t('land.buyPass')
       });
       if (!ok) return;
-      BeeTransport.parcelBuyPass(p.localId, passPrice, passHours).then(function () {
+      BeeTransport.parcelBuyPass(p, passPrice, passHours).then(function () {
         BeeUtils.showToast(t('land.passPurchaseSent'), 'success');
       }).catch(function (err) {
         BeeUtils.showToast(BeeUtils.errText(err) || t('land.passPurchaseFailed'), 'error');
@@ -1179,7 +1179,7 @@ const BeeLand = (function () {
         danger: true
       });
       if (!ok) return;
-      BeeTransport.parcelRelease(p.localId).then(function () {
+      BeeTransport.parcelRelease(p).then(function () {
         BeeUtils.showToast(t('land.released'), 'success');
         BeeTransport.refreshParcel({ force: true });
       }).catch(function (err) {
@@ -1201,7 +1201,7 @@ const BeeLand = (function () {
         danger: true
       });
       if (!ok) return;
-      BeeTransport.parcelDeedToGroup(p.localId, groupId).then(function () {
+      BeeTransport.parcelDeedToGroup(p, groupId).then(function () {
         BeeUtils.showToast(t('land.deedSent'), 'success');
         BeeTransport.refreshParcel({ force: true });
       }).catch(function (err) {
@@ -1227,7 +1227,7 @@ const BeeLand = (function () {
         if (!parcel || !parcelCanEdit(parcel)) return;
         const minutes = Math.max(0, numberValue('land-autoreturn', 0));
         if (minutes === (parcel.otherCleanTime || 0)) return;
-        BeeTransport.parcelSetAutoreturn(parcel.localId, minutes).then(function () {
+        BeeTransport.parcelSetAutoreturn(parcel, minutes).then(function () {
           BeeUtils.showToast(t('land.autoreturnSaved'), 'success');
           // Saved on its own, so this control no longer counts as an edit.
           if (formBaseline) formBaseline.values['land-autoreturn'] = readEditable('land-autoreturn');

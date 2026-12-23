@@ -410,7 +410,7 @@ pub(crate) fn notecard_embedded_count(raw: &[u8]) -> i64 {
 }
 
 /// What the money and voice paths need to know about the parcel under our feet.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ParcelSnapshot {
     /// The raw parcel flag bits, for voice-channel selection.
     pub flags: u32,

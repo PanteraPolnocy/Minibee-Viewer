@@ -257,14 +257,15 @@ const BeeTransport = (function () {
   function requestCovenant() { return landCall('requestCovenant', []); }
   function fetchCovenantText() { return landCall('fetchCovenantText', []); }
   function requestParcelAccess(localId, flags) { return landCall('requestParcelAccess', [localId, flags]); }
-  function updateParcelAccess(localId, flags, entries) { return landCall('updateParcelAccess', [localId, flags, entries]); }
   function requestParcelObjectOwners(localId) { return landCall('requestParcelObjectOwners', [localId]); }
-  function parcelReturnObjects(localId, returnType, ownerIds) { return landCall('parcelReturnObjects', [localId, returnType, ownerIds]); }
-  function parcelSetAutoreturn(localId, minutes) { return landCall('parcelSetAutoreturn', [localId, minutes]); }
-  function parcelBuy(localId, price, area) { return landCall('parcelBuy', [localId, price, area]); }
-  function parcelRelease(localId) { return landCall('parcelRelease', [localId]); }
-  function parcelBuyPass(localId, price, hours) { return landCall('parcelBuyPass', [localId, price, hours]); }
-  function parcelDeedToGroup(localId, groupId) { return landCall('parcelDeedToGroup', [localId, groupId]); }
+  // What changes a parcel is handed the parcel meant, not just its number.
+  function updateParcelAccess(parcel, flags, entries) { return landCall('updateParcelAccess', [parcel, flags, entries]); }
+  function parcelReturnObjects(parcel, returnType, ownerIds) { return landCall('parcelReturnObjects', [parcel, returnType, ownerIds]); }
+  function parcelSetAutoreturn(parcel, minutes) { return landCall('parcelSetAutoreturn', [parcel, minutes]); }
+  function parcelBuy(parcel, price, area) { return landCall('parcelBuy', [parcel, price, area]); }
+  function parcelRelease(parcel) { return landCall('parcelRelease', [parcel]); }
+  function parcelBuyPass(parcel, price, hours) { return landCall('parcelBuyPass', [parcel, price, hours]); }
+  function parcelDeedToGroup(parcel, groupId) { return landCall('parcelDeedToGroup', [parcel, groupId]); }
   function parcelEnvironment(localId) { return landCall('parcelEnvironment', [localId]); }
   function experienceNames(ids) { return landCall('experienceNames', [ids]); }
   function accessListFlags() {

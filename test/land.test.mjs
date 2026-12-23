@@ -134,6 +134,11 @@ function load() {
     updateParcelAccess: record('updateParcelAccess'),
     requestParcelObjectOwners: record('requestParcelObjectOwners'),
     parcelReturnObjects: record('parcelReturnObjects'),
+    parcelSetAutoreturn: record('parcelSetAutoreturn'),
+    parcelBuy: record('parcelBuy'),
+    parcelBuyPass: record('parcelBuyPass'),
+    parcelRelease: record('parcelRelease'),
+    parcelDeedToGroup: record('parcelDeedToGroup'),
     requestCovenant: record('requestCovenant'),
     fetchCovenantText: record('fetchCovenantText'),
     experienceNames: record('experienceNames'),
@@ -306,7 +311,11 @@ function listsArrive(env, localId, allowed, banned) {
   env.grid('parcel-access', { localId, flags: FLAGS.ban, entries: banned.map((id) => ({ id, time: 0 })) });
 }
 
-const updates = (env) => env.calls.filter((c) => c[0] === 'updateParcelAccess');
+// What changes a parcel is handed the parcel meant. Here it is told as the
+// core is told: by its region, and its number there.
+const named = (call) => [call[0], call[1].regionId, call[1].localId, ...call.slice(2)];
+const sent = (env, name) => env.calls.filter((c) => c[0] === name).map(named);
+const updates = (env) => sent(env, 'updateParcelAccess');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 test('an unsaved edit does not follow the avatar onto a parcel numbered alike in another region', () => {
@@ -345,7 +354,7 @@ test('the lists start empty on a parcel numbered like the last one, and are aske
   assert.deepEqual(env.rows('land-allow-list').map((r) => r.text), [CAT]);
   assert.deepEqual(env.rows('land-ban-list').map((r) => r.text), ['Nobody listed.']);
   await env.rows('land-allow-list')[0].button.fire('click');
-  assert.deepEqual(updates(env), [['updateParcelAccess', 7, FLAGS.access, []]],
+  assert.deepEqual(updates(env), [['updateParcelAccess', REGION_B, 7, FLAGS.access, []]],
     'removing the one resident on the list sends this parcel its own list, now empty');
 });
 
@@ -390,7 +399,7 @@ test('a list is only added to once the parcel has reported it', async () => {
   env.field('land-allow-add-id').value = DAN;
   await env.field('land-allow-add').fire('click');
   assert.deepEqual(updates(env), [
-    ['updateParcelAccess', 7, FLAGS.access, [{ id: ANN, time: 0 }, { id: DAN, time: 0 }]]
+    ['updateParcelAccess', REGION_A, 7, FLAGS.access, [{ id: ANN, time: 0 }, { id: DAN, time: 0 }]]
   ], 'the resident is added to the list the parcel reported');
   assert.equal(env.field('land-allow-add-id').value, '');
 
@@ -497,8 +506,7 @@ test('objects are returned on the parcel their count was taken on, or not at all
   const asking = row.button.fire('click');
   env.pending.confirm(true);
   await asking;
-  assert.deepEqual(env.calls.filter((c) => c[0] === 'parcelReturnObjects'),
-    [['parcelReturnObjects', 7, 16, [ANN]]]);
+  assert.deepEqual(sent(env, 'parcelReturnObjects'), [['parcelReturnObjects', REGION_A, 7, 16, [ANN]]]);
 
   // The question is up while the avatar is carried on to a parcel numbered
   // alike: saying yes then returns nothing, and says so.
@@ -1081,4 +1089,62 @@ test('a place of exactly zero is no landing point, and any other place is one', 
   // The exact place decides, not the whole metres shown.
   BeeLand.applyParcel(parcel(REGION_A, 7, landing(0.3, 0.2, 0.4)));
   assert.equal(field('land-landing').value, '0, 0, 0');
+});
+
+// --- What changes a parcel names the parcel meant --------------------------
+
+const GROUP = '55555555-5555-5555-5555-555555555555';
+
+// The buttons that ask first, the command a yes sends, and what it says
+// besides the parcel when the parcel has these terms.
+const TERMS = { forSale: true, salePrice: 100, sellPasses: true, passPrice: 5, passHours: 2, groupId: GROUP };
+const QUESTIONS = [
+  ['land-abandon', 'parcelRelease', []],
+  ['land-deed', 'parcelDeedToGroup', [GROUP]],
+  ['land-buy', 'parcelBuy', [100, 512]],
+  ['land-buy-pass', 'parcelBuyPass', [5, 2]]
+];
+
+test('the yes to a question about a parcel is carried out on that parcel, wherever the avatar is by then', async () => {
+  // While the question is up the avatar can be carried on - a teleport that
+  // was under way, a ride across a border - onto a parcel numbered alike. The
+  // yes was about the parcel the question showed: that one is named to the
+  // core, with the terms the question showed, and the core then acts on it
+  // or not at all.
+  const there = {
+    forSale: true, salePrice: 900, area: 1024, sellPasses: true, passPrice: 50, passHours: 20,
+    groupId: '66666666-6666-6666-6666-666666666666'
+  };
+  for (const [button, command, rest] of QUESTIONS) {
+    const env = load();
+    await openOn(env, parcel(REGION_A, 7, TERMS));
+    const asking = env.field(button).fire('click');
+    env.BeeState.patch({ parcel: parcel(REGION_B, 7, there) });
+    env.pending.confirm(true);
+    await asking;
+    assert.deepEqual(sent(env, command), [[command, REGION_A, 7, ...rest]], button);
+  }
+});
+
+test('a no to a question about a parcel changes nothing and says nothing', async () => {
+  for (const [button, command] of QUESTIONS) {
+    const env = load();
+    await openOn(env, parcel(REGION_A, 7, TERMS));
+    env.toasts.length = 0;
+    const asking = env.field(button).fire('click');
+    env.pending.confirm(false);
+    await asking;
+    await flush();
+    assert.deepEqual(sent(env, command), [], button);
+    assert.deepEqual(env.toasts, [], button);
+  }
+});
+
+test('a new autoreturn time is saved on the parcel whose form it was typed into', async () => {
+  const env = load();
+  await openOn(env, parcel(REGION_A, 7, { otherCleanTime: 10 }));
+  env.field('land-autoreturn').value = '30';
+  await env.field('land-autoreturn').fire('change');
+  assert.deepEqual(sent(env, 'parcelSetAutoreturn'), [['parcelSetAutoreturn', REGION_A, 7, 30]]);
+  assert.deepEqual(env.toasts.pop(), ['success', 'Autoreturn saved.']);
 });

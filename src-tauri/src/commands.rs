@@ -8,7 +8,7 @@ use base64::Engine;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, State};
 
-use crate::bridge::session::Maturity;
+use crate::bridge::session::{Maturity, ParcelSnapshot};
 use crate::bridge::state::{viewer_identity_for_product, AppState};
 use crate::bridge::util::normalize_sim_ip;
 use crate::bridge::{circuit, login, map, proxy};
@@ -67,6 +67,25 @@ fn parcel_is_stood_on(stood_on: Option<i64>, local_id: i64) -> Result<(), String
         Ok(())
     } else {
         Err(land_data_stale())
+    }
+}
+
+/// What changes a parcel acts on the parcel the page showed and on no other:
+/// the one held, by its number and by the region it was said with. A number
+/// is a parcel's own within its region only, so a parcel of the region left
+/// stops here even where one stood on now is numbered alike - and that while
+/// a question about it was up, which can be long. The region is the one the
+/// parcel held was said with, not the one the session is in: a region arrived
+/// at has yet to name itself when its first parcel is told, the session still
+/// holds the id of the region left, and the parcel is said with none.
+fn parcel_is_the_one_meant(held: Option<&ParcelSnapshot>, region_id: &str, local_id: i64) -> Result<(), String> {
+    let held = held
+        .filter(|parcel| local_id > 0 && parcel.local_id == local_id)
+        .ok_or_else(land_data_stale)?;
+    if held.region_id.eq_ignore_ascii_case(region_id) {
+        Ok(())
+    } else {
+        Err(ui_err("err.landDataOtherRegion", json!({})))
     }
 }
 
@@ -2605,6 +2624,7 @@ fn access_entry_expiry(e: &Value, now: i64) -> i64 {
 #[tauri::command]
 pub async fn sl_update_parcel_access(
     state: State<'_, Arc<AppState>>,
+    region_id: String,
     local_id: i64,
     flags: u32,
     entries: Vec<Value>,
@@ -2615,7 +2635,7 @@ pub async fn sl_update_parcel_access(
     }
     // Guard: only ever touch the parcel we're standing on (the UI can't ask
     // about anything else), so a stale LocalID can't rewrite a stranger's list.
-    parcel_is_stood_on(s.parcel_local_id(), local_id)?;
+    parcel_is_the_one_meant(s.parcel_snapshot().as_ref(), &region_id, local_id)?;
     // Exactly one list kind per update - the sim groups chunks by
     // TransactionID and applies the wholesale replacement per kind.
     if flags.count_ones() != 1 {
@@ -2702,6 +2722,7 @@ pub async fn sl_request_parcel_object_owners(state: State<'_, Arc<AppState>>, lo
 #[tauri::command]
 pub async fn sl_parcel_return_objects(
     state: State<'_, Arc<AppState>>,
+    region_id: String,
     local_id: i64,
     return_type: u32,
     owner_ids: Vec<String>,
@@ -2710,7 +2731,7 @@ pub async fn sl_parcel_return_objects(
     if local_id <= 0 {
         return Err(no_parcel_selected());
     }
-    parcel_is_stood_on(s.parcel_local_id(), local_id)?;
+    parcel_is_the_one_meant(s.parcel_snapshot().as_ref(), &region_id, local_id)?;
     let mut owners: Vec<Value> = owner_ids
         .iter()
         .filter(|id| !id.is_empty() && id.as_str() != ZERO_UUID)
@@ -2738,14 +2759,19 @@ pub async fn sl_parcel_return_objects(
 
 /// Set the parcel's autoreturn (minutes; 0 disables).
 #[tauri::command]
-pub async fn sl_parcel_set_autoreturn(state: State<'_, Arc<AppState>>, local_id: i64, minutes: i64) -> Cmd {
+pub async fn sl_parcel_set_autoreturn(
+    state: State<'_, Arc<AppState>>,
+    region_id: String,
+    local_id: i64,
+    minutes: i64,
+) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
     if local_id <= 0 {
         return Err(no_parcel_selected());
     }
     // Autoreturn is a write: never apply it to whichever parcel now owns a
     // LocalID the form captured somewhere else.
-    parcel_is_stood_on(s.parcel_local_id(), local_id)?;
+    parcel_is_the_one_meant(s.parcel_snapshot().as_ref(), &region_id, local_id)?;
     s.send_encoded(
         "ParcelSetOtherCleanTime",
         &json!({
@@ -2763,6 +2789,7 @@ pub async fn sl_parcel_set_autoreturn(state: State<'_, Arc<AppState>>, local_id:
 #[tauri::command]
 pub async fn sl_parcel_buy(
     state: State<'_, Arc<AppState>>,
+    region_id: String,
     local_id: i64,
     price: i64,
     area: i64,
@@ -2771,9 +2798,7 @@ pub async fn sl_parcel_buy(
     let snap = s
         .parcel_snapshot()
         .ok_or_else(no_parcel_data)?;
-    if snap.local_id != local_id || local_id <= 0 {
-        return Err(land_data_stale());
-    }
+    parcel_is_the_one_meant(Some(&snap), &region_id, local_id)?;
     // The seller can change the price while the question is up, and the
     // snapshot follows the parcel. Terms that have moved on since stop here,
     // and the purchase names the agreed ones, which the grid holds against
@@ -2811,9 +2836,9 @@ pub async fn sl_parcel_buy(
 
 /// Abandon (release) the parcel.
 #[tauri::command]
-pub async fn sl_parcel_release(state: State<'_, Arc<AppState>>, local_id: i64) -> Cmd {
+pub async fn sl_parcel_release(state: State<'_, Arc<AppState>>, region_id: String, local_id: i64) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
-    parcel_is_stood_on(s.parcel_local_id(), local_id)?;
+    parcel_is_the_one_meant(s.parcel_snapshot().as_ref(), &region_id, local_id)?;
     s.send_encoded(
         "ParcelRelease",
         &json!({
@@ -2827,12 +2852,17 @@ pub async fn sl_parcel_release(state: State<'_, Arc<AppState>>, local_id: i64) -
 }
 
 #[tauri::command]
-pub async fn sl_parcel_deed_to_group(state: State<'_, Arc<AppState>>, local_id: i64, group_id: String) -> Cmd {
+pub async fn sl_parcel_deed_to_group(
+    state: State<'_, Arc<AppState>>,
+    region_id: String,
+    local_id: i64,
+    group_id: String,
+) -> Cmd {
     let (s, agent, sess) = active_ids(&state)?;
     if group_id.is_empty() || group_id == ZERO_UUID {
         return Err(ui_err("err.noGroupSelected", json!({})));
     }
-    parcel_is_stood_on(s.parcel_local_id(), local_id)?;
+    parcel_is_the_one_meant(s.parcel_snapshot().as_ref(), &region_id, local_id)?;
     s.send_encoded(
         "ParcelDeedToGroup",
         &json!({
@@ -2850,6 +2880,7 @@ pub async fn sl_parcel_deed_to_group(state: State<'_, Arc<AppState>>, local_id: 
 #[tauri::command]
 pub async fn sl_parcel_buy_pass(
     state: State<'_, Arc<AppState>>,
+    region_id: String,
     local_id: i64,
     price: i64,
     hours: f64,
@@ -2858,9 +2889,7 @@ pub async fn sl_parcel_buy_pass(
     let snap = s
         .parcel_snapshot()
         .ok_or_else(no_parcel_data)?;
-    if snap.local_id != local_id || local_id <= 0 {
-        return Err(land_data_stale());
-    }
+    parcel_is_the_one_meant(Some(&snap), &region_id, local_id)?;
     // The message itself names no price, so the terms the buyer agreed to
     // are held against the parcel's own before it goes (see sl_parcel_buy).
     if snap.pass_price != price || (snap.pass_hours - hours).abs() > 1e-6 {
@@ -3214,6 +3243,41 @@ mod tests {
         assert_eq!(parcel_is_stood_on(Some(0), 0), Err(land_data_stale()));
         assert_eq!(parcel_is_stood_on(Some(-1), -1), Err(land_data_stale()));
         assert_eq!(parcel_is_stood_on(None, 0), Err(land_data_stale()));
+    }
+
+    #[test]
+    fn a_parcel_is_changed_only_where_the_page_saw_it() {
+        const HERE: &str = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+        const LEFT: &str = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+        let held = |region_id: &str, local_id: i64| ParcelSnapshot {
+            region_id: region_id.into(),
+            local_id,
+            ..Default::default()
+        };
+        let other_region = || Err(ui_err("err.landDataOtherRegion", json!({})));
+        let here = held(HERE, 7);
+        assert_eq!(parcel_is_the_one_meant(Some(&here), HERE, 7), Ok(()));
+        // An id is the same however it is spelt.
+        assert_eq!(parcel_is_the_one_meant(Some(&here), &HERE.to_uppercase(), 7), Ok(()));
+        // A parcel of the region left, numbered like the one stood on.
+        assert_eq!(parcel_is_the_one_meant(Some(&here), LEFT, 7), other_region());
+        // The region arrived at has yet to name itself, so its parcel is held
+        // with no region: a form of the region left still names its own, and
+        // what the page was shown of the new parcel names none either.
+        let unnamed = held("", 7);
+        assert_eq!(parcel_is_the_one_meant(Some(&unnamed), LEFT, 7), other_region());
+        assert_eq!(parcel_is_the_one_meant(Some(&unnamed), "", 7), Ok(()));
+        // No region named is no leave to change a parcel of a named one.
+        assert_eq!(parcel_is_the_one_meant(Some(&here), "", 7), other_region());
+        // A parcel walked off since, whatever the region.
+        assert_eq!(parcel_is_the_one_meant(Some(&here), HERE, 8), Err(land_data_stale()));
+        assert_eq!(parcel_is_the_one_meant(Some(&here), LEFT, 8), Err(land_data_stale()));
+        // No parcel known: nothing is changed on a guess.
+        assert_eq!(parcel_is_the_one_meant(None, HERE, 7), Err(land_data_stale()));
+        assert_eq!(parcel_is_the_one_meant(None, "", 7), Err(land_data_stale()));
+        // No parcel named, whatever is held.
+        assert_eq!(parcel_is_the_one_meant(Some(&held(HERE, 0)), HERE, 0), Err(land_data_stale()));
+        assert_eq!(parcel_is_the_one_meant(Some(&held(HERE, -1)), HERE, -1), Err(land_data_stale()));
     }
 
     #[test]
@@ -3725,17 +3789,6 @@ mod tests {
     }
 
     #[test]
-    fn parcel_region_guard_blocks_only_known_mismatches() {
-        // Same region (case-insensitive) or unknown on either side: allowed.
-        assert!(!parcel_region_mismatch("", ""));
-        assert!(!parcel_region_mismatch("", "aaaa"));
-        assert!(!parcel_region_mismatch("aaaa", ""));
-        assert!(!parcel_region_mismatch("AAAA", "aaaa"));
-        // A baseline from another region must be refused - LocalIDs collide.
-        assert!(parcel_region_mismatch("aaaa", "bbbb"));
-    }
-
-    #[test]
     fn uuid_bytes_parses_and_rejects() {
         assert_eq!(
             uuid_bytes("00010203-0405-0607-0809-0a0b0c0d0e0f"),
@@ -3838,15 +3891,6 @@ mod tests {
     }
 }
 
-/// True when the parcel baseline was captured in a different region than the
-/// one the circuit is on now. Unknown ids (either side) don't block: old
-/// cached parcels have no regionId, and the guard must not break them.
-fn parcel_region_mismatch(baseline_region: &str, current_region: &str) -> bool {
-    !baseline_region.is_empty()
-        && !current_region.is_empty()
-        && !baseline_region.eq_ignore_ascii_case(current_region)
-}
-
 #[tauri::command]
 pub async fn sl_update_parcel(state: State<'_, Arc<AppState>>, parcel: Value) -> Cmd {
     // The UI passes the fully-merged parcel fields (it's the side holding current
@@ -3865,16 +3909,12 @@ pub async fn sl_update_parcel(state: State<'_, Arc<AppState>>, parcel: Value) ->
     }
     // A LocalID is only unique within its region. A baseline captured before a
     // teleport must not be applied in the new region - it would overwrite an
-    // unrelated parcel that happens to share the id.
-    if parcel_region_mismatch(&g("regionId"), &s.region_id()) {
-        return Err(ui_err("err.landDataOtherRegion", json!({})));
-    }
-    // And within a region: the engine's own snapshot is the authority on which
-    // parcel we are actually standing on. Walking onto a neighbouring parcel
-    // with the form still open would otherwise write this form's values onto
-    // whatever parcel the id now belongs to. The access-list save has always
-    // checked this; a full parcel save is the one that can lose more.
-    parcel_is_stood_on(s.parcel_local_id(), gi("localId"))?;
+    // unrelated parcel that happens to share the id. And within a region: the
+    // engine's own snapshot is the authority on which parcel we are actually
+    // standing on. Walking onto a neighbouring parcel with the form still open
+    // would otherwise write this form's values onto whatever parcel the id
+    // now belongs to.
+    parcel_is_the_one_meant(s.parcel_snapshot().as_ref(), &g("regionId"), gi("localId"))?;
     // Fold the edited checkbox booleans back onto the parcel's CURRENT flags. The UI
     // sends `parcelFlags` (the loaded baseline) plus the booleans; recomputing here
     // preserves the bits the form doesn't expose. Without this, a save would send 0
