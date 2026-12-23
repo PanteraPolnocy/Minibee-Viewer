@@ -1195,7 +1195,8 @@ async fn login_with(
     // A logout that landed while this reconnect was on the wire wins: the user
     // ended the session, so this reply must not restore the credential stash
     // or reach the UI as a session to start.
-    if login_ok && logged_out_since(logout_gen_at_start, state.logout_gen.load(Ordering::SeqCst)) {
+    let logged_out = || logged_out_since(logout_gen_at_start, state.logout_gen.load(Ordering::SeqCst));
+    if login_ok && logged_out() {
         crate::dlog!("relogin: logged out while the login was in flight - dropping the reply");
         return Err(ui_err("err.loggedOutDuringReconnect", json!({})));
     }
@@ -1280,6 +1281,13 @@ async fn login_with(
         stored_mfa_used,
         !mfa_sealed.is_null()
     );
+
+    // The region's capabilities took their time as well, and a logout that
+    // landed meanwhile wins just the same.
+    if login_ok && logged_out() {
+        crate::dlog!("relogin: logged out while the region's capabilities were fetched - dropping the reply");
+        return Err(ui_err("err.loggedOutDuringReconnect", json!({})));
+    }
 
     Ok(json!({
         "login": trim_login_for_client(&parsed),

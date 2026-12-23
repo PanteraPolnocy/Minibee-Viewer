@@ -69,6 +69,12 @@ impl SecretStore {
         serde_json::from_slice(&self.xor(enc)).ok()
     }
 
+    /// Whether a login is stashed: none is before the first login, and none
+    /// after an explicit logout.
+    pub fn holds_login(&self) -> bool {
+        self.blob.lock().unwrap().is_some()
+    }
+
     /// Zero out and drop the stored credential; called on logout.
     pub fn clear(&self) {
         let mut guard = self.blob.lock().unwrap();
@@ -276,8 +282,10 @@ mod tests {
     fn secret_store_roundtrips_and_clears() {
         let store = SecretStore::new();
         assert!(store.reveal().is_none());
+        assert!(!store.holds_login());
         let payload = json!({ "username": "ann.lee", "password": "s3cr3t!", "grid": "agni" });
         store.stash(&payload);
+        assert!(store.holds_login());
         // The stored blob must never contain the raw plaintext password bytes.
         {
             let blob = store.blob.lock().unwrap();
@@ -289,6 +297,7 @@ mod tests {
         assert_eq!(store.reveal().unwrap(), payload);
         store.clear();
         assert!(store.reveal().is_none());
+        assert!(!store.holds_login());
     }
 
     #[test]

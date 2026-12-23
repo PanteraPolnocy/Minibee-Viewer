@@ -36,6 +36,38 @@ function inOrder(text, steps, why) {
   }
 }
 
+test('a logout ends a reconnect that is under way, whichever of its steps it is at', () => {
+  // The core logs in again by itself after a lost connection: a login over
+  // the web, then the region's capabilities, then the start of the session.
+  // A logout during any of these is the user ending the session.
+  const REFUSED = 'return Err(ui_err("err.loggedOutDuringReconnect", json!({})));';
+  const login = between(read('bridge/login.rs'), 'async fn login_with(', '\n}\n');
+  placed(login, ['let logged_out = || logged_out_since(logout_gen_at_start, state.logout_gen.load(Ordering::SeqCst));']);
+  const checks = login.split('if login_ok && logged_out() {');
+  assert.equal(checks.length, 3, 'asked twice: once the login is back, and once everything is');
+  assert.ok(checks[1].includes('state.creds.stash('), 'the first time before the login is stashed again');
+  for (const after of checks.slice(1)) {
+    assert.ok(after.slice(0, 300).includes(REFUSED), 'and each time a logout ends it');
+  }
+  assert.ok(!checks[2].includes('.await'), 'the second time with nothing left to wait for');
+  assert.ok(checks[2].includes('Ok(json!({'), 'right before the answer goes back');
+
+  // The last step is the page's to ask for, a moment later.
+  const start = between(read('commands.rs'), 'pub async fn sl_start_session(', '\n}\n');
+  inOrder(start, [
+    'let resumed = params.get("resumed").and_then(|v| v.as_bool()).unwrap_or(false);',
+    'if resumed_after_logout(resumed, state.creds.holds_login()) {',
+    REFUSED,
+    'detach_all_sessions(&state)',
+    'circuit::open('
+  ], 'a session resumed');
+
+  // And a logout says so before anything in it can fail: with no session
+  // left to log out of, it still ends the reconnect.
+  const logout = between(read('commands.rs'), 'pub async fn sl_logout(', '\n}\n');
+  inOrder(logout, ['state.creds.clear();', 'state.logout_gen.fetch_add(1,', 'active_ids(&state)?'], 'a logout');
+});
+
 test('voice endpoints of a region next door that answer late are not kept', () => {
   // They are asked for over the web, and the answer can take its time: by
   // then the session may be over, or the avatar in another region.

@@ -680,6 +680,13 @@ fn detach_all_sessions(state: &AppState) -> Vec<Arc<circuit::Session>> {
     old
 }
 
+/// Whether a session about to start would resume one the user has ended. A
+/// reconnect is a login the core replays from its stash, and nothing but an
+/// explicit logout takes the stash away.
+fn resumed_after_logout(resumed: bool, login_stashed: bool) -> bool {
+    resumed && !login_stashed
+}
+
 /// The active engine circuit together with its (agent_id, session_uuid).
 pub(crate) fn active_ids(
     state: &AppState,
@@ -3248,6 +3255,16 @@ mod tests {
     }
 
     #[test]
+    fn a_session_is_not_resumed_once_the_user_has_logged_out() {
+        assert!(resumed_after_logout(true, false));
+        // A reconnect whose login is still stashed goes on, and a login made
+        // by hand is no resuming, whatever is stashed.
+        assert!(!resumed_after_logout(true, true));
+        assert!(!resumed_after_logout(false, false));
+        assert!(!resumed_after_logout(false, true));
+    }
+
+    #[test]
     fn a_parcel_command_acts_only_on_the_parcel_stood_on() {
         assert_eq!(parcel_is_stood_on(Some(7), 7), Ok(()));
         // A parcel walked off since, or one of another region with the form
@@ -4056,6 +4073,18 @@ pub async fn sl_start_session(app: AppHandle, state: State<'_, Arc<AppState>>, p
             .unwrap_or_default(),
     );
 
+    // A reconnect keeps its conversations on screen (`resumed`, said by the
+    // interface, which alone knows it did): what the core knew of them goes
+    // on to the new session. A fresh login starts with none.
+    let resumed = params.get("resumed").and_then(|v| v.as_bool()).unwrap_or(false);
+    // A reconnect is a login the core replayed from its stash, and an explicit
+    // logout empties that: with none held, the user has ended the session this
+    // one would resume, and it is not started.
+    if resumed_after_logout(resumed, state.creds.holds_login()) {
+        crate::dlog!("session start: logged out since the reconnect began - not starting");
+        return Err(ui_err("err.loggedOutDuringReconnect", json!({})));
+    }
+
     // Whatever circuit ran before - the session a relogin or auto-reconnect is
     // replacing - is finished with. Close it before opening the new one, so
     // its socket and tasks go away instead of piling up, and its
@@ -4064,10 +4093,6 @@ pub async fn sl_start_session(app: AppHandle, state: State<'_, Arc<AppState>>, p
     if !old.is_empty() {
         crate::dlog!("session start: closing {} previous circuit(s)", old.len());
     }
-    // A reconnect keeps its conversations on screen (`resumed`, said by the
-    // interface, which alone knows it did): what the core knew of them goes
-    // on to the new session. A fresh login starts with none.
-    let resumed = params.get("resumed").and_then(|v| v.as_bool()).unwrap_or(false);
     let im_memory = if resumed {
         old.iter().find_map(|s| s.take_im_memory(&agent_id)).unwrap_or_default()
     } else {
