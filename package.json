@@ -22,7 +22,7 @@
   "devDependencies": {
     "@tauri-apps/cli": "^2",
     "esbuild": "^0.28.2",
-    "html-minifier-terser": "^7.2.0",
+    "html-minifier-terser": "^8.0.0",
     "typescript": "^7.0.2"
   },
   "allowScripts": {
