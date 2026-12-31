@@ -2238,7 +2238,7 @@ dependencies = [
  "md-5",
  "once_cell",
  "os_info",
- "quick-xml 0.42.0",
+ "quick-xml",
  "regex",
  "reqwest",
  "roxmltree",
@@ -2884,7 +2884,7 @@ checksum = "ee9ed0a8a14bf6932f200f29e14f7cd3e63d6a446d21af7429a9058c8d52376c"
 dependencies = [
  "base64 0.23.1",
  "indexmap 2.15.0",
- "quick-xml 0.43.0",
+ "quick-xml",
  "serde",
  "time",
 ]
@@ -2981,15 +2981,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00f528c9ee4b908f08eb962dc889d0131b4f10de6eecd9e83c18fbaee1bef229"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "quick-xml"
-version = "0.42.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
-dependencies = [
- "memchr",
 ]
 
 [[package]]
